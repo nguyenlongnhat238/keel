@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""SessionStart hook: print brief project context and save a snapshot for stop_reminder."""
+import json
+import os
+import sys
+import datetime
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _keel_hooklib as lib  # noqa: E402
+
+
+def first_heading(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if line.startswith("# "):
+                    return line[2:].strip()
+    except OSError:
+        pass
+    return ""
+
+
+def last_h2(path):
+    last = ""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if line.startswith("## "):
+                    last = line.strip()
+    except OSError:
+        pass
+    return last
+
+
+def context(cfg, project):
+    ss = cfg["session_start"]
+    out = [lib.t(cfg, "ss_date", d=datetime.date.today().isoformat())]
+    for name, path in lib.repo_paths(cfg, project):
+        if not lib.is_git_repo(path):
+            continue
+        rc, br = lib.git(path, "rev-parse", "--abbrev-ref", "HEAD")
+        branch = br.strip() if rc == 0 else "(no commits)"
+        n = len([l for l in lib.git(path, "status", "--porcelain", *lib.CACHE_EXCLUDE)[1].splitlines() if l.strip()])
+        ab = ""
+        rc, cnt = lib.git(path, "rev-list", "--left-right", "--count", "@{u}...HEAD")
+        if rc == 0 and len(cnt.split()) == 2:
+            behind, ahead = cnt.split()
+            ab = ", ahead %s / behind %s" % (ahead, behind)
+        out.append(lib.t(cfg, "ss_repo", name=name, branch=branch, n=n, ab=ab))
+    mdir = os.path.join(project, ss["memories_dir"])
+    names = sorted(lib._memfiles(mdir), reverse=True)[:int(ss.get("max_memories", 3))]
+    if names:
+        out.append(lib.t(cfg, "ss_memories"))
+        for nm in names:
+            h = first_heading(os.path.join(mdir, nm))
+            out.append("- %s%s" % (os.path.join(ss["memories_dir"], nm), ": " + h if h else ""))
+    h = last_h2(os.path.join(project, ss["worklog"]))
+    if h:
+        out.append(lib.t(cfg, "ss_worklog", h=h))
+    return out[:40]
+
+
+def main():
+    try:
+        project = lib.project_dir()
+        cfg = lib.load_config(project)
+        try:
+            data = json.load(sys.stdin)
+        except ValueError:
+            data = {}
+        sid = lib.safe_sid((data or {}).get("session_id"))
+        if cfg["session_start"].get("enabled", True):
+            try:
+                print("\n".join(context(cfg, project)))
+            except Exception:
+                pass
+        snap = lib.take_snapshot(cfg, project, "session_start")
+        with open(os.path.join(lib.cache_dir(project), "session-%s.json" % sid), "w") as f:
+            json.dump(snap, f)
+    except Exception:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

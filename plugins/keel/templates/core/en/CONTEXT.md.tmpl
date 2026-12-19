@@ -1,0 +1,53 @@
+# Project context: {{project_name}}
+
+_Updated: {{today}}. Edit directly or run `/keel:setup` (Edit a section → Context)._
+
+## Overview
+{{#if context.summary}}
+{{context.summary}}
+{{else}}
+_(not filled in: what the project is, the client, main goals, current phase)_
+{{/if}}
+
+## Docs & links
+{{#if context.links}}
+{{context.links}}
+{{else}}
+_(none yet: requirements, spec, Figma, Confluence, Google Drive…)_
+{{/if}}
+
+Docs outside the repo: `{{docs_dir}}/`
+
+## Repositories
+{{#if repos}}
+{{#each repos as r}}
+- **`{{r.path}}`**: {{r.role_label}} · {{r.stack_label}}{{#if r.remote_host}} · remote: {{r.remote_host}}{{/if}}
+{{/each}}
+{{else}}
+_(no repositories yet)_
+{{/if}}
+{{#if context.relations}}
+
+### Relationships between repos
+{{context.relations}}
+{{/if}}
+
+## Tickets
+{{#if tickets.any}}
+Platforms: {{tickets.platforms}}{{#if tickets.other}}, {{tickets.other}}{{/if}}
+
+{{#if tickets.details}}
+{{tickets.details}}
+{{else}}
+_(not filled in: project URL, ticket ID convention, status workflow)_
+{{/if}}
+{{else}}
+_(not configured)_
+{{/if}}
+
+## Glossary & stakeholders
+{{#if context.glossary}}
+{{context.glossary}}
+{{else}}
+_(not filled in)_
+{{/if}}

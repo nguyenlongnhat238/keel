@@ -1,0 +1,95 @@
+{
+  "id": "go",
+  "name": "Go",
+  "language": "go",
+  "role": "any",
+  "priority": 60,
+  "detect": {
+    "files_any": [
+      "go.mod"
+    ]
+  },
+  "package_managers": [
+    {
+      "id": "go",
+      "lockfile": "go.sum"
+    }
+  ],
+  "commands": {
+    "install": "go mod download",
+    "dev": "go run .",
+    "build": "go build ./...",
+    "test": "go test ./...",
+    "lint": "golangci-lint run",
+    "format": "gofmt -w ."
+  },
+  "permissions": {
+    "allow": [
+      "Bash(go test *)",
+      "Bash(go build *)",
+      "Bash(go vet *)",
+      "Bash(go fmt *)",
+      "Bash(gofmt *)",
+      "Bash(go version)",
+      "Bash(go list *)",
+      "Bash(go env *)",
+      "Bash(golangci-lint run *)",
+      "Bash(golangci-lint run)"
+    ],
+    "ask": [
+      "Bash(go get *)",
+      "Bash(go install *)",
+      "Bash(go mod tidy)",
+      "Bash(go mod download *)",
+      "Bash(go generate *)"
+    ]
+  },
+  "lint_configs": [
+    ".golangci.yml",
+    ".golangci.yaml",
+    ".golangci.toml"
+  ],
+  "convention_hints": [
+    "Check go.mod module path and Go version",
+    "Check layout (cmd/, internal/, pkg/)",
+    "Check HTTP framework (net/http, chi, gin, echo, fiber)",
+    "Check error handling (wrapping with %w, sentinel errors)",
+    "Check interface placement (consumer side) and DI approach",
+    "Find test placement (*_test.go, table-driven tests, testify)",
+    "Check config handling (env, viper) and logging (slog, zap)",
+    "Check naming (short package names, exported vs unexported)"
+  ],
+  "lsp_plugin": "gopls-lsp",
+  "docs_hint": "https://go.dev/doc/",
+  "scaffold": {
+    "structures": [
+      "cmd + internal (Recommended)",
+      "flat",
+      "hexagonal"
+    ],
+    "test_frameworks": [
+      "go test",
+      "testify"
+    ],
+    "linters": [
+      "golangci-lint",
+      "go vet"
+    ],
+    "orm": [
+      "sqlc",
+      "gorm",
+      "ent"
+    ],
+    "api_styles": [
+      "REST",
+      "gRPC",
+      "GraphQL"
+    ],
+    "requires": [
+      "go"
+    ],
+    "generator": "mkdir {{name}} && cd {{name}} && go mod init {{name}}",
+    "post": [],
+    "notes": "Module path is just the name; change to a full repo path (github.com/org/name) if publishing."
+  }
+}

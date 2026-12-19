@@ -1,0 +1,24 @@
+# Working rules
+
+{{#if workflow.plans}}
+## Plan
+- Every plan (once approved by the user) **must** be saved at `.claude/plans/YYYY-MM-DD_HHmm-<slug>.md` using the template `.claude/templates/plan.md`.
+- Get the time with `date +%Y-%m-%d_%H%M`; keep `<slug>` short, lowercase, hyphen-separated.
+{{/if}}
+{{#if workflow.memories}}
+
+## Memory
+- `.claude/memories/` holds only the **change history of the work** (what was done, why, the result, remaining work). This differs from Claude Code's auto-memory: project memory **must be saved here**.
+- File name: `.claude/memories/YYYY-MM-DD_HHmm-<slug>.md`, using the template `.claude/templates/memory.md`.
+- Write a memory when a task or a significant change is completed.
+{{/if}}
+
+## Worklog
+- After each task, append an entry to the end of `.claude/WORKLOG.md`: `## YYYY-MM-DD HH:mm, <ticket>, <summary>` followed by 1–5 lines of detail.
+{{#if agents.enabled}}
+
+## Subagents
+- Searching/reading code → `explorer`. Planning → `planner` (once, at the start of a task). Editing code → `coder`. Review → `reviewer`. Docs/commit messages → `doc-writer`.
+- Subagent prompts must be self-contained (subagents do not see the conversation): goal, related files, constraints, how to verify.
+- The main session always re-checks a subagent's results before reporting to the user.
+{{/if}}

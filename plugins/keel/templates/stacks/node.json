@@ -1,0 +1,100 @@
+{
+  "id": "node",
+  "name": "Node.js (generic)",
+  "language": "typescript",
+  "role": "any",
+  "priority": 10,
+  "detect": {
+    "files_any": [
+      "package.json"
+    ]
+  },
+  "package_managers": [
+    {
+      "id": "pnpm",
+      "lockfile": "pnpm-lock.yaml"
+    },
+    {
+      "id": "npm",
+      "lockfile": "package-lock.json"
+    },
+    {
+      "id": "yarn",
+      "lockfile": "yarn.lock"
+    },
+    {
+      "id": "bun",
+      "lockfile": "bun.lockb"
+    }
+  ],
+  "commands": {
+    "install": "{{pm}} install",
+    "dev": "{{pm}} run dev",
+    "build": "{{pm}} run build",
+    "test": "{{pm}} test",
+    "lint": "{{pm}} run lint",
+    "format": "{{pm}} run format"
+  },
+  "permissions": {
+    "allow": [
+      "Bash({{pm}} run lint *)",
+      "Bash({{pm}} run test *)",
+      "Bash({{pm}} test *)",
+      "Bash({{pm}} run build *)",
+      "Bash({{pm}} run build)",
+      "Bash({{pm}} run format *)",
+      "Bash(node --version)",
+      "Bash({{pm}} --version)"
+    ],
+    "ask": [
+      "Bash({{pm}} install *)",
+      "Bash({{pm}} add *)",
+      "Bash({{pm}} remove *)",
+      "Bash({{pm}} publish *)",
+      "Bash({{pm}} update *)"
+    ]
+  },
+  "lint_configs": [
+    ".eslintrc*",
+    "eslint.config.*",
+    ".prettierrc*",
+    "prettier.config.*",
+    "biome.json"
+  ],
+  "convention_hints": [
+    "Check package.json scripts, type (module/commonjs) and engines",
+    "Check tsconfig.json strictness, paths and target",
+    "Look at folder layout (src/, lib/, bin/) and entry points",
+    "Note import style (ESM vs require, path aliases, extensions)",
+    "Note file naming (kebab-case vs camelCase)",
+    "Find test location and runner (tests/, __tests__, *.test.ts)",
+    "Check error handling and logging patterns",
+    "Check CI config for the canonical build/test commands"
+  ],
+  "lsp_plugin": "typescript-lsp",
+  "docs_hint": "https://nodejs.org/docs/latest/api/",
+  "scaffold": {
+    "structures": [
+      "flat src (Recommended)",
+      "layered",
+      "feature folders"
+    ],
+    "test_frameworks": [
+      "vitest",
+      "jest",
+      "node:test"
+    ],
+    "linters": [
+      "eslint + prettier",
+      "biome"
+    ],
+    "orm": [],
+    "api_styles": [],
+    "requires": [
+      "node"
+    ],
+    "generator": "mkdir {{name}} && cd {{name}} && {{pm}} init -y",
+    "post": [],
+    "notes": "Generic fallback; adds only a bare package.json."
+  }
+}

@@ -1,0 +1,255 @@
+"""Build the template rendering context from scan + answers."""
+import re
+
+from .scan import fill, load_stacks
+from .util import now, plugin_version, unflatten
+
+ROLE_LABELS = {
+    "vi": {"backend": "Backend API", "web": "Web frontend", "mobile": "Mobile app", "shared": "Shared lib / Infra"},
+    "en": {"backend": "Backend API", "web": "Web frontend", "mobile": "Mobile app", "shared": "Shared lib / Infra"},
+}
+LANG_NAMES = {"vi": {"vi": "Tiếng Việt", "en": "tiếng Anh"}, "en": {"vi": "Vietnamese", "en": "English"}}
+DEFAULT_MODELS = {"planner": "opus", "coder": "sonnet", "explorer": "haiku", "reviewer": "sonnet", "doc-writer": "haiku"}
+VALID_MODELS = {"opus", "sonnet", "haiku", "fable", "inherit"}
+STRATEGIES = {
+    "master_testing": {"main": "master", "base": "testing", "merge": "squash"},
+    "gitflow": {"main": "main", "base": "develop", "merge": "merge --no-ff"},
+    "trunk": {"main": "main", "base": "main", "merge": "squash"},
+    "github_flow": {"main": "main", "base": "main", "merge": "squash"},
+}
+PLUGIN_IDS = {
+    "superpowers": ["superpowers"],
+    "mattpocock-skills": ["mattpocock-skills"],
+    "review_security": ["code-review", "security-guidance"],
+}
+
+
+def parse_kv(text, seps=r"[;,\n]"):
+    out = {}
+    for part in re.split(seps, text or ""):
+        if "=" in part:
+            k, v = part.split("=", 1)
+            if k.strip():
+                out[k.strip()] = v.strip()
+    return out
+
+
+def _lsp_plugins(scan, vals, stacks):
+    out = set()
+    for r in scan.get("repos", []):
+        if r.get("stack") and stacks.get(r["stack"], {}).get("lsp_plugin"):
+            out.add(stacks[r["stack"]]["lsp_plugin"])
+    for k, v in vals.items():
+        if k.startswith("scaffold.") and k.endswith(".stack") and stacks.get(v, {}).get("lsp_plugin"):
+            out.add(stacks[v]["lsp_plugin"])
+    return sorted(out)
+
+
+def plugin_list(scan, vals, stacks):
+    sel = vals.get("plugins.selected") or []
+    if isinstance(sel, str):
+        sel = [sel]
+    ids = []
+    for s in sel:
+        if s == "lsp":
+            ids += _lsp_plugins(scan, vals, stacks)
+        else:
+            ids += PLUGIN_IDS.get(s, [])
+    other = vals.get("plugins.other") or ""
+    if other.strip().lower() in ("none", "không", "khong"):
+        return []
+    for name in re.split(r"[,\s]+", other):
+        if name and re.match(r"^[\w.@/-]+$", name):
+            ids.append(name)
+    out = []
+    for i in ids:
+        full = i if "@" in i else f"{i}@claude-plugins-official"
+        if full not in out:
+            out.append(full)
+    return out
+
+
+def build_context(scan, answers):
+    vals = answers.get("values", {})
+    lang = answers.get("lang") or vals.get("lang.chat") or "vi"
+    if lang not in ("vi", "en"):
+        lang = "en"
+    repo_lang = vals.get("lang.repo", "en")
+    if repo_lang == "same":
+        repo_lang = lang
+    stacks = {s["id"]: s for s in load_stacks()}
+    flat = dict(vals)
+
+    repos = []
+    for r in scan.get("repos", []):
+        rid = r["id"]
+        role = vals.get(f"repos.{rid}.role") or r.get("role_hint") or "backend"
+        if role not in ROLE_LABELS["en"]:
+            role_label = str(role)
+        else:
+            role_label = ROLE_LABELS[lang][role]
+        cmds = {} if vals.get(f"repos.{rid}.commands_mode") == "later" else dict(r.get("commands") or {})
+        cmds.update(parse_kv(vals.get(f"repos.{rid}.commands_custom")))
+        conv = vals.get(f"repos.{rid}.conventions")
+        path = r["path"]
+        repos.append(dict(r, **{
+            "role": role,
+            "role_label": role_label,
+            "commands": cmds,
+            "commands_list": [{"k": k, "v": v} for k, v in cmds.items()],
+            "main_cmd": next((cmds[k] for k in ("test", "lint", "build") if cmds.get(k)), None),
+            "conventions": conv,
+            "conventions_file": f".claude/rules/{rid}-conventions.md" if conv else None,
+            "path_glob": "**" if path == "." else f"{path}/**",
+            "is_root": path == ".",
+            "stack_label": r.get("stack_name") or "—",
+            "claude_md_path": "CLAUDE.md" if path == "." else f"{path}/CLAUDE.md",
+            "rel_root": "." if path == "." else "/".join([".."] * (path.count("/") + 1)),
+        }))
+
+    strategy = vals.get("git.strategy", "master_testing")
+    st = STRATEGIES.get(strategy, {"main": "main", "base": "main", "merge": "squash"})
+    models = dict(DEFAULT_MODELS)
+    if vals.get("agents.mode") == "custom":
+        for k, v in parse_kv(vals.get("agents.models")).items():
+            if k in models and v.lower() in VALID_MODELS:
+                models[k] = v.lower()
+    daily = vals.get("workflow.daily") or []
+    hooks = vals.get("workflow.hooks") or []
+    platforms = vals.get("tickets.platforms") or []
+    if isinstance(platforms, str):
+        platforms = [platforms]
+    tickets_other = vals.get("tickets.other")
+    no_ai = vals.get("security.ai_presence", "no") == "no"
+    root_is_git = bool(scan.get("root_is_git"))
+    hide_claude = root_is_git and (no_ai or vals.get("security.push_claude") == "no")
+    docs_dir = vals.get("docs.dir") or ("claude-docs" if root_is_git else "docs")
+    if docs_dir not in ("docs", "claude-docs"):
+        docs_dir = re.sub(r"[^\w./-]", "", str(docs_dir)).strip("/") or "docs"
+    scaffold_roles = vals.get("scaffold.roles") or []
+    scaffold = []
+    if vals.get("scaffold.mode") == "scaffold":
+        for role in scaffold_roles:
+            sid = vals.get(f"scaffold.{role}.stack")
+            s = stacks.get(sid, {})
+            scaffold.append({
+                "role": role,
+                "role_label": ROLE_LABELS[lang].get(role, role),
+                "name": vals.get(f"scaffold.{role}.name") or role,
+                "stack": sid,
+                "stack_name": s.get("name", sid),
+                "pm": vals.get(f"scaffold.{role}.pm"),
+                "structure": vals.get(f"scaffold.{role}.structure"),
+                "test": vals.get(f"scaffold.{role}.test"),
+                "linter": vals.get(f"scaffold.{role}.linter"),
+                "orm": vals.get(f"scaffold.{role}.orm"),
+                "api": vals.get(f"scaffold.{role}.api"),
+                "auth": vals.get(f"scaffold.{role}.auth"),
+            })
+    ctx = {
+        "_flat": flat,
+        "a": unflatten(vals),
+        "scan": scan,
+        "keel": {"version": plugin_version()},
+        "today": now().strftime("%Y-%m-%d"),
+        "now": now().strftime("%Y-%m-%d %H:%M"),
+        "lang": lang,
+        "vi": lang == "vi",
+        "lang_name": LANG_NAMES[lang][lang],
+        "repo_lang": repo_lang,
+        "repo_lang_name": LANG_NAMES[lang].get(repo_lang, repo_lang),
+        "style": vals.get("lang.style", "concise"),
+        "project_name": scan.get("root_name"),
+        "repos": repos,
+        "repo_count": len(repos),
+        "multi_repo": len(repos) > 1,
+        "docs_dir": docs_dir,
+        "git": {
+            "strategy": strategy,
+            "strategy_custom": None if strategy in STRATEGIES else strategy,
+            "commit_custom": None if vals.get("git.commit_style", "conventional_ticket") in
+            ("conventional_ticket", "conventional", "free") else vals.get("git.commit_style"),
+            "main": st["main"],
+            "base": st["base"],
+            "merge": st["merge"],
+            "branch_naming": vals.get("git.branch_naming", "feature/<ticket>-<slug>"),
+            "commit_style": vals.get("git.commit_style", "conventional_ticket"),
+            "autocommit": vals.get("git.autocommit") == "yes",
+            "token": vals.get("git.token", "cli_auth"),
+            "identity": vals.get("git.identity"),
+            "remote_kinds": scan.get("remote_kinds", []),
+            "has_gitlab": "gitlab" in scan.get("remote_kinds", []),
+            "has_github": "github" in scan.get("remote_kinds", []),
+        },
+        "tickets": {
+            "platforms": platforms,
+            "other": tickets_other,
+            "details": vals.get("tickets.details"),
+            "any": bool(platforms or tickets_other),
+            "mcp": vals.get("tickets.mcp") == "mcp_json",
+        },
+        "context": {
+            "summary": vals.get("context.summary"),
+            "links": vals.get("context.links"),
+            "glossary": vals.get("context.glossary"),
+            "relations": vals.get("repos.relations"),
+        },
+        "docker": {
+            "enabled": vals.get("docker.enabled") == "yes",
+            "files": scan.get("docker", {}).get("files", []),
+            "services": scan.get("docker", {}).get("services", []),
+            "commands": vals.get("docker.commands"),
+        },
+        "arch": {
+            "mode": vals.get("arch.mode", "none"),
+            "enabled": vals.get("arch.mode") in ("draft", "skeleton"),
+            "body": vals.get("arch.body"),
+            "adr": vals.get("arch.adr") == "yes",
+        },
+        "security": {
+            "no_ai": no_ai,
+            "hide_claude": hide_claude,
+            "sudo": vals.get("security.sudo", "no"),
+            "env_strict": vals.get("security.env_allowed") == "strict",
+            "precommit": vals.get("security.precommit") == "yes",
+            "env_files": scan.get("env_files", []),
+        },
+        "agents": {
+            "enabled": vals.get("agents.mode", "suggested") != "none",
+            "models": models,
+        },
+        "workflow": {
+            "memories": vals.get("workflow.memories", "yes") == "yes",
+            "plans": vals.get("workflow.plans", "yes") == "yes",
+            "start_task": "start-task" in daily,
+            "finish_task": "finish-task" in daily,
+            "sync_context": "sync-context" in daily,
+            "any_daily": bool(daily),
+            "session_start": "session_start" in hooks,
+            "stop_reminder": "stop_reminder" in hooks,
+        },
+        "conventions": {
+            "common": vals.get("conventions.common"),
+            "any": any(r["conventions"] for r in repos) or bool(vals.get("conventions.common")),
+        },
+        "scaffold": scaffold,
+        "scaffold_enabled": bool(scaffold),
+        "plugins": plugin_list(scan, vals, stacks),
+        "python": scan.get("python_cmd", "python3"),
+    }
+    return ctx
+
+
+def stack_permissions(scan, ctx):
+    stacks = {s["id"]: s for s in load_stacks()}
+    allow, ask = [], []
+    pairs = [(r.get("stack"), r.get("package_manager")) for r in scan.get("repos", [])]
+    pairs += [(s["stack"], s.get("pm")) for s in ctx.get("scaffold", [])]
+    for sid, pm in pairs:
+        st = stacks.get(sid)
+        if not st:
+            continue
+        pm = pm or (st.get("package_managers") or [{}])[0].get("id")
+        allow += [fill(x, pm) for x in st.get("permissions", {}).get("allow", [])]
+        ask += [fill(x, pm) for x in st.get("permissions", {}).get("ask", [])]
+    return allow, ask

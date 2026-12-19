@@ -1,0 +1,76 @@
+# {{project_name}}
+
+{{#if context.summary}}
+> Tổng quan chi tiết: @.claude/CONTEXT.md
+{{else}}
+> Context dự án chưa được điền: chạy `/keel:setup` để bổ sung. Chi tiết: @.claude/CONTEXT.md
+{{/if}}
+
+## Ngôn ngữ
+- Trả lời người dùng, viết plan/memory/doc trong `.claude/` bằng **{{lang_name}}** (thuật ngữ kỹ thuật giữ tiếng Anh).
+- Tài liệu, comment, note **trong repository** viết bằng **{{repo_lang_name}}**.
+- Chi tiết: `.claude/rules/language.md` (tự động nạp).
+
+## Bản đồ repository
+{{#if repos}}
+| Repo | Vai trò | Stack | Lệnh chính | Convention |
+|---|---|---|---|---|
+{{#each repos as r}}
+| `{{r.path}}` | {{r.role_label}} | {{r.stack_label}} | {{#if r.main_cmd}}`{{r.main_cmd}}`{{else}}—{{/if}} | {{#if r.conventions_file}}`{{r.conventions_file}}`{{else}}—{{/if}} |
+{{/each}}
+{{else}}
+Chưa có repository. Xem `{{docs_dir}}/` và chạy lại `/keel:setup` khi đã có code.
+{{/if}}
+{{#if context.relations}}
+
+Quan hệ giữa các repo: xem mục "Repository" trong `.claude/CONTEXT.md`.
+{{/if}}
+
+## Bảo mật (bắt buộc)
+- **Không đọc giá trị trong `.env`**: chỉ xem tên key bằng `.claude/hooks/env-keys.sh <file>`. Hook sẽ chặn mọi cách đọc khác.
+- **Không commit/push secret**: hook quét secret trước `git commit`/`git push`. Nếu bị chặn thì dừng lại và báo người dùng, không tìm cách lách.
+- `sudo`, `git push`, tạo MR/PR: **luôn hỏi trước**.
+{{#if security.no_ai}}
+- **Không nhắc tới Claude/AI** trong bất cứ thứ gì thuộc repository: commit, comment, doc, MR/PR, tên branch. Xem `.claude/rules/no-ai-attribution.md`.
+{{/if}}
+- Chi tiết: `.claude/rules/security.md`.
+
+## Git
+@.claude/GIT.md
+
+Tóm tắt: branch tạo từ `{{git.base}}`, merge kiểu {{git.merge}}, đặt tên `{{git.branch_naming}}`. {{#if git.autocommit}}Claude được tự commit; push/MR vẫn phải hỏi.{{else}}Claude chỉ đề xuất commit message, không tự commit.{{/if}}
+
+## Tài liệu (đọc khi cần, không tự nạp)
+{{#if arch.enabled}}
+- Kiến trúc: `.claude/ARCHITECTURE.md`
+{{/if}}
+{{#if docker.enabled}}
+- Docker: `.claude/DOCKER.md` (chỉ **đề xuất** lệnh; không tự chạy lệnh làm thay đổi container hoặc dữ liệu)
+{{/if}}
+{{#if arch.adr}}
+- Quyết định kiến trúc (ADR): `.claude/decisions/`
+{{/if}}
+- Tài liệu ngoài repo: `{{docs_dir}}/`
+
+{{#if agents.enabled}}
+## Workflow agent (tối ưu chi phí)
+1. `explorer` ({{agents.models.explorer}}): mọi việc tìm kiếm và đọc code. Chạy song song nhiều agent cho các vùng khác nhau.
+2. `planner` ({{agents.models.planner}}): chỉ gọi **một lần** lúc đầu cho task không nhỏ, kèm kết quả của explorer.
+3. `coder` ({{agents.models.coder}}): mỗi lần một task rõ ràng (file, thay đổi, cách verify). Task độc lập thì chạy song song.
+4. `reviewer` ({{agents.models.reviewer}}): review diff và chạy test trước khi báo xong.
+5. `doc-writer` ({{agents.models.doc-writer}}): doc, worklog, commit message.
+
+Session chính tổng hợp kết quả, quyết định và báo cáo cho người dùng.
+
+{{/if}}
+## Ghi chép
+{{#if workflow.plans}}
+- Plan: `.claude/plans/YYYY-MM-DD_HHmm-<slug>.md` (template `.claude/templates/plan.md`)
+{{/if}}
+{{#if workflow.memories}}
+- Memory (lịch sử thay đổi): `.claude/memories/YYYY-MM-DD_HHmm-<slug>.md` (template `.claude/templates/memory.md`)
+{{/if}}
+- Worklog: `.claude/WORKLOG.md`, mỗi mục `## YYYY-MM-DD HH:mm, <ticket>, <tóm tắt>`
+{{#if workflow.any_daily}}
+- Lệnh hằng ngày:{{#if workflow.start_task}} `/start-task <ticket>`{{/if}}{{#if workflow.finish_task}} · `/finish-task`{{/if}}{{#if workflow.sync_context}} · `/sync-context`{{/if}}
+{{/if}}

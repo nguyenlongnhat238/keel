@@ -1,0 +1,485 @@
+"""Question bank: expansion, readiness, AskUserQuestion payloads, answer mapping, phase status."""
+import copy
+import re
+
+from .scan import load_stacks
+from .state import load_answers, load_state, save_answers, save_state
+from .util import QUESTIONS, L, eval_when, iso, read_json, unflatten
+
+HEADER_MAX = 12
+OPT_MAX = 4
+BATCH_MAX = 4
+ROLE_NAMES = {"backend": "backend", "web": "frontend", "mobile": "mobile", "shared": "shared"}
+
+
+class SafeDict(dict):
+    def __missing__(self, key):
+        return "{" + key + "}"
+
+
+def load_bank():
+    return read_json(QUESTIONS / "bank.json")
+
+
+def phase_ids(bank=None):
+    bank = bank or load_bank()
+    return [p["id"] for p in bank["phases"]]
+
+
+def get_phase(bank, pid):
+    for p in bank["phases"]:
+        if p["id"] == pid:
+            return p
+    raise SystemExit(f"unknown phase {pid}; valid: {', '.join(phase_ids(bank))}")
+
+
+def ctx_for(scan, answers, item=None):
+    vals = answers["values"]
+    ctx = {"scan": scan, "_flat": vals, "a": unflatten(vals), "stacks": {s["id"]: s for s in load_stacks()}}
+    if item is not None:
+        ctx["item"] = item
+    return ctx
+
+
+def _subst(obj, mapping):
+    if isinstance(obj, str):
+        for k, v in mapping.items():
+            obj = obj.replace("{" + k + "}", str(v))
+        return obj
+    if isinstance(obj, list):
+        return [_subst(x, mapping) for x in obj]
+    if isinstance(obj, dict):
+        return {k: _subst(v, mapping) for k, v in obj.items()}
+    return obj
+
+
+def _commands_str(cmds):
+    if not cmds:
+        return "—"
+    return " · ".join(f"{k}: `{v}`" for k, v in cmds.items() if k in ("build", "test", "lint", "format"))
+
+
+def expand(phase, scan, answers):
+    """Yield (question, item) with per-item substitution applied."""
+    out = []
+    for q in phase["questions"]:
+        per = q.get("per")
+        if not per:
+            out.append((copy.deepcopy(q), None))
+            continue
+        items = []
+        if per == "repo":
+            items = scan.get("repos", [])
+        elif per == "scaffold_role":
+            short = {"backend": "BE", "web": "FE", "mobile": "Mob", "shared": "Lib"}
+            for role in answers["values"].get("scaffold.roles") or []:
+                items.append({"id": role, "name": role, "role": role, "path": role, "short": short.get(role, role[:4])})
+        for it in items:
+            qq = _subst(copy.deepcopy(q), {"id": it["id"]})
+            qq["id"] = f'{q["id"]}@{it["id"]}'
+            qq["_item"] = it
+            out.append((qq, it))
+    return out
+
+
+def _referenced_answer_keys(when):
+    keys = []
+    for c in when or []:
+        if isinstance(c, dict) and "any" in c:
+            continue  # any-blocks are evaluated as-is
+        if isinstance(c, list) and isinstance(c[0], str) and c[0].startswith("a."):
+            keys.append(c[0][2:])
+    return keys
+
+
+def is_ready(q, ctx, answers):
+    for k in _referenced_answer_keys(q.get("when")):
+        if k not in answers["values"]:
+            return False
+    return eval_when(ctx, q.get("when"))
+
+
+# ------------------------------------------------------------------ options
+def _stack_options(ctx, item, lang):
+    stacks = list(ctx["stacks"].values())
+    role = item.get("role")
+    pool = [s for s in stacks if s.get("role") in (role, "any") and s.get("priority", 0) > 10]
+    if role == "shared":
+        pool = [s for s in stacks if s.get("role") == "any"]
+    pool.sort(key=lambda s: -s.get("priority", 0))
+    return [{"value": s["id"], "label": s["name"], "desc": f'{s["language"]} · ' + (s["scaffold"].get("notes") or "")}
+            for s in pool[:OPT_MAX]]
+
+
+def _stack_field(ctx, q, item, field):
+    stack_id = ctx["_flat"].get(f'scaffold.{item["id"]}.stack')
+    st = ctx["stacks"].get(stack_id)
+    if not st:
+        return []
+    cur = st
+    for part in field.split("."):
+        cur = cur.get(part, []) if isinstance(cur, dict) else []
+    opts = []
+    for v in cur[:OPT_MAX]:
+        if isinstance(v, dict):
+            opts.append({"value": v["id"], "label": v["id"], "desc": v.get("lockfile") or ""})
+        else:
+            clean = re.sub(r"\s*\(Recommended\)\s*$", "", v)
+            opts.append({"value": clean, "label": clean, "desc": ""})
+    return opts
+
+
+def _plugin_options(ctx, lang):
+    scan = ctx["scan"]
+    lsp = set()
+    for r in scan.get("repos", []):
+        for sid in r.get("stacks_matched", [])[:1]:
+            p = ctx["stacks"].get(sid, {}).get("lsp_plugin")
+            if p:
+                lsp.add(p)
+    for k, v in ctx["_flat"].items():
+        if k.startswith("scaffold.") and k.endswith(".stack"):
+            p = ctx["stacks"].get(v, {}).get("lsp_plugin")
+            if p:
+                lsp.add(p)
+    opts = [
+        {"value": "superpowers", "label": "superpowers",
+         "desc": {"vi": "obra/superpowers: brainstorming, writing/executing-plans, TDD, systematic-debugging, code review",
+                  "en": "obra/superpowers: brainstorming, writing/executing-plans, TDD, systematic-debugging, code review"}},
+        {"value": "mattpocock-skills", "label": "mattpocock-skills",
+         "desc": {"vi": "Matt Pocock: tdd, to-spec, to-tickets, code-review… (hiện không có skill riêng TypeScript)",
+                  "en": "Matt Pocock: tdd, to-spec, to-tickets, code-review… (no TypeScript-specific skill today)"}},
+    ]
+    if lsp:
+        opts.append({"value": "lsp", "label": "LSP: " + ", ".join(sorted(lsp))[:40],
+                     "desc": {"vi": "Code intelligence theo stack (cần cài binary language server)",
+                              "en": "Stack code intelligence (needs the language server binary)"},
+                     "_plugins": sorted(lsp)})
+    opts.append({"value": "review_security", "label": "code-review + security-guidance",
+                 "desc": {"vi": "Plugin review và nhắc bảo mật chính thức", "en": "Official review and security guidance plugins"}})
+    return opts[:OPT_MAX]
+
+
+def _ticket_default(scan):
+    kinds = scan.get("remote_kinds") or []
+    # recommend only what the git remotes prove; no remote -> nothing pre-selected
+    return [k for k in ("gitlab", "github") if k in kinds]
+
+
+def build_options(q, ctx, lang):
+    item = q.get("_item") or {}
+    src = q.get("options_from")
+    if src == "stacks_for_role":
+        opts = _stack_options(ctx, item, lang)
+    elif src == "scaffold_name":
+        base = ROLE_NAMES.get(item.get("role"), item.get("id"))
+        opts = [{"value": base, "label": base, "desc": {"vi": "Tên mặc định", "en": "Default name"}},
+                {"value": f'{ctx["scan"]["root_name"]}-{base}', "label": f'{ctx["scan"]["root_name"]}-{base}'[:40],
+                 "desc": {"vi": "Có tiền tố tên dự án", "en": "Prefixed with project name"}}]
+    elif src and src.startswith("stack_field:"):
+        opts = _stack_field(ctx, q, item, src.split(":", 1)[1])
+    elif src == "plugins":
+        opts = _plugin_options(ctx, lang)
+    else:
+        opts = [o for o in q.get("options", []) if eval_when(ctx, o.get("when"))]
+    return opts
+
+
+def resolve_default(q, ctx, opts):
+    key = q["key"]
+    vals = ctx["_flat"]
+    if key in vals:  # previous answer / preset becomes the recommendation
+        return vals[key]
+    if q.get("options_from", "").startswith("stack_field:") or q.get("options_from") in ("stacks_for_role", "scaffold_name"):
+        return opts[0]["value"] if opts else None
+    if q.get("options_from") == "plugins":
+        return [o["value"] for o in opts if o["value"] in ("superpowers", "lsp")]
+    df = q.get("default_from")
+    if df:
+        if df.get("provider") == "ticket_default":
+            return _ticket_default(ctx["scan"])
+        from .util import get_path
+        v = get_path(ctx, df["path"])
+        sv = str(v).lower() if isinstance(v, bool) else str(v)
+        if isinstance(v, (list, dict)):
+            sv = "true" if v else "false"
+        return df.get("map", {}).get(sv, df.get("else"))
+    return q.get("default")
+
+
+def _fmt_vars(scan, item):
+    d = {
+        "env_files": ", ".join(scan.get("env_files", [])[:8]) or "—",
+        "docker_files": ", ".join(scan.get("docker", {}).get("files", [])[:6]) or "—",
+        "root": scan.get("root_name", ""),
+    }
+    if item:
+        d.update({
+            "name": item.get("name", ""),
+            "short": item.get("short", item.get("name", "")),
+            "path": item.get("path", ""),
+            "stack_label": item.get("stack_name") or "?",
+            "commands": _commands_str(item.get("commands")),
+        })
+    return SafeDict(d)
+
+
+def build_ask(q, ctx, lang, bank):
+    item = q.get("_item")
+    lang_q = "vi" if q.get("bilingual") else lang
+    fmt = _fmt_vars(ctx["scan"], item)
+    opts = build_options(q, ctx, lang_q)
+    if not opts:
+        return None, None
+    default = resolve_default(q, ctx, opts)
+    defaults = default if isinstance(default, list) else [default]
+    opts.sort(key=lambda o: 0 if o["value"] in defaults else 1)
+    suffix = L(bank["recommended_suffix"], lang)
+    ask_opts = []
+    for o in opts[:OPT_MAX]:
+        label = L(o["label"], lang_q).format_map(fmt)
+        if o["value"] in defaults:
+            label += suffix
+        ask_opts.append({"label": label, "description": (L(o.get("desc"), lang_q) or "").format_map(fmt)[:200] or label})
+    if len(ask_opts) < 2:
+        ask_opts.append({"label": {"vi": "Bỏ qua", "en": "Skip"}[lang], "description": {"vi": "Dùng mặc định", "en": "Use default"}[lang]})
+    header = L(q["header"], lang_q).format_map(fmt)[:HEADER_MAX]
+    ask = {
+        "question": L(q["question"], lang_q).format_map(fmt),
+        "header": header,
+        "multiSelect": bool(q.get("multiSelect")),
+        "options": ask_opts,
+    }
+    return ask, default
+
+
+def _strip_label(s, bank):
+    s = s.strip()
+    for suf in bank["recommended_suffix"].values():
+        if s.endswith(suf.strip()):
+            s = s[: -len(suf.strip())].strip()
+    return s
+
+
+def map_answer(q, raw, ctx, lang, bank):
+    """Return (value, custom_text_or_None)."""
+    opts = build_options(q, ctx, "vi" if q.get("bilingual") else lang)
+    labels = {}
+    for o in opts:
+        for lg in ("vi", "en"):
+            labels[L(o["label"], lg).strip().lower()] = o["value"]
+    fmt = _fmt_vars(ctx["scan"], q.get("_item"))
+    labels = {k.format_map(fmt): v for k, v in labels.items()}
+    if q.get("multiSelect"):
+        parts = raw if isinstance(raw, list) else None
+        if parts is None:
+            text = str(raw)
+            found, rest = [], text
+            for lab in sorted(labels, key=len, reverse=True):
+                pat = re.compile(re.escape(lab) + r"(\s*\((recommended|khuyến nghị)\))?", re.I)
+                if pat.search(rest):
+                    found.append(labels[lab])
+                    rest = pat.sub("", rest)
+            rest = re.sub(r"^[\s,;]+|[\s,;]+$", "", re.sub(r"(\s*,\s*)+", ", ", rest))
+            return list(dict.fromkeys(found)), (rest or None)
+        vals, custom = [], []
+        for p in parts:
+            v = labels.get(_strip_label(str(p), bank).lower())
+            (vals.append(v) if v else custom.append(str(p)))
+        return vals, ("\n".join(custom) or None)
+    s = _strip_label(str(raw), bank).lower()
+    if s in labels:
+        return labels[s], None
+    if s in ("bỏ qua", "skip"):
+        return None, None
+    return str(raw).strip(), str(raw).strip()
+
+
+# ------------------------------------------------------------------ phase driving
+def _needs_text_missing(q, answers):
+    nt = q.get("needs_text")
+    if not nt:
+        return []
+    val = answers["values"].get(q["key"])
+    if val not in nt.get("on", []):
+        return []
+    missing = []
+    if "key" in nt and nt["key"] not in answers["values"]:
+        missing.append(nt["key"])
+    return missing
+
+
+def per_repo_text_missing(q, answers, scan):
+    nt = q.get("needs_text") or {}
+    if "key_per_repo" not in nt or answers["values"].get(q["key"]) not in nt.get("on", []):
+        return []
+    out = []
+    for r in scan.get("repos", []):
+        k = nt["key_per_repo"].replace("{id}", r["id"])
+        if k not in answers["values"]:
+            out.append(k)
+    return out
+
+
+def next_batch(root, scan, pid, lang=None):
+    bank = load_bank()
+    answers = load_answers(root)
+    lang = lang or answers.get("lang") or "vi"
+    phase = get_phase(bank, pid)
+    batch, pending_texts = [], []
+    used_keys = set()
+    for q, item in expand(phase, scan, answers):
+        ctx = ctx_for(scan, answers, item)
+        if answers["asked"].get(q["id"]):
+            for k in _needs_text_missing(q, answers) + per_repo_text_missing(q, answers, scan):
+                pending_texts.append({"question": q["id"], "key": k, "guide": (q.get("needs_text") or {}).get("guide")})
+            continue
+        if not is_ready(q, ctx, answers) or len(batch) >= BATCH_MAX:
+            continue
+        if batch and (batch[0].get("solo") or q.get("solo")):
+            continue  # solo questions (e.g. language choice) are asked alone
+        # do not batch a question whose condition depends on another question in the same batch
+        if any(k in used_keys for k in _referenced_answer_keys(q.get("when"))):
+            continue
+        ask, default = build_ask(q, ctx, lang, bank)
+        if ask is None:
+            continue
+        used_keys.add(q["key"])
+        entry = {"id": q["id"], "key": q["key"], "default": default, "ask": ask}
+        if q.get("solo"):
+            entry["solo"] = True
+        if q.get("needs_text"):
+            entry["needs_text"] = q["needs_text"]
+        batch.append(entry)
+    remaining_ready = len(batch)
+    return {
+        "phase": pid,
+        "title": L(phase["title"], lang),
+        "lang": lang,
+        "batch": batch,
+        "pending_texts": pending_texts,
+        "done": remaining_ready == 0 and not pending_texts,
+    }
+
+
+def _find_question(phase, scan, answers, qid):
+    for q, item in expand(phase, scan, answers):
+        if q["id"] == qid:
+            return q, item
+    return None, None
+
+
+def record_answers(root, scan, pid, payload):
+    """payload: {"answers": {qid: label|[labels]|text}, "notes": {qid: str}, "texts": {key: str}, "skip": [qid]}"""
+    bank = load_bank()
+    answers = load_answers(root)
+    phase = get_phase(bank, pid)
+    lang = answers.get("lang") or "vi"
+    errors = []
+    for qid, raw in (payload.get("answers") or {}).items():
+        q, item = _find_question(phase, scan, answers, qid)
+        if not q:
+            errors.append(f"unknown question {qid}")
+            continue
+        ctx = ctx_for(scan, answers, item)
+        value, custom = map_answer(q, raw, ctx, lang, bank)
+        if value is None or value == []:
+            opts = build_options(q, ctx, lang)
+            value = resolve_default(q, ctx, opts)
+            answers["defaults_used"].append({"id": qid, "key": q["key"], "value": value})
+        if custom and q.get("custom_to"):
+            answers["values"][q["custom_to"]] = custom
+            if not q.get("multiSelect") and value == custom:
+                value = "custom"
+        if custom:
+            answers["custom"][qid] = custom
+        answers["values"][q["key"]] = value
+        answers["asked"][qid] = True
+        if q["key"] == "lang.chat" and value in ("vi", "en"):
+            answers["lang"] = value
+        elif q["key"] == "lang.chat":
+            answers["lang"] = "en"
+    for qid, note in (payload.get("notes") or {}).items():
+        if note:
+            answers["notes"][qid] = note
+    for key, text in (payload.get("texts") or {}).items():
+        answers["values"][key] = text
+    for qid in payload.get("skip") or []:
+        q, item = _find_question(phase, scan, answers, qid)
+        if not q:
+            errors.append(f"unknown question {qid}")
+            continue
+        ctx = ctx_for(scan, answers, item)
+        value = resolve_default(q, ctx, build_options(q, ctx, lang))
+        answers["values"][q["key"]] = value
+        answers["asked"][qid] = True
+        answers["defaults_used"].append({"id": qid, "key": q["key"], "value": value})
+    save_answers(root, answers)
+    status = update_phase_status(root, scan, pid)
+    nxt = next_batch(root, scan, pid)
+    nxt["status"] = status
+    if errors:
+        nxt["errors"] = errors
+    return nxt
+
+
+def update_phase_status(root, scan, pid):
+    bank = load_bank()
+    answers = load_answers(root)
+    phase = get_phase(bank, pid)
+    nb = next_batch(root, scan, pid)
+    if nb["batch"] or nb["pending_texts"]:
+        status = "partial" if any(answers["asked"].get(q["id"]) for q, _ in expand(phase, scan, answers)) else "pending"
+    else:
+        status = "done"
+        for q, _ in expand(phase, scan, answers):
+            if answers["asked"].get(q["id"]) and answers["values"].get(q["key"]) in (q.get("defer_on") or []):
+                status = "deferred"
+    st = load_state(root)
+    st["phases"][pid] = {"status": status, "updated_at": iso()}
+    if status == "done":
+        st["phases"][pid]["completed_at"] = iso()
+    save_state(root, st)
+    return status
+
+
+def reset_phase(root, scan, pid, only_deferred=False):
+    """Clear 'asked' flags so the phase is asked again; previous values stay as recommendations."""
+    bank = load_bank()
+    answers = load_answers(root)
+    phase = get_phase(bank, pid)
+    for q, _ in expand(phase, scan, answers):
+        if only_deferred and answers["values"].get(q["key"]) not in (q.get("defer_on") or []):
+            continue
+        answers["asked"].pop(q["id"], None)
+    save_answers(root, answers)
+    return update_phase_status(root, scan, pid)
+
+
+def autofill(root, scan, pids=None):
+    """Answer every ready, unasked question with its default (non-interactive / 'skip the rest')."""
+    bank = load_bank()
+    filled = []
+    for pid in pids or phase_ids(bank):
+        for _ in range(50):
+            nb = next_batch(root, scan, pid)
+            if not nb["batch"]:
+                break
+            record_answers(root, scan, pid, {"skip": [b["id"] for b in nb["batch"]]})
+            filled += [b["id"] for b in nb["batch"]]
+        nb = next_batch(root, scan, pid)
+        if nb["pending_texts"]:
+            # non-interactive: leave free-text sections empty -> templates render placeholders
+            record_answers(root, scan, pid, {"texts": {t["key"]: "" for t in nb["pending_texts"]}})
+        update_phase_status(root, scan, pid)
+    return filled
+
+
+def next_phase(root, scan, include_deferred=False):
+    bank = load_bank()
+    st = load_state(root)
+    for pid in phase_ids(bank):
+        s = st["phases"].get(pid, {}).get("status", "pending")
+        if s in ("pending", "partial") or (include_deferred and s == "deferred"):
+            return pid
+    return None

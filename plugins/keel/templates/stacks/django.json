@@ -1,0 +1,129 @@
+{
+  "id": "django",
+  "name": "Django",
+  "language": "python",
+  "role": "backend",
+  "priority": 80,
+  "detect": {
+    "files_any": [
+      "manage.py"
+    ],
+    "file_contains_any": [
+      {
+        "file": "manage.py",
+        "any": [
+          "django"
+        ]
+      }
+    ]
+  },
+  "package_managers": [
+    {
+      "id": "uv",
+      "lockfile": "uv.lock"
+    },
+    {
+      "id": "poetry",
+      "lockfile": "poetry.lock"
+    },
+    {
+      "id": "pip",
+      "lockfile": "requirements.txt"
+    }
+  ],
+  "commands": {
+    "install": "uv sync",
+    "dev": "uv run python manage.py runserver",
+    "build": "uv build",
+    "test": "uv run pytest",
+    "lint": "uv run ruff check .",
+    "format": "uv run ruff format ."
+  },
+  "permissions": {
+    "allow": [
+      "Bash(pytest *)",
+      "Bash(uv run pytest *)",
+      "Bash(poetry run pytest *)",
+      "Bash(python -m pytest *)",
+      "Bash(ruff check *)",
+      "Bash(ruff format *)",
+      "Bash(uv run ruff *)",
+      "Bash(mypy *)",
+      "Bash(uv run mypy *)",
+      "Bash(python --version)",
+      "Bash(python3 --version)",
+      "Bash(python manage.py test *)",
+      "Bash(python manage.py check *)",
+      "Bash(python manage.py showmigrations *)",
+      "Bash(uv run python manage.py test *)",
+      "Bash(uv run python manage.py check *)",
+      "Bash(uv run python manage.py makemigrations --check *)"
+    ],
+    "ask": [
+      "Bash(uv add *)",
+      "Bash(uv sync *)",
+      "Bash(pip install *)",
+      "Bash(poetry add *)",
+      "Bash(poetry install *)",
+      "Bash(uv pip install *)",
+      "Bash(python manage.py migrate *)",
+      "Bash(python manage.py makemigrations *)",
+      "Bash(uv run python manage.py migrate *)",
+      "Bash(uv run python manage.py makemigrations *)",
+      "Bash(python manage.py createsuperuser *)"
+    ]
+  },
+  "lint_configs": [
+    "ruff.toml",
+    ".ruff.toml",
+    ".flake8",
+    "pyproject.toml",
+    "mypy.ini",
+    ".pylintrc",
+    "setup.cfg"
+  ],
+  "convention_hints": [
+    "Check project vs apps layout (apps with models.py, views.py, urls.py)",
+    "Check settings split (base/dev/prod) and env handling",
+    "Check views style (function-based, class-based, DRF viewsets)",
+    "Check serializers/forms usage and validation",
+    "Check migrations folder and naming",
+    "Check fat models vs services layer",
+    "Find test placement (tests.py vs tests/ package, factories)",
+    "Check templates/static layout"
+  ],
+  "lsp_plugin": "pyright-lsp",
+  "docs_hint": "https://docs.djangoproject.com",
+  "scaffold": {
+    "structures": [
+      "apps per domain (Recommended)",
+      "layered services",
+      "modular monolith"
+    ],
+    "test_frameworks": [
+      "pytest-django",
+      "django test runner"
+    ],
+    "linters": [
+      "ruff",
+      "ruff + mypy",
+      "black + flake8"
+    ],
+    "orm": [
+      "django orm"
+    ],
+    "api_styles": [
+      "REST (DRF)",
+      "templates",
+      "GraphQL"
+    ],
+    "requires": [
+      "uv"
+    ],
+    "generator": "mkdir {{name}} && cd {{name}} && uv init --bare && uv add django && uv run django-admin startproject config .",
+    "post": [
+      "uv add --dev pytest-django ruff"
+    ],
+    "notes": "Uses uv-managed venv; project package is named config."
+  }
+}

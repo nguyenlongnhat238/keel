@@ -1,0 +1,23 @@
+# {{r.name}}
+
+{{r.role_label}} · {{r.stack_label}}{{#if r.package_manager}} · package manager: `{{r.package_manager}}`{{/if}}
+
+## Commands
+{{#if r.commands_list}}
+| Task | Command |
+|---|---|
+{{#each r.commands_list as c}}
+| {{c.k}} | `{{c.v}}` |
+{{/each}}
+{{else}}
+_(not declared: run `/keel:setup` → Edit a section → Repository)_
+{{/if}}
+
+Run commands from the `{{r.path}}/` directory. Before reporting a change as done: run the relevant lint and tests.
+
+{{#if r.conventions_file}}
+## Convention
+See `{{r.conventions_file}}` at the project root (auto-loaded when working in this repo).
+{{/if}}
+
+Project-wide rules: `CLAUDE.md` at the root.

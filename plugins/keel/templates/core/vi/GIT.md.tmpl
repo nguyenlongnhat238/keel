@@ -1,0 +1,73 @@
+# Git workflow
+
+## Branch
+{{#if git.strategy == "master_testing"}}
+- Hai nhánh chính: `master` (production) và `testing` (tích hợp/kiểm thử).
+- Branch mới **luôn tạo từ `testing`** (sau khi `git pull`).
+- Làm xong: **squash merge** vào `testing` qua MR/PR. `testing` → `master` theo lịch release.
+{{/if}}
+{{#if git.strategy == "gitflow"}}
+- GitFlow: `main` (production), `develop` (tích hợp), `feature/*`, `release/*`, `hotfix/*`.
+- Feature tạo từ `develop`, merge lại `develop` bằng `--no-ff`. Hotfix tạo từ `main`.
+{{/if}}
+{{#if git.strategy == "trunk"}}
+- Trunk-based: branch ngắn hạn tạo từ `main`, merge nhanh (squash), luôn giữ `main` deploy được.
+{{/if}}
+{{#if git.strategy == "github_flow"}}
+- GitHub flow: `main` luôn deploy được. Branch tạo từ `main` → PR → review → squash merge.
+{{/if}}
+{{#if git.strategy_custom}}
+- Chiến lược riêng: {{git.strategy_custom}}
+{{/if}}
+- Quy tắc đặt tên: `{{git.branch_naming}}` (chữ thường, gạch ngang; `<slug>` ngắn gọn).
+{{#if security.no_ai}}
+- Tên branch **không** chứa `claude`, `ai`, `bot`.
+{{/if}}
+
+## Commit message
+{{#if git.commit_style == "conventional_ticket"}}
+Conventional Commits kèm mã ticket: `<type>(<scope>): <mô tả ngắn> [<TICKET>]`
+- type: `feat | fix | refactor | perf | test | docs | build | ci | chore | revert`
+- Ví dụ: `feat(auth): add refresh token rotation [PRJ-123]`
+{{/if}}
+{{#if git.commit_style == "conventional"}}
+Conventional Commits: `<type>(<scope>): <mô tả ngắn>`
+- Ví dụ: `fix(api): handle empty payload`
+{{/if}}
+{{#if git.commit_style == "free"}}
+Câu ngắn ở thể mệnh lệnh, tối đa 72 ký tự ở dòng đầu.
+{{/if}}
+{{#if git.commit_custom}}
+{{git.commit_custom}}
+{{/if}}
+- Ngôn ngữ commit message: {{repo_lang_name}}.
+{{#if security.no_ai}}
+- **Không** thêm `Co-Authored-By`, footer "Generated with…" hay bất kỳ dấu vết AI nào.
+{{/if}}
+
+## Quyền của Claude
+{{#if git.autocommit}}
+- Claude **được tự commit** (`git add`/`git commit`) theo convention trên. Hook vẫn quét secret trước khi commit.
+- Danh tính commit được đặt bằng `git config --local` cho từng repo (không đụng cấu hình global).
+{{else}}
+- Claude **không tự commit**: chỉ soạn commit message và các lệnh để người dùng chạy hoặc duyệt.
+{{/if}}
+- `git push`, tạo/merge MR/PR, `git rebase`, `git reset --hard`, xoá branch: **luôn hỏi trước**.
+- Trước khi push: chạy lint/test của repo bị ảnh hưởng và secret scan.
+
+## Xác thực
+{{#if git.token == "cli_auth"}}
+- Dùng `gh auth login` / `glab auth login` (người dùng tự chạy bằng `! gh auth login`). Token nằm trong credential store, Claude không đọc.
+{{/if}}
+{{#if git.token == "local_skeleton"}}
+- Token điền trong `.claude/settings.local.json` (gitignored, Claude bị chặn đọc file này). Claude **không bao giờ hỏi giá trị token trong chat**.
+{{/if}}
+{{#if git.token == "none"}}
+- Dùng SSH key hoặc credential helper sẵn có.
+{{/if}}
+{{#if tickets.any}}
+
+## Ticket
+- Nền tảng: {{tickets.platforms}}{{#if tickets.other}}, {{tickets.other}}{{/if}}. Chi tiết trong `.claude/CONTEXT.md#ticket`.
+- Mã ticket xuất hiện trong tên branch và commit message.
+{{/if}}

@@ -1,0 +1,111 @@
+{
+  "id": "react-vite",
+  "name": "React (Vite)",
+  "language": "typescript",
+  "role": "web",
+  "priority": 70,
+  "detect": {
+    "files_any": [
+      "package.json"
+    ],
+    "package_deps_any": [
+      "vite"
+    ],
+    "file_contains_any": [
+      {
+        "file": "package.json",
+        "any": [
+          "\"react\""
+        ]
+      }
+    ]
+  },
+  "package_managers": [
+    {
+      "id": "pnpm",
+      "lockfile": "pnpm-lock.yaml"
+    },
+    {
+      "id": "npm",
+      "lockfile": "package-lock.json"
+    },
+    {
+      "id": "yarn",
+      "lockfile": "yarn.lock"
+    }
+  ],
+  "commands": {
+    "install": "{{pm}} install",
+    "dev": "{{pm}} run dev",
+    "build": "{{pm}} run build",
+    "test": "{{pm}} test",
+    "lint": "{{pm}} run lint",
+    "format": "{{pm}} run format"
+  },
+  "permissions": {
+    "allow": [
+      "Bash({{pm}} run lint *)",
+      "Bash({{pm}} run test *)",
+      "Bash({{pm}} test *)",
+      "Bash({{pm}} run build *)",
+      "Bash({{pm}} run build)",
+      "Bash({{pm}} run format *)",
+      "Bash(node --version)",
+      "Bash({{pm}} --version)",
+      "Bash({{pm}} run preview *)",
+      "Bash({{pm}} run typecheck *)"
+    ],
+    "ask": [
+      "Bash({{pm}} install *)",
+      "Bash({{pm}} add *)",
+      "Bash({{pm}} remove *)",
+      "Bash({{pm}} publish *)",
+      "Bash({{pm}} update *)"
+    ]
+  },
+  "lint_configs": [
+    ".eslintrc*",
+    "eslint.config.*",
+    ".prettierrc*",
+    "prettier.config.*",
+    "biome.json",
+    "vite.config.*"
+  ],
+  "convention_hints": [
+    "Check src/ layout (components/, hooks/, pages/ or features/)",
+    "Check component style (function components, hooks, props typing)",
+    "Check state management (Redux Toolkit, Zustand, Context, TanStack Query)",
+    "Check routing (react-router, TanStack Router)",
+    "Check styling approach (Tailwind, CSS modules, styled-components)",
+    "Check test placement (*.test.tsx beside source) and Testing Library usage",
+    "Check path aliases in vite.config and tsconfig",
+    "Check file naming (PascalCase components, camelCase hooks)"
+  ],
+  "lsp_plugin": "typescript-lsp",
+  "docs_hint": "https://react.dev",
+  "scaffold": {
+    "structures": [
+      "feature folders (Recommended)",
+      "layered",
+      "atomic design"
+    ],
+    "test_frameworks": [
+      "vitest",
+      "jest"
+    ],
+    "linters": [
+      "eslint + prettier",
+      "biome"
+    ],
+    "orm": [],
+    "api_styles": [],
+    "requires": [
+      "node"
+    ],
+    "generator": "npm create vite@latest {{name}} -- --template react-ts",
+    "post": [
+      "{{pm}} install"
+    ],
+    "notes": "Generator always runs via npm create; {{pm}} install runs afterwards in post."
+  }
+}

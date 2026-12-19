@@ -1,0 +1,109 @@
+{
+  "id": "nextjs",
+  "name": "Next.js",
+  "language": "typescript",
+  "role": "web",
+  "priority": 90,
+  "detect": {
+    "files_any": [
+      "package.json"
+    ],
+    "package_deps_any": [
+      "next"
+    ]
+  },
+  "package_managers": [
+    {
+      "id": "pnpm",
+      "lockfile": "pnpm-lock.yaml"
+    },
+    {
+      "id": "npm",
+      "lockfile": "package-lock.json"
+    },
+    {
+      "id": "yarn",
+      "lockfile": "yarn.lock"
+    }
+  ],
+  "commands": {
+    "install": "{{pm}} install",
+    "dev": "{{pm}} run dev",
+    "build": "{{pm}} run build",
+    "test": "{{pm}} test",
+    "lint": "{{pm}} run lint",
+    "format": "{{pm}} run format"
+  },
+  "permissions": {
+    "allow": [
+      "Bash({{pm}} run lint *)",
+      "Bash({{pm}} run test *)",
+      "Bash({{pm}} test *)",
+      "Bash({{pm}} run build *)",
+      "Bash({{pm}} run build)",
+      "Bash({{pm}} run format *)",
+      "Bash(node --version)",
+      "Bash({{pm}} --version)",
+      "Bash({{pm}} run typecheck *)",
+      "Bash(tsc --noEmit)"
+    ],
+    "ask": [
+      "Bash({{pm}} install *)",
+      "Bash({{pm}} add *)",
+      "Bash({{pm}} remove *)",
+      "Bash({{pm}} publish *)",
+      "Bash({{pm}} update *)",
+      "Bash({{pm}} run deploy *)"
+    ]
+  },
+  "lint_configs": [
+    ".eslintrc*",
+    "eslint.config.*",
+    ".prettierrc*",
+    "prettier.config.*",
+    "biome.json",
+    "next.config.*"
+  ],
+  "convention_hints": [
+    "Detect App Router (app/) vs Pages Router (pages/), also under src/",
+    "Check server vs client components ('use client' usage)",
+    "Look at data fetching (server actions, route handlers, fetch caching)",
+    "Check styling approach (Tailwind, CSS modules, styled-components)",
+    "Check component folder layout and naming",
+    "Check form handling and validation (zod, react-hook-form)",
+    "Check auth approach (next-auth/Auth.js, middleware.ts)",
+    "Find test placement and runner (jest, vitest, playwright)",
+    "Check path aliases in tsconfig (@/)"
+  ],
+  "lsp_plugin": "typescript-lsp",
+  "docs_hint": "https://nextjs.org/docs",
+  "scaffold": {
+    "structures": [
+      "app router + feature folders (Recommended)",
+      "app router + layered",
+      "pages router"
+    ],
+    "test_frameworks": [
+      "vitest",
+      "jest",
+      "playwright"
+    ],
+    "linters": [
+      "eslint + prettier",
+      "biome"
+    ],
+    "orm": [
+      "prisma",
+      "drizzle"
+    ],
+    "api_styles": [],
+    "requires": [
+      "node"
+    ],
+    "generator": "npx -y create-next-app@latest {{name}} --ts --eslint --app --src-dir --import-alias \"@/*\" --use-{{pm}} --skip-install --yes",
+    "post": [
+      "{{pm}} install"
+    ],
+    "notes": "Requires Node 20+; --yes uses saved/default preferences (Tailwind on)."
+  }
+}

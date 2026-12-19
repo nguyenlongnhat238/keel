@@ -1,0 +1,23 @@
+# Docker
+
+> **Rule:** Claude reads this file to learn the commands and **propose** them to the user. Claude **must not run** commands that change containers or data (up/down/exec/run/migrate/seed/rm/prune). Read-only commands (`ps`, `logs`, `config`) may be run.
+
+Detected files: {{docker.files}}
+{{#if docker.services}}
+Services: {{docker.services}}
+{{/if}}
+
+{{#if docker.commands}}
+{{docker.commands}}
+{{else}}
+| Purpose | Command |
+|---|---|
+| Start | `docker compose up -d` |
+| Stop | `docker compose down` |
+| View logs | `docker compose logs -f <service>` |
+| Status | `docker compose ps` |
+| Open a shell in a container | `docker compose exec <service> sh` |
+| Migrate | `docker compose exec <service> <migrate command>` |
+| Seed | `docker compose exec <service> <seed command>` |
+| Test in container | `docker compose exec <service> <test command>` |
+{{/if}}

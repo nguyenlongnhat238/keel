@@ -1,0 +1,17 @@
+{
+  "name": "keel",
+  "owner": {
+    "name": "nguyenlongnhat238",
+    "url": "https://github.com/nguyenlongnhat238"
+  },
+  "metadata": {
+    "description": "keel - lay the keel of every project: an interactive Claude Code setup for .claude/"
+  },
+  "plugins": [
+    {
+      "name": "keel",
+      "source": "./plugins/keel",
+      "description": "Interactive /keel:setup that generates a complete, safe .claude/ setup (CLAUDE.md, rules, permissions, security hooks, subagents, git flow, worklog) for single- or multi-repo projects, plus /keel:setup-status and /keel:setup-reset."
+    }
+  ]
+}

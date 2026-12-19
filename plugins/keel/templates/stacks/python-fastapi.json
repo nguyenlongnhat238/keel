@@ -1,0 +1,138 @@
+{
+  "id": "python-fastapi",
+  "name": "FastAPI",
+  "language": "python",
+  "role": "backend",
+  "priority": 80,
+  "detect": {
+    "files_any": [
+      "pyproject.toml",
+      "requirements.txt",
+      "Pipfile"
+    ],
+    "file_contains_any": [
+      {
+        "file": "pyproject.toml",
+        "any": [
+          "fastapi"
+        ]
+      },
+      {
+        "file": "requirements*.txt",
+        "any": [
+          "fastapi"
+        ]
+      },
+      {
+        "file": "Pipfile",
+        "any": [
+          "fastapi"
+        ]
+      }
+    ]
+  },
+  "package_managers": [
+    {
+      "id": "uv",
+      "lockfile": "uv.lock"
+    },
+    {
+      "id": "poetry",
+      "lockfile": "poetry.lock"
+    },
+    {
+      "id": "pip",
+      "lockfile": "requirements.txt"
+    }
+  ],
+  "commands": {
+    "install": "uv sync",
+    "dev": "uv run fastapi dev",
+    "build": "uv build",
+    "test": "uv run pytest",
+    "lint": "uv run ruff check .",
+    "format": "uv run ruff format ."
+  },
+  "permissions": {
+    "allow": [
+      "Bash(pytest *)",
+      "Bash(uv run pytest *)",
+      "Bash(poetry run pytest *)",
+      "Bash(python -m pytest *)",
+      "Bash(ruff check *)",
+      "Bash(ruff format *)",
+      "Bash(uv run ruff *)",
+      "Bash(mypy *)",
+      "Bash(uv run mypy *)",
+      "Bash(python --version)",
+      "Bash(python3 --version)",
+      "Bash(alembic current *)",
+      "Bash(alembic history *)"
+    ],
+    "ask": [
+      "Bash(uv add *)",
+      "Bash(uv sync *)",
+      "Bash(pip install *)",
+      "Bash(poetry add *)",
+      "Bash(poetry install *)",
+      "Bash(uv pip install *)",
+      "Bash(alembic upgrade *)",
+      "Bash(alembic downgrade *)",
+      "Bash(alembic revision *)"
+    ]
+  },
+  "lint_configs": [
+    "ruff.toml",
+    ".ruff.toml",
+    ".flake8",
+    "pyproject.toml",
+    "mypy.ini",
+    ".pylintrc",
+    "setup.cfg",
+    "alembic.ini"
+  ],
+  "convention_hints": [
+    "Check app layout (routers/, schemas/, models/, services/, core/)",
+    "Check Pydantic schemas vs ORM models separation",
+    "Check dependency injection via Depends (db sessions, auth)",
+    "Check async vs sync endpoint style",
+    "Check settings handling (pydantic-settings, .env)",
+    "Check migrations (alembic/ folder)",
+    "Check error handling (HTTPException, exception handlers)",
+    "Find test placement (tests/, TestClient or httpx AsyncClient)"
+  ],
+  "lsp_plugin": "pyright-lsp",
+  "docs_hint": "https://fastapi.tiangolo.com",
+  "scaffold": {
+    "structures": [
+      "routers + services (Recommended)",
+      "domain modules",
+      "clean architecture"
+    ],
+    "test_frameworks": [
+      "pytest"
+    ],
+    "linters": [
+      "ruff",
+      "ruff + mypy"
+    ],
+    "orm": [
+      "sqlalchemy",
+      "sqlmodel",
+      "tortoise-orm"
+    ],
+    "api_styles": [
+      "REST",
+      "GraphQL"
+    ],
+    "requires": [
+      "uv"
+    ],
+    "generator": "uv init {{name}}",
+    "post": [
+      "uv add \"fastapi[standard]\"",
+      "uv add --dev pytest httpx ruff"
+    ],
+    "notes": "Creates a bare uv project then adds FastAPI; you must add app/main.py."
+  }
+}

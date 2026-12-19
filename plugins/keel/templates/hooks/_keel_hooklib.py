@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""Shared helpers for keel hooks: config, i18n, glob matching, git, snapshot."""
+import copy
+import fnmatch
+import hashlib
+import json
+import os
+import re
+import subprocess
+import time
+
+DEFAULTS = {
+    "lang": "en",
+    "repos": ["."],
+    "env": {
+        "protected_globs": [".env", ".env.*", "*.env"],
+        "allowed_globs": [".env.example", ".env.sample", ".env.template",
+                          ".env.*.example", ".env.dist"],
+        "keys_helper": ".claude/hooks/env-keys.sh",
+    },
+    "extra_protected_paths": [".claude/settings.local.json"],
+    "secret_scan": {"enabled": True, "use_gitleaks": "auto"},
+    "session_start": {"enabled": True, "memories_dir": ".claude/memories",
+                      "worklog": ".claude/WORKLOG.md", "max_memories": 3},
+    "stop_reminder": {"enabled": True, "worklog": ".claude/WORKLOG.md",
+                      "memories_dir": ".claude/memories"},
+}
+
+MESSAGES = {
+    "env_blocked": {
+        "en": ("BLOCKED: '{target}' is an env/secret file. Claude must not read or modify "
+               "its values. To list key names only, run: {helper} <file>"),
+        "vi": ("BỊ CHẶN: '{target}' là file env/secret. Claude không được đọc hoặc sửa giá trị "
+               "trong file này. Để xem danh sách tên key, chạy: {helper} <file>"),
+    },
+    "bad_json": {
+        "en": "BLOCKED: hook could not parse its JSON input (fail closed).",
+        "vi": "BỊ CHẶN: hook không parse được JSON input (fail closed).",
+    },
+    "scan_failed": {
+        "en": "secret scan failed: {reason}; ask the user to verify manually",
+        "vi": "secret scan failed: {reason}; hãy nhờ user kiểm tra thủ công",
+    },
+    "scan_found": {
+        "en": ("BLOCKED: possible secrets detected in the changes to be {action}:\n{items}\n"
+               "Stop now, warn the user about these findings, and do NOT bypass this check "
+               "(no --no-verify, no rewriting the command). Remove the secrets and use "
+               "environment variables instead."),
+        "vi": ("BỊ CHẶN: phát hiện secret có thể bị lộ trong thay đổi sắp {action}:\n{items}\n"
+               "Dừng lại ngay, cảnh báo user về các finding này, và KHÔNG bypass check này "
+               "(không dùng --no-verify, không viết lại command). Hãy xóa secret và dùng "
+               "environment variable."),
+    },
+    "scan_env_file": {
+        "en": "env file in commit/push: {path}",
+        "vi": "env file nằm trong commit/push: {path}",
+    },
+    "ss_date": {"en": "Today: {d}", "vi": "Hôm nay: {d}"},
+    "ss_repo": {
+        "en": "Repo {name}: branch {branch}, {n} changed file(s){ab}",
+        "vi": "Repo {name}: branch {branch}, {n} file thay đổi{ab}",
+    },
+    "ss_memories": {"en": "Recent memories:", "vi": "Memory gần đây:"},
+    "ss_worklog": {"en": "Last worklog entry: {h}", "vi": "Entry worklog cuối: {h}"},
+    "stop_block": {
+        "en": ("Code changed during this session, but neither WORKLOG.md nor a memory file "
+               "was updated. Append an entry to {worklog} in the format "
+               "`## YYYY-MM-DD HH:mm, <ticket>, <summary>` and write a memory file "
+               "`{memories}/YYYY-MM-DD_HHmm-<slug>.md` following the template, or briefly "
+               "tell the user why you are not doing so."),
+        "vi": ("Code đã thay đổi trong session này nhưng chưa cập nhật WORKLOG.md và chưa có "
+               "memory file mới. Hãy thêm entry vào {worklog} theo format "
+               "`## YYYY-MM-DD HH:mm, <ticket>, <summary>` và tạo memory file "
+               "`{memories}/YYYY-MM-DD_HHmm-<slug>.md` theo template, hoặc nói ngắn gọn với "
+               "user lý do không làm."),
+    },
+}
+
+
+def deep_merge(base, over):
+    out = copy.deepcopy(base)
+    if not isinstance(over, dict):
+        return out
+    for k, v in over.items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = deep_merge(out[k], v)
+        else:
+            out[k] = v
+    return out
+
+
+def project_dir():
+    d = os.environ.get("CLAUDE_PROJECT_DIR")
+    return os.path.abspath(d) if d else os.getcwd()
+
+
+def load_config(project=None):
+    project = project or project_dir()
+    path = os.path.join(project, ".claude", "hooks", "keel-hooks.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            user = json.load(f)
+    except (OSError, ValueError):
+        user = {}
+    cfg = deep_merge(DEFAULTS, user)
+    if cfg.get("lang") not in ("vi", "en"):
+        cfg["lang"] = "en"
+    return cfg
+
+
+def t(cfg, key, **kw):
+    return MESSAGES[key][cfg.get("lang", "en")].format(**kw)
+
+
+def rel_to_project(path, project, cwd=None):
+    """Normalized path relative to project dir (or normalized abs path if outside)."""
+    if not os.path.isabs(path):
+        path = os.path.join(cwd or project, path)
+    path = os.path.normpath(path)
+    try:
+        rel = os.path.relpath(path, project)
+    except ValueError:
+        return path
+    return path if rel.startswith("..") else rel
+
+
+def match_glob(path, globs):
+    """True if basename or the normalized relative path matches any glob."""
+    norm = path.replace("\\", "/")
+    base = norm.rsplit("/", 1)[-1]
+    return any(fnmatch.fnmatchcase(base, g) or fnmatch.fnmatchcase(norm, g) for g in globs)
+
+
+def is_env_file(path, cfg):
+    env = cfg["env"]
+    return match_glob(path, env["protected_globs"]) and not match_glob(path, env["allowed_globs"])
+
+
+def cache_dir(project=None):
+    d = os.path.join(project or project_dir(), ".claude", ".cache", "keel")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def safe_sid(sid):
+    return re.sub(r"[^A-Za-z0-9_.-]", "_", str(sid or "unknown"))
+
+
+def git(repo, *args, timeout=30):
+    """Run git in repo; returns (returncode, stdout_text). rc=-1 if git unusable."""
+    try:
+        p = subprocess.run(["git", "-C", repo] + list(args), stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return -1, ""
+    return p.returncode, p.stdout.decode("utf-8", "replace")
+
+
+def is_git_repo(repo):
+    return os.path.isdir(repo) and git(repo, "rev-parse", "--git-dir")[0] == 0
+
+
+def repo_paths(cfg, project):
+    return [(r, os.path.normpath(os.path.join(project, r))) for r in cfg.get("repos", ["."])]
+
+
+# keep our own snapshot/flag files out of change detection
+CACHE_EXCLUDE = ("--", ".", ":(exclude).claude/.cache")
+
+
+def repo_state(repo):
+    """(head_sha, state_hash) of a git repo; (None, None) if not a repo."""
+    if not is_git_repo(repo):
+        return None, None
+    rc, head = git(repo, "rev-parse", "HEAD")
+    head = head.strip() if rc == 0 else ""
+    _, status = git(repo, "status", "--porcelain", *CACHE_EXCLUDE)
+    _, numstat = git(repo, "diff", "HEAD", "--no-color", *CACHE_EXCLUDE)
+    h = hashlib.sha1((status + "\0" + numstat).encode("utf-8", "replace")).hexdigest()
+    return head, h
+
+
+def _mtime(path):
+    try:
+        return os.stat(path).st_mtime
+    except OSError:
+        return None
+
+
+def _memfiles(d):
+    try:
+        return sorted(n for n in os.listdir(d) if n.endswith(".md"))
+    except OSError:
+        return []
+
+
+def take_snapshot(cfg, project, section):
+    s = cfg[section]
+    repos = {}
+    for name, path in repo_paths(cfg, project):
+        head, h = repo_state(path)
+        repos[name] = {"head": head, "status_hash": h}
+    return {
+        "repos": repos,
+        "worklog_mtime": _mtime(os.path.join(project, s["worklog"])),
+        "memories": _memfiles(os.path.join(project, s["memories_dir"])),
+        "timestamp": time.time(),
+    }

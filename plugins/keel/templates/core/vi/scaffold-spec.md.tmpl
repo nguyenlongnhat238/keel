@@ -1,0 +1,22 @@
+# Spec scaffold source code
+
+_Sinh lúc {{now}} từ câu trả lời của `/keel:setup`._
+
+{{#each scaffold as s}}
+## {{s.name}} ({{s.role_label}})
+- Stack: {{s.stack_name}}
+- Package manager / build: {{s.pm}}
+- Cấu trúc thư mục: {{s.structure}}
+- Test: {{s.test}}
+- Lint/format: {{s.linter}}
+{{#if s.orm}}
+- ORM / DB: {{s.orm}}
+{{/if}}
+{{#if s.api}}
+- API style: {{s.api}}
+{{/if}}
+{{#if s.auth}}
+- Auth: {{s.auth}}
+{{/if}}
+
+{{/each}}

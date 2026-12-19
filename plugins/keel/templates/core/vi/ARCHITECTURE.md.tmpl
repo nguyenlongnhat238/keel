@@ -1,0 +1,29 @@
+# Kiến trúc: {{project_name}}
+
+_Cập nhật: {{today}}. Đọc khi cần thiết kế hoặc thay đổi lớn; cập nhật bằng `/sync-context`._
+
+{{#if arch.body}}
+{{arch.body}}
+{{else}}
+## Tổng quan hệ thống
+_(mô tả ngắn hệ thống làm gì, cho ai)_
+
+## Thành phần
+{{#each repos as r}}
+- **{{r.path}}** ({{r.role_label}}, {{r.stack_label}}): _(trách nhiệm chính)_
+{{/each}}
+
+## Luồng dữ liệu
+```mermaid
+flowchart LR
+  User --> Web
+  Web --> API
+  API --> DB[(Database)]
+```
+
+## Quan hệ giữa các repo
+_(ai gọi ai, contract API, package dùng chung)_
+
+## Hạ tầng & môi trường
+_(môi trường dev/testing/prod, hosting, CI/CD, secret management)_
+{{/if}}

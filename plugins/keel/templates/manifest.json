@@ -1,0 +1,50 @@
+{
+  "template_version": "0.1.0",
+  "_doc": "mode: file (rendered template, tracked by hash) | copy (raw file, tracked) | once (created if absent, never touched again; workdata) | claude_md (file if absent/ours, managed block if foreign) | generated (built in python: settings, mcp, hooks config, ignore blocks). each: iterate a context list, bound as `r`. rename_on_conflict: offer pk-<name> on name clash.",
+  "files": [
+    {"src": "core/{lang}/CLAUDE.md.tmpl", "dest": "CLAUDE.md", "mode": "claude_md", "section": "root", "phase": "context", "keys": ["lang.*", "context.summary", "repos.*", "docs.dir", "security.*", "git.*", "agents.*", "workflow.*"]},
+    {"src": "core/{lang}/CONTEXT.md.tmpl", "dest": ".claude/CONTEXT.md", "mode": "file", "section": "context", "phase": "context", "keys": ["context.*", "repos.*", "tickets.*"]},
+    {"src": "core/{lang}/GIT.md.tmpl", "dest": ".claude/GIT.md", "mode": "file", "section": "git", "phase": "git", "keys": ["git.*", "security.ai_presence", "tickets.*"]},
+    {"src": "core/{lang}/WORKLOG.md.tmpl", "dest": ".claude/WORKLOG.md", "mode": "once", "section": "worklog", "phase": "tickets", "keys": []},
+    {"src": "core/{lang}/DOCKER.md.tmpl", "dest": ".claude/DOCKER.md", "mode": "file", "section": "docker", "phase": "docker", "keys": ["docker.*"], "when": [["docker.enabled", "truthy"]]},
+    {"src": "core/{lang}/ARCHITECTURE.md.tmpl", "dest": ".claude/ARCHITECTURE.md", "mode": "file", "section": "architecture", "phase": "architecture", "keys": ["arch.*"], "when": [["arch.enabled", "truthy"]]},
+    {"src": "core/{lang}/adr-template.md.tmpl", "dest": ".claude/decisions/0000-template.md", "mode": "file", "section": "adr", "phase": "architecture", "keys": ["arch.adr"], "when": [["arch.adr", "truthy"]]},
+    {"src": "core/{lang}/rules/security.md.tmpl", "dest": ".claude/rules/security.md", "mode": "file", "section": "security", "phase": "security", "keys": ["security.*"]},
+    {"src": "core/{lang}/rules/language.md.tmpl", "dest": ".claude/rules/language.md", "mode": "file", "section": "language", "phase": "language", "keys": ["lang.*"]},
+    {"src": "core/{lang}/rules/no-ai-attribution.md.tmpl", "dest": ".claude/rules/no-ai-attribution.md", "mode": "file", "section": "no-ai", "phase": "security", "keys": ["security.ai_presence"], "when": [["security.no_ai", "truthy"]]},
+    {"src": "core/{lang}/rules/workflow.md.tmpl", "dest": ".claude/rules/workflow.md", "mode": "file", "section": "workflow", "phase": "workflow", "keys": ["workflow.*", "agents.*"]},
+    {"src": "core/{lang}/rules/repo-conventions.md.tmpl", "dest": ".claude/rules/{{r.id}}-conventions.md", "each": "repos", "mode": "file", "section": "conventions", "phase": "repos", "keys": ["repos.{id}.conventions", "conventions.mode"], "when": [["r.conventions", "truthy"]]},
+    {"src": "core/{lang}/rules/common-conventions.md.tmpl", "dest": ".claude/rules/common-conventions.md", "mode": "file", "section": "conventions", "phase": "repos", "keys": ["conventions.common"], "when": [["conventions.common", "truthy"]]},
+    {"src": "core/{lang}/repo-CLAUDE.md.tmpl", "dest": "{{r.claude_md_path}}", "each": "repos", "mode": "claude_md", "section": "repo", "phase": "repos", "keys": ["repos.{id}.*", "repos.claude_md"], "when": [["a.repos.claude_md", "==", "yes"], ["r.is_root", "falsy"]]},
+    {"src": "core/{lang}/memory-template.md.tmpl", "dest": ".claude/templates/memory.md", "mode": "file", "section": "memory", "phase": "workflow", "keys": ["workflow.memories"], "when": [["workflow.memories", "truthy"]]},
+    {"src": "core/{lang}/plan-template.md.tmpl", "dest": ".claude/templates/plan.md", "mode": "file", "section": "plan", "phase": "workflow", "keys": ["workflow.plans"], "when": [["workflow.plans", "truthy"]]},
+    {"src": "core/empty.tmpl", "dest": ".claude/memories/.gitkeep", "mode": "once", "section": "memory", "phase": "workflow", "keys": [], "when": [["workflow.memories", "truthy"]]},
+    {"src": "core/empty.tmpl", "dest": ".claude/plans/.gitkeep", "mode": "once", "section": "plan", "phase": "workflow", "keys": [], "when": [["workflow.plans", "truthy"]]},
+    {"src": "core/{lang}/docs-README.md.tmpl", "dest": "{{docs_dir}}/README.md", "mode": "once", "section": "docs", "phase": "context", "keys": ["docs.dir"]},
+    {"src": "core/{lang}/scaffold-spec.md.tmpl", "dest": "{{docs_dir}}/scaffold-spec.md", "mode": "file", "section": "scaffold", "phase": "repos", "keys": ["scaffold.*"], "when": [["scaffold_enabled", "truthy"]]},
+
+    {"src": "agents/explorer.md.tmpl", "dest": ".claude/agents/explorer.md", "mode": "file", "section": "agents", "phase": "agents", "keys": ["agents.*"], "rename_on_conflict": true, "when": [["agents.enabled", "truthy"]]},
+    {"src": "agents/planner.md.tmpl", "dest": ".claude/agents/planner.md", "mode": "file", "section": "agents", "phase": "agents", "keys": ["agents.*"], "rename_on_conflict": true, "when": [["agents.enabled", "truthy"]]},
+    {"src": "agents/coder.md.tmpl", "dest": ".claude/agents/coder.md", "mode": "file", "section": "agents", "phase": "agents", "keys": ["agents.*"], "rename_on_conflict": true, "when": [["agents.enabled", "truthy"]]},
+    {"src": "agents/reviewer.md.tmpl", "dest": ".claude/agents/reviewer.md", "mode": "file", "section": "agents", "phase": "agents", "keys": ["agents.*"], "rename_on_conflict": true, "when": [["agents.enabled", "truthy"]]},
+    {"src": "agents/doc-writer.md.tmpl", "dest": ".claude/agents/doc-writer.md", "mode": "file", "section": "agents", "phase": "agents", "keys": ["agents.*"], "rename_on_conflict": true, "when": [["agents.enabled", "truthy"]]},
+
+    {"src": "daily-skills/start-task.md.tmpl", "dest": ".claude/skills/start-task/SKILL.md", "mode": "file", "section": "daily", "phase": "workflow", "keys": ["workflow.daily", "git.*", "tickets.*"], "rename_on_conflict": true, "when": [["workflow.start_task", "truthy"]]},
+    {"src": "daily-skills/finish-task.md.tmpl", "dest": ".claude/skills/finish-task/SKILL.md", "mode": "file", "section": "daily", "phase": "workflow", "keys": ["workflow.daily", "git.*", "tickets.*"], "rename_on_conflict": true, "when": [["workflow.finish_task", "truthy"]]},
+    {"src": "daily-skills/sync-context.md.tmpl", "dest": ".claude/skills/sync-context/SKILL.md", "mode": "file", "section": "daily", "phase": "workflow", "keys": ["workflow.daily"], "rename_on_conflict": true, "when": [["workflow.sync_context", "truthy"]]},
+
+    {"src": "hooks/_keel_hooklib.py", "dest": ".claude/hooks/_keel_hooklib.py", "mode": "copy", "section": "hooks", "phase": "security", "keys": [], "exec": false},
+    {"src": "hooks/env_guard.py", "dest": ".claude/hooks/env_guard.py", "mode": "copy", "section": "hooks", "phase": "security", "keys": ["security.env_allowed"], "exec": true},
+    {"src": "hooks/secret_scan.py", "dest": ".claude/hooks/secret_scan.py", "mode": "copy", "section": "hooks", "phase": "security", "keys": [], "exec": true},
+    {"src": "hooks/env-keys.sh", "dest": ".claude/hooks/env-keys.sh", "mode": "copy", "section": "hooks", "phase": "security", "keys": [], "exec": true},
+    {"src": "hooks/session_start.py", "dest": ".claude/hooks/session_start.py", "mode": "copy", "section": "hooks", "phase": "workflow", "keys": ["workflow.hooks"], "exec": true, "when": [["workflow.session_start", "truthy"]]},
+    {"src": "hooks/stop_reminder.py", "dest": ".claude/hooks/stop_reminder.py", "mode": "copy", "section": "hooks", "phase": "workflow", "keys": ["workflow.hooks"], "exec": true, "when": [["workflow.stop_reminder", "truthy"]]},
+    {"src": "hooks/git-pre-commit.sh", "dest": ".claude/hooks/git-pre-commit.sh", "mode": "copy", "section": "hooks", "phase": "security", "keys": ["security.precommit"], "exec": true, "when": [["security.precommit", "truthy"]]},
+
+    {"generated": "hooks_config", "dest": ".claude/hooks/keel-hooks.json", "mode": "generated", "section": "hooks", "phase": "security", "keys": ["security.*", "workflow.hooks", "lang.chat"]},
+    {"generated": "settings", "dest": ".claude/settings.json", "mode": "generated", "section": "settings", "phase": "security", "keys": ["security.*", "git.autocommit", "plugins.*", "workflow.hooks"]},
+    {"generated": "settings_local", "dest": ".claude/settings.local.json", "mode": "generated", "section": "settings-local", "phase": "git", "keys": ["git.token", "security.sudo"]},
+    {"generated": "mcp", "dest": ".mcp.json", "mode": "generated", "section": "mcp", "phase": "tickets", "keys": ["tickets.*"], "when": [["tickets.mcp", "truthy"]]},
+    {"generated": "ignore", "dest": "*", "mode": "generated", "section": "ignore", "phase": "security", "keys": ["security.ai_presence", "security.push_claude", "docs.dir"]}
+  ]
+}

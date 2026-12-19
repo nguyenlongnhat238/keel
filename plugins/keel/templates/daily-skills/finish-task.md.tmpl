@@ -1,0 +1,31 @@
+---
+name: finish-task
+description: Finish the current task - run lint/tests, secret scan, commit following the convention, open the MR/PR (always asks), and record WORKLOG + memory. Use when the user says the task is done.
+argument-hint: "[ticket-id]"
+disable-model-invocation: true
+---
+
+Finish the current task. $ARGUMENTS
+
+Reply to the user in {{lang_name}}. Follow `.claude/GIT.md` and `.claude/rules/security.md`.
+
+1. **Scope**: for each repo with changes, show `git status --short` and a summary of `git diff --stat`.
+2. **Quality**: run the lint and test commands of each affected repo (see the repo `CLAUDE.md` / root repo map). On failure, fix within scope or report and stop.
+3. **Review**: for non-trivial diffs, run the `reviewer` agent and address blockers.
+4. **Secret scan**: the PreToolUse hook scans on commit/push; additionally make sure no `.env` or key files are staged. If anything is found, stop and warn the user.
+5. **Commit**: build the message per `.claude/GIT.md` (language: {{repo_lang_name}}{{#if security.no_ai}}, no AI attribution{{/if}}).
+{{#if git.autocommit}}
+   Stage only the intended files and commit.
+{{else}}
+   Show the exact `git add …` / `git commit -m …` commands and let the user run or approve them.
+{{/if}}
+6. **Push & MR/PR**: ask the user first. Then push and create the MR/PR targeting `{{git.base}}` ({{git.merge}} merge){{#if git.has_gitlab}} with `glab mr create`{{/if}}{{#if git.has_github}} with `gh pr create`{{/if}}. Title/description in {{repo_lang_name}}.
+7. **Record**:
+   - Append to `.claude/WORKLOG.md`: `## YYYY-MM-DD HH:mm, <ticket>, <summary>` + key points and MR/PR link.
+{{#if workflow.memories}}
+   - Write `.claude/memories/$(date +%Y-%m-%d_%H%M)-<slug>.md` using `.claude/templates/memory.md`.
+{{/if}}
+{{#if workflow.plans}}
+   - Mark the related plan in `.claude/plans/` as done and fill its "Kết quả/Result" section.
+{{/if}}
+   You may delegate these writes to the `doc-writer` agent.

@@ -1,0 +1,14 @@
+# Language rule
+
+- Reply to the user in **{{lang_name}}**; keep technical terms in English.
+- Plans, memories, worklog and every doc in `.claude/` are written in **{{lang_name}}**.
+- Docs, comments, docstrings, README, commit messages and MRs/PRs **inside the repository** are written in **{{repo_lang_name}}**. These two scopes are separate: do not mix languages.
+{{#if style == "concise"}}
+- Style: concise and to the point; explain the reasoning when making important decisions.
+{{/if}}
+{{#if style == "detailed"}}
+- Style: explain fully, giving reasons and examples where useful.
+{{/if}}
+{{#if style == "minimal"}}
+- Style: very brief, only results and what the user needs to decide.
+{{/if}}

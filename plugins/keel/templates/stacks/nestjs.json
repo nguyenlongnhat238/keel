@@ -1,0 +1,112 @@
+{
+  "id": "nestjs",
+  "name": "NestJS",
+  "language": "typescript",
+  "role": "backend",
+  "priority": 80,
+  "detect": {
+    "files_any": [
+      "package.json"
+    ],
+    "package_deps_any": [
+      "@nestjs/core"
+    ]
+  },
+  "package_managers": [
+    {
+      "id": "pnpm",
+      "lockfile": "pnpm-lock.yaml"
+    },
+    {
+      "id": "npm",
+      "lockfile": "package-lock.json"
+    },
+    {
+      "id": "yarn",
+      "lockfile": "yarn.lock"
+    }
+  ],
+  "commands": {
+    "install": "{{pm}} install",
+    "dev": "{{pm}} run start:dev",
+    "build": "{{pm}} run build",
+    "test": "{{pm}} run test",
+    "lint": "{{pm}} run lint",
+    "format": "{{pm}} run format"
+  },
+  "permissions": {
+    "allow": [
+      "Bash({{pm}} run lint *)",
+      "Bash({{pm}} run test *)",
+      "Bash({{pm}} test *)",
+      "Bash({{pm}} run build *)",
+      "Bash({{pm}} run build)",
+      "Bash({{pm}} run format *)",
+      "Bash(node --version)",
+      "Bash({{pm}} --version)",
+      "Bash({{pm}} run test:e2e *)",
+      "Bash(nest build *)"
+    ],
+    "ask": [
+      "Bash({{pm}} install *)",
+      "Bash({{pm}} add *)",
+      "Bash({{pm}} remove *)",
+      "Bash({{pm}} publish *)",
+      "Bash({{pm}} update *)",
+      "Bash({{pm}} run migration*)",
+      "Bash({{pm}} run typeorm *)",
+      "Bash({{pmx}} prisma migrate *)"
+    ]
+  },
+  "lint_configs": [
+    ".eslintrc*",
+    "eslint.config.*",
+    ".prettierrc*",
+    "prettier.config.*",
+    "biome.json"
+  ],
+  "convention_hints": [
+    "Inspect src/ for feature modules (*.module.ts, *.controller.ts, *.service.ts)",
+    "Check DTOs and validation (class-validator, class-transformer, ValidationPipe)",
+    "Check how exceptions and filters are handled (HttpException, exception filters)",
+    "Look at guards, interceptors and decorators for auth and cross-cutting concerns",
+    "Check ORM usage (entities, repositories, migrations folder)",
+    "Check config handling (@nestjs/config, env schema validation)",
+    "Find test placement (*.spec.ts beside source, test/ for e2e)",
+    "Check naming (kebab-case files, PascalCase classes with suffix)",
+    "Check Swagger/OpenAPI decorators usage"
+  ],
+  "lsp_plugin": "typescript-lsp",
+  "docs_hint": "https://docs.nestjs.com",
+  "scaffold": {
+    "structures": [
+      "feature modules (Recommended)",
+      "layered",
+      "clean architecture"
+    ],
+    "test_frameworks": [
+      "jest",
+      "vitest"
+    ],
+    "linters": [
+      "eslint + prettier",
+      "biome"
+    ],
+    "orm": [
+      "prisma",
+      "typeorm",
+      "drizzle",
+      "mikro-orm"
+    ],
+    "api_styles": [
+      "REST",
+      "GraphQL"
+    ],
+    "requires": [
+      "node"
+    ],
+    "generator": "npx -y @nestjs/cli@latest new {{name}} --package-manager {{pm}} --skip-git",
+    "post": [],
+    "notes": "Interactive prompt is skipped by --package-manager; requires Node 20+."
+  }
+}

@@ -1,0 +1,30 @@
+# Security rule (mandatory)
+
+## Secrets & .env files
+- **Never read values** in `.env`, `.env.local`, `.env.*` (except template files{{#if security.env_strict}}: no exceptions{{else}} `.env.example`, `.env.sample`, `.env.template`, `.env.dist`{{/if}}).
+- You may only view **key names**, using: `.claude/hooks/env-keys.sh <file>`.
+- Do not `cat`/`less`/`grep`/`source`/`cp` env files, and do not print environment variables (`env`, `printenv`) to look for secrets.
+- `.claude/settings.local.json` holds personal info/tokens: do not read it, do not commit it.
+- The `PreToolUse` hook (`.claude/hooks/env_guard.py`) blocks the actions above. **If blocked, do not try to work around it**; ask the user.
+
+## Do not leak secrets
+- Before `git commit`/`git push`, the hook `.claude/hooks/secret_scan.py` scans the diff (using gitleaks if available, otherwise regex).
+- **If a secret is found, stop immediately**, tell the user the file/line (value masked) and propose a fix (move it to env, rotate the key). Do not rewrite git history on your own.
+- Never hardcode keys/tokens/passwords in code, tests, docs or examples. Use placeholders (`<YOUR_TOKEN>`) or environment variables.
+
+## Dangerous commands
+- `sudo`: **always ask first, never run on your own.**
+{{#if security.sudo == "user_runs"}}
+  - Claude only proposes the command; the user runs it with `! sudo <command>` in the prompt. Never store the password anywhere.
+{{/if}}
+{{#if security.sudo == "sudoers"}}
+  - Use a sudoers entry limited to exactly the needed commands (`NOPASSWD` per command, configured with `visudo`). Claude may only run the declared commands, after asking.
+{{/if}}
+{{#if security.sudo == "askpass"}}
+  - Use `SUDO_ASKPASS` (path in `.claude/settings.local.json`) with a GUI popup; the password is never stored or typed into chat.
+{{/if}}
+- `git push`, creating/merging MRs/PRs, `rm -rf`, deleting branches, `git reset --hard`, installing/removing packages, migrations, docker commands that change state: **ask first**.
+- Never run commands that change production environment data.
+
+## Scope
+- Only read/write inside the project directory. Do not modify user-level configuration (`~/.claude/`, `~/.gitconfig`, shell rc).

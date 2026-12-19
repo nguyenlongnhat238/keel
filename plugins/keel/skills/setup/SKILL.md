@@ -1,0 +1,82 @@
+---
+name: setup
+description: Interactive project bootstrap. Scans the current root folder (one or many git repos), asks grouped questions with AskUserQuestion and generates a complete .claude/ setup (CLAUDE.md, rules, permissions, security hooks, subagents, git flow, worklog/memory/plan, daily commands). Re-run to continue, edit a part, upgrade or start over.
+argument-hint: "[--preset <team.json>] [--from <answers.json> --yes]"
+disable-model-invocation: true
+allowed-tools: Bash(python3 *), Read, Glob, Grep, AskUserQuestion
+---
+
+# /keel:setup
+
+You run the whole setup **inside this chat**. A deterministic helper does scanning, question selection, state, rendering, merging and backups; you do the conversation and the parts that need judgement (drafts, analysis, conflict explanations).
+
+Arguments: `$ARGUMENTS`
+
+## Helper
+```
+CTL='python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" --root "${CLAUDE_PROJECT_DIR}"'
+```
+Run it with Bash as `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" --root "${CLAUDE_PROJECT_DIR}" <command>`. Every command prints JSON. Commands that take input read JSON from stdin; pass it with a quoted heredoc (`<<'JSON' … JSON`). If `${CLAUDE_PLUGIN_ROOT}` is not expanded, use `${CLAUDE_SKILL_DIR}/../../scripts/setupctl.py`. If `python3` is missing, stop and tell the user Python 3.8+ is required.
+
+## Hard rules
+- **Never write project files yourself.** All output goes through `plan` → user confirmation → `apply` (backups are automatic). The only file you may edit is a staged merge file under the staging dir, to resolve conflict markers.
+- Never modify user-level files (`~/.claude/*`, global git config, shell rc). Git identity is only set with `git -C <repo> config --local`, after confirmation.
+- Never read `.env` values (key names only: `sed 's/=.*//' <file>`). Never ask for tokens or passwords in chat; credentials go into files the user fills in, or into CLI credential stores.
+- Ask with **AskUserQuestion**, passing the `ask` objects from `questions` **unchanged** (they already respect 1–4 questions, 2–4 options, 12-char headers, Recommended first). Never invent extra options.
+- After Q1 (language) use the chosen language for everything you say and write.
+- Keep the user oriented: one short line before each group ("Phase 3/10: Repository").
+
+## 1. Start
+1. `version`, then `scan` (keep the JSON in mind: repos, stacks, docker, env files, existing config).
+2. Arguments:
+   - `--from <file> --yes` (non-interactive): `load-preset <file> --mode from`, `autofill`, then go to step 4 and apply with default decisions (`{}`); print the summary. No questions.
+   - `--preset <file>`: `load-preset <file> --mode preset` (values become the recommended answers), then continue normally.
+3. If `scan.setup_exists`: run `status` and ask (AskUserQuestion, header "Setup"):
+   - **Continue** (Recommended when any phase is pending/partial/deferred): only unfinished phases.
+   - **Edit part**: ask which phases (multiSelect; split the 10 phases over up to 3 questions in one call: `language, context, repos, security` / `git, tickets, docker, architecture` / `agents, workflow`), then `phase-reset --phase <ids…>`; previous answers become the recommendations.
+   - **Start over**: follow the `/keel:setup-reset` flow (dry run → confirm → `reset --yes`), then start fresh.
+   - **Upgrade** (only if `status.upgrade_available`): run the phase loop (new questions show up automatically), then plan; templates that changed appear as updates/conflicts.
+   Show the scan summary (repos with stack, docker, CI, env files by name, existing Claude config) before the first question of a fresh run.
+
+## 2. Phase loop
+Phases in order: `language, context, repos, security, git, tickets, docker, architecture, agents, workflow`.
+Pick the next one with `next-phase` (`--include-deferred` when continuing; for a deferred phase run `phase-reset --phase <id> --only-deferred` first). For each phase:
+1. If `${CLAUDE_SKILL_DIR}/phases/<phase>.md` exists, Read it once: it says what to prepare (drafts, analyses, printed lists) **before** asking.
+2. `questions --phase <id>` → if `batch` is not empty: prepare what the phase guide asks for, then call AskUserQuestion with the list of `batch[*].ask`.
+3. Map the result back: for each batch entry, take the chosen label(s) or the user's free text, and any note the user added. Send
+   ```
+   … answer --phase <id> <<'JSON'
+   {"answers": {"<id>": "<label or free text>", "<multi-id>": ["<label>", "<label>"]},
+    "notes": {"<id>": "<user note>"},
+    "texts": {"<text key>": "<markdown text>"}}
+   JSON
+   ```
+   If the user dismissed or skipped a question, put its id in `"skip": [...]` (the default is used and reported at the end). If they want to skip the rest of a phase: `autofill --phase <id>`.
+4. The response contains the next `batch` and `pending_texts`. For each pending text:
+   - the user chose a **draft** → send the draft you showed (apply their notes);
+   - the user chose **interview / enter in chat** → ask in one plain chat message for exactly what is needed, wait for the reply, then send it in `texts`.
+   Loop until `done: true`, then move to the next phase.
+
+## 3. Scaffold (only when the repos phase answered Q10 = scaffold)
+After the scaffold questions: `scaffold-plan`. Show the steps (cwd + command) and any `problems` / missing tools. Ask: run all (Recommended) / step by step / skip. Run approved commands with Bash in the given cwd (they download packages: say so). Afterwards run `scan` again and continue the repos phase: the new repos now get role/command/convention questions.
+
+## 4. Review & write
+1. `plan` (staging goes to a temp dir; the JSON has `tree`, `changes`, `needs_decision`, `post_actions`, `defaults_used`).
+2. Show the user:
+   - the tree of files to create/update/merge (skip `unchanged`/`skip`),
+   - a compact table of the key decisions (language, repos and roles, AI presence, git flow, autocommit, tickets/MCP, docker, agents and models, plugins, hooks),
+   - **defaults used** for skipped questions,
+   - for every `merge`/`conflict*` change: a short summary of its diff (Read the `diff` file; do not dump long diffs).
+3. For each entry of `needs_decision`, ask (≤4 per AskUserQuestion call) with its `options`:
+   `keep` = keep my version · `new` = use the new version · `merge` = 3-way merge (if `merge_clean` is false, Read the staged file `<staging>/merged/<dest>`, show the conflicts, resolve them with the user and Edit that staged file so no `<<<<<<<` markers remain) · `rename` = install ours as `pk-<name>` · `skip` · `replace` (a backup is made).
+4. Final confirmation (AskUserQuestion): **Write files** (Recommended) / **Edit a phase** (back to step 2 with `phase-reset`) / **Cancel** (nothing written; answers are kept for next time).
+5. `apply --staging <dir>` with stdin `{"<dest>": "<decision>", …}`. If it reports stale files, run `plan` again.
+
+## 5. After writing
+1. `post_actions`: list them. Run the ones with `commands` only after the user confirms (one AskUserQuestion, multiSelect, ≤4 per question). Things only the user can do, print as instructions:
+   - `plugins`: the `/plugin install …` commands (enabledPlugins is already in settings.json; Claude Code will offer to install them);
+   - `mcp`: run `/mcp` to sign in;
+   - `cli_auth`: `! gh auth login` / `! glab auth login`;
+   - `sudo`: explain the chosen mode (`user_runs`: run `! sudo …` yourself; `sudoers`: show a `visudo` snippet limited to the exact commands the user names, never `ALL`; `askpass`: they set `SUDO_ASKPASS` in `.claude/settings.local.json` to a GUI helper such as `ssh-askpass`/`zenity`; never store a password).
+2. `validate`; report problems and warnings honestly.
+3. Final summary: files written (count + backup path), decisions, defaults used, deferred phases (re-run `/keel:setup` → Continue), and next steps: restart Claude Code (or open a new session) so the new settings, hooks, agents and skills load; review `.claude/settings.json` permissions; fill `.claude/settings.local.json` if it was created.

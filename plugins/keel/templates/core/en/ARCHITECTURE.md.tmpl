@@ -1,0 +1,29 @@
+# Architecture: {{project_name}}
+
+_Updated: {{today}}. Read when designing or making major changes; update with `/sync-context`._
+
+{{#if arch.body}}
+{{arch.body}}
+{{else}}
+## System overview
+_(brief description of what the system does and for whom)_
+
+## Components
+{{#each repos as r}}
+- **{{r.path}}** ({{r.role_label}}, {{r.stack_label}}): _(main responsibility)_
+{{/each}}
+
+## Data flow
+```mermaid
+flowchart LR
+  User --> Web
+  Web --> API
+  API --> DB[(Database)]
+```
+
+## Repository relationships
+_(who calls whom, API contracts, shared packages)_
+
+## Infrastructure & environments
+_(dev/testing/prod environments, hosting, CI/CD, secret management)_
+{{/if}}

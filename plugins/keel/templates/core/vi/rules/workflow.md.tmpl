@@ -1,0 +1,24 @@
+# Rule làm việc
+
+{{#if workflow.plans}}
+## Plan
+- Mọi plan (sau khi người dùng duyệt) **bắt buộc** lưu ở `.claude/plans/YYYY-MM-DD_HHmm-<slug>.md` theo template `.claude/templates/plan.md`.
+- Lấy giờ bằng `date +%Y-%m-%d_%H%M`; `<slug>` ngắn, chữ thường, gạch ngang.
+{{/if}}
+{{#if workflow.memories}}
+
+## Memory
+- `.claude/memories/` chỉ chứa **lịch sử thay đổi khi làm việc** (đã làm gì, vì sao, kết quả, việc còn lại). Khác với auto-memory của Claude Code: memory của dự án **bắt buộc lưu ở đây**.
+- Tên file: `.claude/memories/YYYY-MM-DD_HHmm-<slug>.md`, theo template `.claude/templates/memory.md`.
+- Ghi memory khi hoàn thành một task hoặc một thay đổi đáng kể.
+{{/if}}
+
+## Worklog
+- Sau mỗi task, thêm một mục vào cuối `.claude/WORKLOG.md`: `## YYYY-MM-DD HH:mm, <ticket>, <tóm tắt>` kèm 1–5 dòng chi tiết.
+{{#if agents.enabled}}
+
+## Subagent
+- Tìm kiếm/đọc code → `explorer`. Lên plan → `planner` (1 lần đầu task). Sửa code → `coder`. Review → `reviewer`. Doc/commit message → `doc-writer`.
+- Prompt cho subagent phải tự đủ ý (subagent không thấy hội thoại): mục tiêu, file liên quan, ràng buộc, cách verify.
+- Session chính luôn kiểm tra lại kết quả của subagent trước khi báo cho người dùng.
+{{/if}}

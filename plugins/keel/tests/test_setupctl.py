@@ -1,0 +1,338 @@
+"""End-to-end tests for setupctl (run: python3 -m unittest discover -s plugins/keel/tests -v)."""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+SETUPCTL = HERE.parent / "scripts" / "setupctl.py"
+sys.path.insert(0, str(HERE.parent / "scripts"))
+
+from keel.engine import render  # noqa: E402
+
+GIT = ["git", "-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "init.defaultBranch=master"]
+
+
+def sh(*args, cwd=None):
+    subprocess.run(list(args), cwd=cwd, check=True, capture_output=True)
+
+
+def ctl(root, *args, stdin=None):
+    r = subprocess.run([sys.executable, str(SETUPCTL), "--root", str(root), *args], input=stdin,
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        raise AssertionError(f"setupctl {args} failed: {r.stderr}\n{r.stdout}")
+    return json.loads(r.stdout)
+
+
+def make_multi(root):
+    be, fe = root / "backend", root / "frontend"
+    be.mkdir(parents=True)
+    fe.mkdir()
+    sh(*GIT, "init", "-q", cwd=be)
+    sh("git", "remote", "add", "origin", "git@gitlab.example.com:team/backend.git", cwd=be)
+    (be / "package.json").write_text(json.dumps({"dependencies": {"@nestjs/core": "11"},
+                                                  "scripts": {"build": "nest build", "test": "jest", "lint": "eslint ."}}))
+    (be / "pnpm-lock.yaml").write_text("")
+    (be / ".env").write_text("DB_PASS=supersecret\n")
+    sh("git", "add", "package.json", cwd=be)
+    sh(*GIT, "commit", "-qm", "init", cwd=be)
+    sh(*GIT, "init", "-q", cwd=fe)
+    (fe / "package.json").write_text(json.dumps({"dependencies": {"next": "15", "react": "19"},
+                                                  "scripts": {"build": "next build", "lint": "next lint"}}))
+    (root / "docker-compose.yml").write_text("services:\n  api:\n    build: ./backend\n  db:\n    image: postgres\n")
+
+
+def full_setup(root):
+    ctl(root, "answer", "--phase", "language", stdin=json.dumps({"answers": {"Q1": "Tiếng Việt (Khuyến nghị)"}}))
+    ctl(root, "autofill")
+    plan = ctl(root, "plan", "--out", str(root.parent / "stage"))
+    res = ctl(root, "apply", "--staging", plan["staging"], stdin="{}")
+    assert res["ok"], res
+    return plan, res
+
+
+class EngineTest(unittest.TestCase):
+    def test_blocks(self):
+        tpl = "A\n{{#if x}}\nX={{x}}\n{{else}}\nnone\n{{/if}}\n{{#each xs as i}}\n- {{i.n}}{{#if @last}}.{{/if}}\n{{/each}}\n"
+        self.assertEqual(render(tpl, {"x": 1, "xs": [{"n": "a"}, {"n": "b"}]}), "A\nX=1\n- a\n- b.\n")
+        self.assertEqual(render(tpl, {"x": "", "xs": []}), "A\nnone\n")
+        self.assertEqual(render('{{#if k == "v"}}yes{{/if}}', {"k": "v"}), "yes")
+
+
+class ScanQuestionsTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.root = self.tmp / "proj"
+        self.root.mkdir()
+        make_multi(self.root)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def test_scan(self):
+        s = ctl(self.root, "scan")
+        self.assertEqual(s["repo_count"], 2)
+        repos = {r["id"]: r for r in s["repos"]}
+        self.assertEqual(repos["backend"]["stack"], "nestjs")
+        self.assertEqual(repos["frontend"]["stack"], "nextjs")
+        self.assertNotIn("test", repos["frontend"]["commands"])
+        self.assertEqual(repos["backend"]["remote_kind"], "gitlab")
+        self.assertIn("backend/.env", s["env_files"])
+        self.assertTrue(s["docker"]["present"])
+
+    def test_language_first_and_alone(self):
+        q = ctl(self.root, "questions", "--phase", "language")
+        self.assertEqual([b["id"] for b in q["batch"]], ["Q1"])
+        q = ctl(self.root, "answer", "--phase", "language", stdin=json.dumps({"answers": {"Q1": "English"}}))
+        self.assertEqual(q["lang"], "en")
+        self.assertEqual({b["id"] for b in q["batch"]}, {"Q2", "Q3"})
+        self.assertTrue(q["batch"][0]["ask"]["options"][0]["label"].endswith("(Recommended)"))
+
+    def test_question_limits(self):
+        ctl(self.root, "answer", "--phase", "language", stdin=json.dumps({"answers": {"Q1": "Tiếng Việt"}}))
+        for ph in ctl(self.root, "phases"):
+            for _ in range(10):
+                q = ctl(self.root, "questions", "--phase", ph["id"])
+                if not q["batch"]:
+                    break
+                self.assertLessEqual(len(q["batch"]), 4)
+                for b in q["batch"]:
+                    a = b["ask"]
+                    self.assertLessEqual(len(a["header"]), 12, a["header"])
+                    self.assertTrue(2 <= len(a["options"]) <= 4, b["id"])
+                    labels = [o["label"] for o in a["options"]]
+                    self.assertEqual(len(labels), len(set(labels)), b["id"])
+                ctl(self.root, "answer", "--phase", ph["id"], stdin=json.dumps({"skip": [b["id"] for b in q["batch"]]}))
+
+    def test_multiselect_and_custom(self):
+        ctl(self.root, "answer", "--phase", "language", stdin=json.dumps({"answers": {"Q1": "Tiếng Việt"}}))
+        ctl(self.root, "autofill", "--phase", "language", "context", "repos")
+        q = ctl(self.root, "questions", "--phase", "security")
+        ids = [b["id"] for b in q["batch"]]
+        self.assertIn("Q25", ids)
+        ctl(self.root, "answer", "--phase", "security", stdin=json.dumps({
+            "answers": {"Q25": "Cho phép: đọc an toàn, Hỏi trước: git ghi, allow Bash(make *)"}}))
+        ans = json.loads((self.root / ".claude/setup/answers.json").read_text())
+        self.assertEqual(ans["values"]["security.bundles"], ["read", "git_write"])
+        self.assertIn("allow Bash(make *)", ans["values"]["security.custom_rules"])
+
+
+class LifecycleTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.root = self.tmp / "proj"
+        self.root.mkdir()
+        make_multi(self.root)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def plan(self, name):
+        return ctl(self.root, "plan", "--out", str(self.tmp / name))
+
+    def test_full_cycle(self):
+        plan, res = full_setup(self.root)
+        r = self.root
+        for f in ("CLAUDE.md", ".claude/settings.json", ".claude/rules/security.md", ".claude/hooks/env_guard.py",
+                  ".claude/agents/explorer.md", ".claude/WORKLOG.md", ".mcp.json", "backend/CLAUDE.md"):
+            self.assertTrue((r / f).is_file(), f)
+        self.assertTrue(os.access(r / ".claude/hooks/env_guard.py", os.X_OK))
+        settings = json.loads((r / ".claude/settings.json").read_text())
+        self.assertEqual(settings["attribution"], {"commit": "", "pr": ""})
+        self.assertIn("Bash(git push *)", settings["permissions"]["ask"])
+        self.assertIn("Read(./**/.env)", settings["permissions"]["deny"])
+        self.assertIn("CLAUDE.md", (r / "backend/.git/info/exclude").read_text())
+        agent = (r / ".claude/agents/explorer.md").read_text()
+        self.assertTrue(agent.startswith("---\nname: explorer\n"))
+        self.assertIn("model: haiku", agent)
+        self.assertIn("generated-by: keel", agent)
+        v = ctl(r, "validate")
+        self.assertTrue(v["ok"], v)
+
+        # idempotent
+        p2 = self.plan("s2")
+        self.assertEqual(set(p2["summary"]) - {"unchanged", "skip"}, set(), p2["summary"])
+
+        # user edits are preserved silently while templates do not change
+        with open(r / ".claude/GIT.md", "a") as f:
+            f.write("- my own note\n")
+        s = json.loads((r / ".claude/settings.json").read_text())
+        s["permissions"]["allow"].append("Bash(make *)")
+        (r / ".claude/settings.json").write_text(json.dumps(s, indent=2))
+        p3 = self.plan("s3")
+        self.assertEqual(set(p3["summary"]) - {"unchanged", "skip"}, set(), p3["summary"])
+
+        # answer change -> GIT.md conflict (user edited) with clean 3-way merge; settings entry withdrawn
+        ans_p = r / ".claude/setup/answers.json"
+        ans = json.loads(ans_p.read_text())
+        ans["values"]["git.autocommit"] = "yes"
+        ans["values"]["git.commit_style"] = "conventional"
+        ans_p.write_text(json.dumps(ans, ensure_ascii=False))
+        p4 = self.plan("s4")
+        git = next(c for c in p4["changes"] if c["dest"] == ".claude/GIT.md")
+        self.assertEqual(git["action"], "conflict")
+        self.assertTrue(git["merge_clean"])
+        res = ctl(r, "apply", "--staging", p4["staging"], stdin=json.dumps({".claude/GIT.md": "merge"}))
+        self.assertTrue(res["ok"], res)
+        gt = (r / ".claude/GIT.md").read_text()
+        self.assertIn("- my own note", gt)
+        self.assertIn("được tự commit", gt)
+        s = json.loads((r / ".claude/settings.json").read_text())
+        self.assertNotIn("Bash(git commit *)", s["permissions"]["ask"])
+        self.assertIn("Bash(git commit *)", s["permissions"]["allow"])
+        self.assertIn("Bash(make *)", s["permissions"]["allow"])
+        p5 = self.plan("s5")
+        self.assertEqual(set(p5["summary"]) - {"unchanged", "skip"}, set(), p5["summary"])
+
+        # status
+        st = ctl(r, "status")
+        self.assertTrue(st["initialized"])
+        self.assertTrue(all(p["status"] == "done" for p in st["phases"]))
+
+        # reset: dry run lists, real run removes generated files, keeps workdata and user's settings entries
+        (r / ".claude/memories/2026-01-01_1000-x.md").write_text("# x\n")
+        dry = ctl(r, "reset")
+        self.assertTrue(dry["dry_run"])
+        self.assertTrue((r / "CLAUDE.md").exists())
+        done = ctl(r, "reset", "--yes")
+        self.assertFalse((r / "CLAUDE.md").exists())
+        self.assertFalse((r / ".claude/agents/explorer.md").exists())
+        self.assertFalse((r / ".mcp.json").exists())
+        self.assertTrue((r / ".claude/memories/2026-01-01_1000-x.md").exists())
+        self.assertTrue((r / ".claude/WORKLOG.md").exists())
+        s = json.loads((r / ".claude/settings.json").read_text())
+        self.assertEqual(s, {"permissions": {"allow": ["Bash(make *)"]}})
+        self.assertNotIn("keel", (r / "backend/.git/info/exclude").read_text())
+        # restore brings everything back
+        ts = done["backup"].split("/")[-1]
+        ctl(r, "restore", ts, "--yes")
+        self.assertTrue((r / "CLAUDE.md").exists())
+        self.assertTrue((r / ".claude/setup/state.json").exists())
+
+    def test_existing_config_is_merged_not_replaced(self):
+        r = self.root
+        (r / ".claude/agents").mkdir(parents=True)
+        (r / ".claude/agents/explorer.md").write_text("---\nname: explorer\ndescription: mine\n---\nmine\n")
+        (r / ".claude/settings.json").write_text(json.dumps({"model": "opus", "permissions": {"allow": ["Bash(make *)"]},
+                                                              "attribution": {"commit": "by me"}}))
+        (r / "CLAUDE.md").write_text("# My project\n\nmy rules\n")
+        ctl(r, "answer", "--phase", "language", stdin=json.dumps({"answers": {"Q1": "English"}}))
+        ctl(r, "autofill")
+        p = self.plan("st")
+        acts = {c["dest"]: c for c in p["changes"]}
+        self.assertEqual(acts[".claude/agents/explorer.md"]["action"], "name_conflict")
+        self.assertEqual(acts["CLAUDE.md"]["mode"], "block_md")
+        self.assertEqual(acts[".claude/settings.json"]["action"], "conflict_json")
+        res = ctl(r, "apply", "--staging", p["staging"], stdin="{}")
+        self.assertTrue(res["ok"], res)
+        self.assertEqual((r / ".claude/agents/explorer.md").read_text(), "---\nname: explorer\ndescription: mine\n---\nmine\n")
+        self.assertIn("name: pk-explorer", (r / ".claude/agents/pk-explorer.md").read_text())
+        md = (r / "CLAUDE.md").read_text()
+        self.assertTrue(md.startswith("# My project\n\nmy rules\n"))
+        self.assertIn("<!-- keel:start -->", md)
+        s = json.loads((r / ".claude/settings.json").read_text())
+        self.assertEqual(s["model"], "opus")
+        self.assertEqual(s["attribution"]["commit"], "by me")  # kept (default decision)
+        self.assertIn("Bash(make *)", s["permissions"]["allow"])
+        self.assertTrue(list((r / ".claude/.backup").iterdir()))
+        # reset restores the user's files to their original content
+        ctl(r, "reset", "--yes")
+        self.assertEqual((r / "CLAUDE.md").read_text(), "# My project\n\nmy rules\n")
+        s = json.loads((r / ".claude/settings.json").read_text())
+        self.assertEqual(s, {"model": "opus", "permissions": {"allow": ["Bash(make *)"]}, "attribution": {"commit": "by me"}})
+        self.assertTrue((r / ".claude/agents/explorer.md").exists())
+        self.assertFalse((r / ".claude/agents/pk-explorer.md").exists())
+
+
+class RootRepoTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.root = self.tmp / "single"
+        self.root.mkdir()
+        sh(*GIT, "init", "-q", cwd=self.root)
+        (self.root / "go.mod").write_text("module example.com/x\n")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def test_hidden_via_info_exclude(self):
+        full_setup(self.root)
+        exclude = (self.root / ".git/info/exclude").read_text()
+        self.assertIn(".claude/", exclude)
+        self.assertIn("claude-docs/", exclude)
+        self.assertFalse((self.root / ".gitignore").exists())
+        self.assertTrue((self.root / "claude-docs/README.md").exists())
+        st = subprocess.run(["git", "status", "--porcelain"], cwd=self.root, capture_output=True, text=True).stdout
+        self.assertNotIn("claude", st.lower())
+        self.assertTrue(ctl(self.root, "validate")["ok"])
+
+    def test_visible_with_gitignore_when_allowed(self):
+        ctl(self.root, "answer", "--phase", "language", stdin=json.dumps({"answers": {"Q1": "English"}}))
+        ctl(self.root, "autofill", "--phase", "language", "context", "repos")
+        ctl(self.root, "answer", "--phase", "security", stdin=json.dumps({"answers": {"Q24": "Yes"}}))
+        ctl(self.root, "answer", "--phase", "security", stdin=json.dumps({"answers": {"Q23": "Yes (Recommended)"}}))
+        ctl(self.root, "autofill")
+        p = ctl(self.root, "plan", "--out", str(self.tmp / "st"))
+        ctl(self.root, "apply", "--staging", p["staging"], stdin="{}")
+        gi = (self.root / ".gitignore").read_text()
+        self.assertIn(".claude/settings.local.json", gi)
+        s = json.loads((self.root / ".claude/settings.json").read_text())
+        self.assertNotIn("attribution", s)
+        self.assertTrue(ctl(self.root, "validate")["ok"])
+
+
+class EmptyAndScaffoldTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.root = self.tmp / "empty"
+        self.root.mkdir()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def test_empty_defers_repo_phase(self):
+        full_setup(self.root)
+        phases = {p["id"]: p["status"] for p in ctl(self.root, "phases")}
+        self.assertEqual(phases["repos"], "deferred")
+        self.assertEqual(ctl(self.root, "next-phase", "--include-deferred")["phase"], "repos")
+        self.assertIsNone(ctl(self.root, "next-phase")["phase"])
+
+    def test_scaffold_questions_and_plan(self):
+        ctl(self.root, "answer", "--phase", "language", stdin=json.dumps({"answers": {"Q1": "English"}}))
+        ctl(self.root, "autofill", "--phase", "language", "context")
+        q = ctl(self.root, "questions", "--phase", "repos")
+        self.assertEqual([b["id"] for b in q["batch"]], ["Q10"])
+        q = ctl(self.root, "answer", "--phase", "repos", stdin=json.dumps({"answers": {"Q10": "Scaffold source first"}}))
+        self.assertTrue({"S1", "S2"} <= {b["id"] for b in q["batch"]})
+        q = ctl(self.root, "answer", "--phase", "repos", stdin=json.dumps({"answers": {"S1": "Multi-repo (Recommended)",
+                                                                                         "S2": "Backend API, Web frontend"}}))
+        self.assertTrue({"S3@backend", "S3@web"} <= {b["id"] for b in q["batch"]})
+        stacks = {b["id"]: [o["label"] for o in b["ask"]["options"]] for b in q["batch"]}
+        self.assertIn("NestJS", " ".join(stacks["S3@backend"]))
+        self.assertIn("Next.js", " ".join(stacks["S3@web"]))
+        ctl(self.root, "autofill", "--phase", "repos")
+        sp = ctl(self.root, "scaffold-plan")
+        cmds = [s["cmd"] for s in sp["steps"] if s.get("cmd")]
+        self.assertTrue(any("frontend" in c for c in cmds), cmds)
+        self.assertTrue(any("git init" in c for c in cmds))
+
+    def test_preset_roundtrip(self):
+        full_setup(self.root)
+        preset = self.tmp / "team.json"
+        out = ctl(self.root, "export-preset", str(preset))
+        self.assertIn("git.strategy", out["keys"])
+        self.assertFalse(any(k.startswith("context.") for k in out["keys"]))
+        other = self.tmp / "other"
+        other.mkdir()
+        ctl(other, "load-preset", str(preset), "--mode", "from")
+        ctl(other, "autofill")
+        self.assertIsNone(ctl(other, "next-phase")["phase"])
+
+
+if __name__ == "__main__":
+    unittest.main()

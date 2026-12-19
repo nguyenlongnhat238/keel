@@ -1,0 +1,23 @@
+# {{r.name}}
+
+{{r.role_label}} · {{r.stack_label}}{{#if r.package_manager}} · package manager: `{{r.package_manager}}`{{/if}}
+
+## Lệnh
+{{#if r.commands_list}}
+| Việc | Lệnh |
+|---|---|
+{{#each r.commands_list as c}}
+| {{c.k}} | `{{c.v}}` |
+{{/each}}
+{{else}}
+_(chưa khai báo: chạy `/keel:setup` → Sửa một phần → Repository)_
+{{/if}}
+
+Chạy lệnh từ thư mục `{{r.path}}/`. Trước khi báo xong một thay đổi: chạy lint và test liên quan.
+
+{{#if r.conventions_file}}
+## Convention
+Xem `{{r.conventions_file}}` ở root dự án (tự nạp khi làm việc trong repo này).
+{{/if}}
+
+Rule chung của dự án: `CLAUDE.md` ở root.

@@ -1,0 +1,98 @@
+{
+  "id": "flutter",
+  "name": "Flutter",
+  "language": "dart",
+  "role": "mobile",
+  "priority": 80,
+  "detect": {
+    "files_any": [
+      "pubspec.yaml"
+    ],
+    "file_contains_any": [
+      {
+        "file": "pubspec.yaml",
+        "any": [
+          "flutter:",
+          "sdk: flutter"
+        ]
+      }
+    ]
+  },
+  "package_managers": [
+    {
+      "id": "flutter",
+      "lockfile": "pubspec.lock"
+    }
+  ],
+  "commands": {
+    "install": "flutter pub get",
+    "dev": "flutter run",
+    "build": "flutter build apk",
+    "test": "flutter test",
+    "lint": "flutter analyze",
+    "format": "dart format ."
+  },
+  "permissions": {
+    "allow": [
+      "Bash(flutter test *)",
+      "Bash(flutter analyze *)",
+      "Bash(flutter doctor *)",
+      "Bash(flutter --version)",
+      "Bash(dart format *)",
+      "Bash(dart analyze *)",
+      "Bash(dart --version)",
+      "Bash(flutter pub get)"
+    ],
+    "ask": [
+      "Bash(flutter pub add *)",
+      "Bash(flutter pub upgrade *)",
+      "Bash(flutter pub remove *)",
+      "Bash(flutter build *)",
+      "Bash(flutter run *)",
+      "Bash(dart pub publish *)"
+    ]
+  },
+  "lint_configs": [
+    "analysis_options.yaml"
+  ],
+  "convention_hints": [
+    "Check lib/ layout (features/, core/, data/, presentation/)",
+    "Check state management (Riverpod, Bloc, Provider, GetX)",
+    "Check routing (go_router, auto_route, Navigator)",
+    "Check analysis_options.yaml lint rules (flutter_lints, very_good_analysis)",
+    "Check models/serialization (freezed, json_serializable, build_runner)",
+    "Check widget naming and file naming (snake_case files)",
+    "Find test placement (test/, integration_test/, widget tests)",
+    "Check DI approach (get_it, injectable, Riverpod)"
+  ],
+  "lsp_plugin": null,
+  "docs_hint": "https://docs.flutter.dev",
+  "scaffold": {
+    "structures": [
+      "feature-first (Recommended)",
+      "layer-first",
+      "clean architecture"
+    ],
+    "test_frameworks": [
+      "flutter_test",
+      "mocktail",
+      "integration_test"
+    ],
+    "linters": [
+      "flutter_lints",
+      "very_good_analysis"
+    ],
+    "orm": [
+      "drift",
+      "sqflite",
+      "isar"
+    ],
+    "api_styles": [],
+    "requires": [
+      "flutter"
+    ],
+    "generator": "flutter create {{name}}",
+    "post": [],
+    "notes": "Requires the Flutter SDK; add --org to set the bundle id."
+  }
+}

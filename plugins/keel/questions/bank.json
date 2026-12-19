@@ -1,0 +1,2313 @@
+{
+  "version": "0.1.0",
+  "recommended_suffix": {
+    "vi": " (Khuyến nghị)",
+    "en": " (Recommended)"
+  },
+  "phases": [
+    {
+      "id": "language",
+      "title": {
+        "vi": "Ngôn ngữ & giao tiếp",
+        "en": "Language & communication"
+      },
+      "questions": [
+        {
+          "id": "Q1",
+          "key": "lang.chat",
+          "bilingual": true,
+          "solo": true,
+          "header": {
+            "vi": "Language",
+            "en": "Language"
+          },
+          "question": {
+            "vi": "Claude trả lời bạn bằng ngôn ngữ nào? (cũng dùng cho plan, memory và doc trong .claude/) / Which language should Claude use with you (also for plans, memories and docs in .claude/)?",
+            "en": "Claude trả lời bạn bằng ngôn ngữ nào? (cũng dùng cho plan, memory và doc trong .claude/) / Which language should Claude use with you (also for plans, memories and docs in .claude/)?"
+          },
+          "options": [
+            {
+              "value": "vi",
+              "label": {
+                "vi": "Tiếng Việt",
+                "en": "Tiếng Việt"
+              },
+              "desc": {
+                "vi": "Trả lời và viết doc .claude/ bằng tiếng Việt, thuật ngữ kỹ thuật giữ tiếng Anh",
+                "en": "Vietnamese, technical terms kept in English"
+              }
+            },
+            {
+              "value": "en",
+              "label": {
+                "vi": "English",
+                "en": "English"
+              },
+              "desc": {
+                "vi": "Reply and write .claude/ docs in English",
+                "en": "Reply and write .claude/ docs in English"
+              }
+            }
+          ],
+          "default": "vi"
+        },
+        {
+          "id": "Q2",
+          "key": "lang.repo",
+          "header": {
+            "vi": "Repo docs",
+            "en": "Repo docs"
+          },
+          "question": {
+            "vi": "Tài liệu, comment và note TRONG repository dùng ngôn ngữ gì?",
+            "en": "Which language for docs, comments and notes INSIDE the repositories?"
+          },
+          "options": [
+            {
+              "value": "en",
+              "label": {
+                "vi": "English",
+                "en": "English"
+              },
+              "desc": {
+                "vi": "Phổ biến cho code và dự án khách hàng nước ngoài",
+                "en": "Common for code and international clients"
+              }
+            },
+            {
+              "value": "same",
+              "label": {
+                "vi": "Giống ngôn ngữ trao đổi",
+                "en": "Same as chat language"
+              },
+              "desc": {
+                "vi": "Dùng ngôn ngữ đã chọn ở câu trước",
+                "en": "Use the language chosen above"
+              }
+            },
+            {
+              "value": "vi",
+              "label": {
+                "vi": "Tiếng Việt",
+                "en": "Vietnamese"
+              },
+              "desc": {
+                "vi": "Doc/comment trong repo bằng tiếng Việt",
+                "en": "Repo docs/comments in Vietnamese"
+              }
+            }
+          ],
+          "default": "en"
+        },
+        {
+          "id": "Q3",
+          "key": "lang.style",
+          "header": {
+            "vi": "Phong cách",
+            "en": "Style"
+          },
+          "question": {
+            "vi": "Phong cách trả lời bạn muốn?",
+            "en": "Preferred answer style?"
+          },
+          "options": [
+            {
+              "value": "concise",
+              "label": {
+                "vi": "Ngắn gọn, có lý do",
+                "en": "Concise with reasons"
+              },
+              "desc": {
+                "vi": "Đi thẳng vào việc, giải thích lý do khi quyết định quan trọng",
+                "en": "Straight to the point, explain reasons for key decisions"
+              }
+            },
+            {
+              "value": "detailed",
+              "label": {
+                "vi": "Chi tiết",
+                "en": "Detailed"
+              },
+              "desc": {
+                "vi": "Giải thích đầy đủ, nhiều ví dụ",
+                "en": "Full explanations and examples"
+              }
+            },
+            {
+              "value": "minimal",
+              "label": {
+                "vi": "Rất ngắn",
+                "en": "Minimal"
+              },
+              "desc": {
+                "vi": "Chỉ kết quả, không giải thích",
+                "en": "Results only"
+              }
+            }
+          ],
+          "default": "concise"
+        }
+      ]
+    },
+    {
+      "id": "context",
+      "title": {
+        "vi": "Context dự án",
+        "en": "Project context"
+      },
+      "questions": [
+        {
+          "id": "Q4",
+          "key": "context.summary_mode",
+          "header": {
+            "vi": "Dự án",
+            "en": "Project"
+          },
+          "question": {
+            "vi": "Mô tả dự án (là gì, khách hàng, mục tiêu, giai đoạn hiện tại) cho CONTEXT.md?",
+            "en": "Project description (what, client, goals, current stage) for CONTEXT.md?"
+          },
+          "options": [
+            {
+              "value": "draft",
+              "when": [
+                [
+                  "scan.has_code",
+                  "truthy"
+                ]
+              ],
+              "label": {
+                "vi": "Dùng bản nháp đã soạn",
+                "en": "Use my draft"
+              },
+              "desc": {
+                "vi": "Bản nháp tóm tắt từ README/code đã in ở trên; có thể ghi chú để sửa",
+                "en": "Draft summarised from README/code shown above; add notes to adjust"
+              }
+            },
+            {
+              "value": "interview",
+              "label": {
+                "vi": "Trả lời vài câu trong chat",
+                "en": "Answer a few questions in chat"
+              },
+              "desc": {
+                "vi": "Claude hỏi ngắn: dự án, khách hàng, mục tiêu, giai đoạn",
+                "en": "Claude asks briefly: project, client, goals, stage"
+              }
+            },
+            {
+              "value": "later",
+              "label": {
+                "vi": "Để sau",
+                "en": "Later"
+              },
+              "desc": {
+                "vi": "Để trống, /keel:setup lần sau hỏi lại",
+                "en": "Leave empty, ask again next run"
+              }
+            }
+          ],
+          "default_from": {
+            "path": "scan.has_code",
+            "map": {
+              "true": "draft"
+            },
+            "else": "interview"
+          },
+          "needs_text": {
+            "on": [
+              "draft",
+              "interview"
+            ],
+            "key": "context.summary",
+            "guide": "context.summary"
+          },
+          "defer_on": [
+            "later"
+          ]
+        },
+        {
+          "id": "Q5",
+          "key": "context.links_mode",
+          "header": {
+            "vi": "Tài liệu",
+            "en": "Docs links"
+          },
+          "question": {
+            "vi": "Link tài liệu, requirements, spec, Figma, Confluence, Google Drive…? (chọn Other để dán trực tiếp)",
+            "en": "Links to docs, requirements, specs, Figma, Confluence, Google Drive…? (use Other to paste them directly)"
+          },
+          "options": [
+            {
+              "value": "interview",
+              "label": {
+                "vi": "Dán trong chat",
+                "en": "Paste in chat"
+              },
+              "desc": {
+                "vi": "Claude hỏi tiếp để bạn dán link kèm mô tả",
+                "en": "Claude asks you to paste links with descriptions"
+              }
+            },
+            {
+              "value": "none",
+              "label": {
+                "vi": "Chưa có",
+                "en": "None yet"
+              },
+              "desc": {
+                "vi": "Không có tài liệu ngoài",
+                "en": "No external docs"
+              }
+            },
+            {
+              "value": "later",
+              "label": {
+                "vi": "Để sau",
+                "en": "Later"
+              },
+              "desc": {
+                "vi": "Hỏi lại lần sau",
+                "en": "Ask again next run"
+              }
+            }
+          ],
+          "default": "later",
+          "custom_to": "context.links",
+          "needs_text": {
+            "on": [
+              "interview"
+            ],
+            "key": "context.links",
+            "guide": "context.links"
+          }
+        },
+        {
+          "id": "Q6",
+          "key": "docs.dir",
+          "header": {
+            "vi": "Thư mục doc",
+            "en": "Docs folder"
+          },
+          "question": {
+            "vi": "Tài liệu nằm ngoài repo đặt ở đâu?",
+            "en": "Where should docs that live outside the repos go?"
+          },
+          "options": [
+            {
+              "value": "docs",
+              "label": {
+                "vi": "docs/ ở root",
+                "en": "docs/ at root"
+              },
+              "desc": {
+                "vi": "<root>/docs/ — phù hợp khi root không phải git repo",
+                "en": "<root>/docs/ — best when root is not a git repo"
+              }
+            },
+            {
+              "value": "claude-docs",
+              "label": {
+                "vi": "claude-docs/ (gitignored)",
+                "en": "claude-docs/ (gitignored)"
+              },
+              "desc": {
+                "vi": "Dùng khi .claude nằm trong một repository; tự thêm vào ignore",
+                "en": "Use when .claude is inside a repository; auto-ignored"
+              }
+            }
+          ],
+          "default_from": {
+            "path": "scan.root_is_git",
+            "map": {
+              "true": "claude-docs"
+            },
+            "else": "docs"
+          }
+        },
+        {
+          "id": "Q7",
+          "key": "context.glossary_mode",
+          "header": {
+            "vi": "Glossary",
+            "en": "Glossary"
+          },
+          "question": {
+            "vi": "[Bổ sung] Có muốn ghi thuật ngữ nghiệp vụ (glossary) và stakeholder chính không?",
+            "en": "[Added] Record business glossary and key stakeholders?"
+          },
+          "options": [
+            {
+              "value": "later",
+              "label": {
+                "vi": "Để sau",
+                "en": "Later"
+              },
+              "desc": {
+                "vi": "Có thể bổ sung bằng /sync-context",
+                "en": "Can be added later via /sync-context"
+              }
+            },
+            {
+              "value": "interview",
+              "label": {
+                "vi": "Nhập trong chat",
+                "en": "Enter in chat"
+              },
+              "desc": {
+                "vi": "Claude hỏi thuật ngữ và stakeholder",
+                "en": "Claude asks for terms and stakeholders"
+              }
+            }
+          ],
+          "default": "later",
+          "needs_text": {
+            "on": [
+              "interview"
+            ],
+            "key": "context.glossary",
+            "guide": "context.glossary"
+          }
+        }
+      ]
+    },
+    {
+      "id": "repos",
+      "title": {
+        "vi": "Repository & source code",
+        "en": "Repositories & source code"
+      },
+      "questions": [
+        {
+          "id": "Q8",
+          "key": "repos.{id}.role",
+          "per": "repo",
+          "header": {
+            "vi": "{name}",
+            "en": "{name}"
+          },
+          "question": {
+            "vi": "Repo `{path}` (phát hiện: {stack_label}) có vai trò gì?",
+            "en": "What is the role of repo `{path}` (detected: {stack_label})?"
+          },
+          "options": [
+            {
+              "value": "backend",
+              "label": {
+                "vi": "Backend API",
+                "en": "Backend API"
+              },
+              "desc": {
+                "vi": "Service/API phía server",
+                "en": "Server-side service/API"
+              }
+            },
+            {
+              "value": "web",
+              "label": {
+                "vi": "Web frontend",
+                "en": "Web frontend"
+              },
+              "desc": {
+                "vi": "Web app / admin / landing",
+                "en": "Web app / admin / landing"
+              }
+            },
+            {
+              "value": "mobile",
+              "label": {
+                "vi": "Mobile app",
+                "en": "Mobile app"
+              },
+              "desc": {
+                "vi": "iOS / Android / Flutter / React Native",
+                "en": "iOS / Android / Flutter / React Native"
+              }
+            },
+            {
+              "value": "shared",
+              "label": {
+                "vi": "Shared lib / Infra",
+                "en": "Shared lib / Infra"
+              },
+              "desc": {
+                "vi": "Thư viện dùng chung, IaC, tooling (Other để mô tả cụ thể)",
+                "en": "Shared library, IaC, tooling (Other to describe)"
+              }
+            }
+          ],
+          "default_from": {
+            "path": "item.role_hint",
+            "map": {
+              "backend": "backend",
+              "web": "web",
+              "mobile": "mobile",
+              "shared": "shared"
+            },
+            "else": "backend"
+          },
+          "when": [
+            [
+              "scan.repo_count",
+              "gt",
+              0
+            ]
+          ]
+        },
+        {
+          "id": "Q8r",
+          "key": "repos.relations_mode",
+          "header": {
+            "vi": "Quan hệ",
+            "en": "Relations"
+          },
+          "question": {
+            "vi": "Quan hệ giữa các repo (ai gọi ai, dùng chung gì)?",
+            "en": "How do the repos relate (who calls whom, what is shared)?"
+          },
+          "options": [
+            {
+              "value": "draft",
+              "label": {
+                "vi": "Dùng bản nháp đã soạn",
+                "en": "Use my draft"
+              },
+              "desc": {
+                "vi": "Suy ra từ code/config (URL API, package dùng chung) đã in ở trên",
+                "en": "Inferred from code/config shown above"
+              }
+            },
+            {
+              "value": "later",
+              "label": {
+                "vi": "Để sau",
+                "en": "Later"
+              },
+              "desc": {
+                "vi": "Bổ sung sau",
+                "en": "Fill in later"
+              }
+            }
+          ],
+          "default": "draft",
+          "when": [
+            [
+              "scan.repo_count",
+              "gt",
+              1
+            ]
+          ],
+          "needs_text": {
+            "on": [
+              "draft"
+            ],
+            "key": "repos.relations",
+            "guide": "repos.relations"
+          }
+        },
+        {
+          "id": "Q9",
+          "key": "conventions.mode",
+          "header": {
+            "vi": "Convention",
+            "en": "Conventions"
+          },
+          "question": {
+            "vi": "Có setup convention cho từng repo không? Claude sẽ phân tích code hiện tại (linter, cấu trúc, naming, pattern) để đề xuất.",
+            "en": "Set up per-repo conventions? Claude analyses existing code (linters, structure, naming, patterns) to propose them."
+          },
+          "options": [
+            {
+              "value": "analyze",
+              "label": {
+                "vi": "Phân tích và đề xuất",
+                "en": "Analyse and propose"
+              },
+              "desc": {
+                "vi": "Dùng agent explorer cho từng repo, bạn duyệt trước khi ghi",
+                "en": "Explorer agent per repo, you review before writing"
+              }
+            },
+            {
+              "value": "later",
+              "label": {
+                "vi": "Để sau",
+                "en": "Later"
+              },
+              "desc": {
+                "vi": "Hỏi lại lần sau",
+                "en": "Ask again next run"
+              }
+            },
+            {
+              "value": "none",
+              "label": {
+                "vi": "Không cần",
+                "en": "Not needed"
+              },
+              "desc": {
+                "vi": "Không sinh file convention",
+                "en": "No convention files"
+              }
+            }
+          ],
+          "default": "analyze",
+          "when": [
+            [
+              "scan.repo_count",
+              "gt",
+              0
+            ]
+          ],
+          "needs_text": {
+            "on": [
+              "analyze"
+            ],
+            "key_per_repo": "repos.{id}.conventions",
+            "guide": "conventions"
+          },
+          "defer_on": [
+            "later"
+          ]
+        },
+        {
+          "id": "Q10",
+          "key": "scaffold.mode",
+          "header": {
+            "vi": "Chưa có code",
+            "en": "No code yet"
+          },
+          "question": {
+            "vi": "Chưa có repository nào. Bạn muốn làm gì?",
+            "en": "No repository found. What would you like to do?"
+          },
+          "options": [
+            {
+              "value": "later",
+              "label": {
+                "vi": "Để sau",
+                "en": "Later"
+              },
+              "desc": {
+                "vi": "Đánh dấu phase chưa xong, /keel:setup lần sau hỏi tiếp",
+                "en": "Mark phase pending; next run asks again"
+              }
+            },
+            {
+              "value": "scaffold",
+              "label": {
+                "vi": "Setup source code trước",
+                "en": "Scaffold source first"
+              },
+              "desc": {
+                "vi": "Hỏi stack chi tiết, chạy generator chính thức (hỏi trước), rồi sinh convention",
+                "en": "Ask the stack in detail, run official generators (with confirmation), then derive conventions"
+              }
+            },
+            {
+              "value": "manual",
+              "label": {
+                "vi": "Nhập convention",
+                "en": "Enter conventions"
+              },
+              "desc": {
+                "vi": "Nhập convention chung hoặc cho từng repo trong chat",
+                "en": "Type a shared or per-repo convention in chat"
+              }
+            }
+          ],
+          "default": "later",
+          "when": [
+            [
+              "scan.repo_count",
+              "==",
+              0
+            ]
+          ],
+          "needs_text": {
+            "on": [
+              "manual"
+            ],
+            "key": "conventions.common",
+            "guide": "conventions.manual"
+          },
+          "defer_on": [
+            "later"
+          ]
+        },
+        {
+          "id": "S1",
+          "key": "scaffold.layout",
+          "header": {
+            "vi": "Repo layout",
+            "en": "Repo layout"
+          },
+          "question": {
+            "vi": "Tổ chức source code thế nào?",
+            "en": "How should source code be organised?"
+          },
+          "options": [
+            {
+              "value": "multi",
+              "label": {
+                "vi": "Multi-repo",
+                "en": "Multi-repo"
+              },
+              "desc": {
+                "vi": "Mỗi phần một git repo dưới root",
+                "en": "One git repo per part under the root"
+              }
+            },
+            {
+              "value": "mono",
+              "label": {
+                "vi": "Monorepo",
+                "en": "Monorepo"
+              },
+              "desc": {
+                "vi": "Một repo, các app nằm trong apps/<tên>",
+                "en": "Single repo, apps under apps/<name>"
+              }
+            }
+          ],
+          "default": "multi",
+          "when": [
+            [
+              "a.scaffold.mode",
+              "==",
+              "scaffold"
+            ]
+          ]
+        },
+        {
+          "id": "S2",
+          "key": "scaffold.roles",
+          "multiSelect": true,
+          "header": {
+            "vi": "Thành phần",
+            "en": "Parts"
+          },
+          "question": {
+            "vi": "Dự án gồm những thành phần nào?",
+            "en": "Which parts does the project have?"
+          },
+          "options": [
+            {
+              "value": "backend",
+              "label": {
+                "vi": "Backend API",
+                "en": "Backend API"
+              },
+              "desc": {
+                "vi": "Repo/app tên mặc định: backend",
+                "en": "Default name: backend"
+              }
+            },
+            {
+              "value": "web",
+              "label": {
+                "vi": "Web frontend",
+                "en": "Web frontend"
+              },
+              "desc": {
+                "vi": "Tên mặc định: frontend",
+                "en": "Default name: frontend"
+              }
+            },
+            {
+              "value": "mobile",
+              "label": {
+                "vi": "Mobile app",
+                "en": "Mobile app"
+              },
+              "desc": {
+                "vi": "Tên mặc định: mobile",
+                "en": "Default name: mobile"
+              }
+            },
+            {
+              "value": "shared",
+              "label": {
+                "vi": "Shared lib",
+                "en": "Shared lib"
+              },
+              "desc": {
+                "vi": "Tên mặc định: shared",
+                "en": "Default name: shared"
+              }
+            }
+          ],
+          "default": [
+            "backend",
+            "web"
+          ],
+          "when": [
+            [
+              "a.scaffold.mode",
+              "==",
+              "scaffold"
+            ]
+          ]
+        },
+        {
+          "id": "S3",
+          "key": "scaffold.{id}.stack",
+          "per": "scaffold_role",
+          "header": {
+            "vi": "{short} stack",
+            "en": "{short} stack"
+          },
+          "question": {
+            "vi": "Ngôn ngữ/framework cho `{name}`? (Other để nhập stack khác)",
+            "en": "Language/framework for `{name}`? (Other for a different stack)"
+          },
+          "options_from": "stacks_for_role",
+          "when": [
+            [
+              "a.scaffold.mode",
+              "==",
+              "scaffold"
+            ]
+          ]
+        },
+        {
+          "id": "S4",
+          "key": "scaffold.{id}.name",
+          "per": "scaffold_role",
+          "header": {
+            "vi": "{short} tên",
+            "en": "{short} name"
+          },
+          "question": {
+            "vi": "Tên thư mục/repo cho phần `{name}`? (Other để đặt tên khác)",
+            "en": "Folder/repo name for `{name}`? (Other for a custom name)"
+          },
+          "options_from": "scaffold_name",
+          "when": [
+            [
+              "a.scaffold.{id}.stack",
+              "truthy"
+            ]
+          ]
+        },
+        {
+          "id": "S5",
+          "key": "scaffold.{id}.pm",
+          "per": "scaffold_role",
+          "header": {
+            "vi": "{short} pkg",
+            "en": "{short} pkg"
+          },
+          "question": {
+            "vi": "Package manager / build tool cho `{name}`?",
+            "en": "Package manager / build tool for `{name}`?"
+          },
+          "options_from": "stack_field:package_managers",
+          "when": [
+            [
+              "a.scaffold.{id}.stack",
+              "truthy"
+            ]
+          ]
+        },
+        {
+          "id": "S6",
+          "key": "scaffold.{id}.structure",
+          "per": "scaffold_role",
+          "header": {
+            "vi": "{short} cấu trúc",
+            "en": "{short} layout"
+          },
+          "question": {
+            "vi": "Cấu trúc thư mục cho `{name}`?",
+            "en": "Folder structure for `{name}`?"
+          },
+          "options_from": "stack_field:scaffold.structures",
+          "when": [
+            [
+              "a.scaffold.{id}.stack",
+              "truthy"
+            ]
+          ]
+        },
+        {
+          "id": "S7",
+          "key": "scaffold.{id}.test",
+          "per": "scaffold_role",
+          "header": {
+            "vi": "{short} test",
+            "en": "{short} test"
+          },
+          "question": {
+            "vi": "Test framework cho `{name}`?",
+            "en": "Test framework for `{name}`?"
+          },
+          "options_from": "stack_field:scaffold.test_frameworks",
+          "when": [
+            [
+              "a.scaffold.{id}.stack",
+              "truthy"
+            ]
+          ]
+        },
+        {
+          "id": "S8",
+          "key": "scaffold.{id}.linter",
+          "per": "scaffold_role",
+          "header": {
+            "vi": "{short} lint",
+            "en": "{short} lint"
+          },
+          "question": {
+            "vi": "Linter/formatter cho `{name}`?",
+            "en": "Linter/formatter for `{name}`?"
+          },
+          "options_from": "stack_field:scaffold.linters",
+          "when": [
+            [
+              "a.scaffold.{id}.stack",
+              "truthy"
+            ]
+          ]
+        },
+        {
+          "id": "S9",
+          "key": "scaffold.{id}.orm",
+          "per": "scaffold_role",
+          "header": {
+            "vi": "{short} ORM",
+            "en": "{short} ORM"
+          },
+          "question": {
+            "vi": "ORM / truy cập DB cho `{name}`? (Other: ghi cả loại DB, vd PostgreSQL)",
+            "en": "ORM / DB access for `{name}`? (Other: include DB type, e.g. PostgreSQL)"
+          },
+          "options_from": "stack_field:scaffold.orm",
+          "when": [
+            [
+              "a.scaffold.{id}.stack",
+              "truthy"
+            ]
+          ]
+        },
+        {
+          "id": "S10",
+          "key": "scaffold.{id}.api",
+          "per": "scaffold_role",
+          "header": {
+            "vi": "{short} API",
+            "en": "{short} API"
+          },
+          "question": {
+            "vi": "API style cho `{name}`?",
+            "en": "API style for `{name}`?"
+          },
+          "options_from": "stack_field:scaffold.api_styles",
+          "when": [
+            [
+              "a.scaffold.{id}.stack",
+              "truthy"
+            ]
+          ]
+        },
+        {
+          "id": "S11",
+          "key": "scaffold.{id}.auth",
+          "per": "scaffold_role",
+          "header": {
+            "vi": "{short} auth",
+            "en": "{short} auth"
+          },
+          "question": {
+            "vi": "Cơ chế xác thực cho `{name}`?",
+            "en": "Authentication for `{name}`?"
+          },
+          "options": [
+            {
+              "value": "jwt",
+              "label": {
+                "vi": "JWT",
+                "en": "JWT"
+              },
+              "desc": {
+                "vi": "Access/refresh token",
+                "en": "Access/refresh tokens"
+              }
+            },
+            {
+              "value": "session",
+              "label": {
+                "vi": "Session/cookie",
+                "en": "Session/cookie"
+              },
+              "desc": {
+                "vi": "Session phía server",
+                "en": "Server-side sessions"
+              }
+            },
+            {
+              "value": "oidc",
+              "label": {
+                "vi": "OAuth2/OIDC/SSO",
+                "en": "OAuth2/OIDC/SSO"
+              },
+              "desc": {
+                "vi": "Keycloak, Auth0, Entra ID…",
+                "en": "Keycloak, Auth0, Entra ID…"
+              }
+            },
+            {
+              "value": "none",
+              "label": {
+                "vi": "Chưa cần",
+                "en": "Not yet"
+              },
+              "desc": {
+                "vi": "Bổ sung sau",
+                "en": "Add later"
+              }
+            }
+          ],
+          "default": "jwt",
+          "when": [
+            [
+              "a.scaffold.{id}.stack",
+              "truthy"
+            ],
+            [
+              "item.role",
+              "==",
+              "backend"
+            ]
+          ]
+        },
+        {
+          "id": "Q11",
+          "key": "repos.{id}.commands_mode",
+          "per": "repo",
+          "header": {
+            "vi": "{name}",
+            "en": "{name}"
+          },
+          "question": {
+            "vi": "[Bổ sung] Lệnh build/test/lint/format cho `{path}`? Phát hiện: {commands}",
+            "en": "[Added] Build/test/lint/format commands for `{path}`? Detected: {commands}"
+          },
+          "options": [
+            {
+              "value": "detected",
+              "label": {
+                "vi": "Dùng lệnh phát hiện",
+                "en": "Use detected"
+              },
+              "desc": {
+                "vi": "{commands}",
+                "en": "{commands}"
+              }
+            },
+            {
+              "value": "later",
+              "label": {
+                "vi": "Để sau",
+                "en": "Later"
+              },
+              "desc": {
+                "vi": "Bổ sung vào <repo>/CLAUDE.md sau (Other: build=…; test=…; lint=…)",
+                "en": "Fill in later (Other: build=…; test=…; lint=…)"
+              }
+            }
+          ],
+          "default": "detected",
+          "custom_to": "repos.{id}.commands_custom",
+          "when": [
+            [
+              "scan.repo_count",
+              "gt",
+              0
+            ]
+          ]
+        },
+        {
+          "id": "Q11b",
+          "key": "repos.claude_md",
+          "header": {
+            "vi": "Repo CLAUDE",
+            "en": "Repo CLAUDE"
+          },
+          "question": {
+            "vi": "[Bổ sung] Sinh CLAUDE.md riêng trong từng repo (lệnh build/test, link convention)?",
+            "en": "[Added] Generate a CLAUDE.md inside each repo (build/test commands, convention link)?"
+          },
+          "options": [
+            {
+              "value": "yes",
+              "label": {
+                "vi": "Có",
+                "en": "Yes"
+              },
+              "desc": {
+                "vi": "Claude đọc khi làm việc trong repo đó",
+                "en": "Loaded when working in that repo"
+              }
+            },
+            {
+              "value": "no",
+              "label": {
+                "vi": "Không",
+                "en": "No"
+              },
+              "desc": {
+                "vi": "Chỉ dùng CLAUDE.md ở root",
+                "en": "Root CLAUDE.md only"
+              }
+            }
+          ],
+          "default": "yes",
+          "when": [
+            {
+              "any": [
+                [
+                  "scan.repo_count",
+                  "gt",
+                  0
+                ],
+                [
+                  "a.scaffold.mode",
+                  "==",
+                  "scaffold"
+                ]
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "security",
+      "title": {
+        "vi": "Bảo mật & sự hiện diện của Claude",
+        "en": "Security & Claude presence"
+      },
+      "questions": [
+        {
+          "id": "Q24",
+          "key": "security.ai_presence",
+          "header": {
+            "vi": "Hiện diện AI",
+            "en": "AI presence"
+          },
+          "question": {
+            "vi": "Claude/AI có được xuất hiện trong code, commit, MR/PR, tài liệu, tên branch không?",
+            "en": "May Claude/AI appear in code, commits, MRs/PRs, docs or branch names?"
+          },
+          "options": [
+            {
+              "value": "no",
+              "label": {
+                "vi": "Không",
+                "en": "No"
+              },
+              "desc": {
+                "vi": "Tắt attribution, thêm rule cấm nhắc Claude/AI; dùng .git/info/exclude thay vì .gitignore",
+                "en": "Attribution off, rule forbids any mention; use .git/info/exclude instead of .gitignore"
+              }
+            },
+            {
+              "value": "yes",
+              "label": {
+                "vi": "Có",
+                "en": "Yes"
+              },
+              "desc": {
+                "vi": "Giữ Co-Authored-By/footer mặc định",
+                "en": "Keep default Co-Authored-By/footer"
+              }
+            }
+          ],
+          "default": "no"
+        },
+        {
+          "id": "Q23",
+          "key": "security.push_claude",
+          "header": {
+            "vi": "Push .claude",
+            "en": "Push .claude"
+          },
+          "question": {
+            "vi": "Root là một git repo. Có được commit/push thư mục .claude/ và CLAUDE.md lên repository không?",
+            "en": "The root is a git repo. May .claude/ and CLAUDE.md be committed/pushed?"
+          },
+          "options": [
+            {
+              "value": "no",
+              "label": {
+                "vi": "Không",
+                "en": "No"
+              },
+              "desc": {
+                "vi": "Ẩn qua .git/info/exclude (không để lại dấu vết trong repo)",
+                "en": "Hidden via .git/info/exclude (no trace in the repo)"
+              }
+            },
+            {
+              "value": "yes",
+              "label": {
+                "vi": "Có",
+                "en": "Yes"
+              },
+              "desc": {
+                "vi": "Chia sẻ cho team; vẫn ignore settings.local.json, .backup, .cache",
+                "en": "Shared with the team; settings.local.json, .backup, .cache stay ignored"
+              }
+            }
+          ],
+          "default_from": {
+            "path": "a.security.ai_presence",
+            "map": {
+              "no": "no"
+            },
+            "else": "yes"
+          },
+          "when": [
+            [
+              "scan.root_is_git",
+              "truthy"
+            ]
+          ]
+        },
+        {
+          "id": "Q25",
+          "key": "security.bundles",
+          "multiSelect": true,
+          "header": {
+            "vi": "Quyền lệnh",
+            "en": "Permissions"
+          },
+          "question": {
+            "vi": "Chọn nhóm quyền (danh sách chi tiết đã in ở trên). Nhóm 'cho phép' chạy không hỏi; nhóm 'hỏi trước' luôn xin xác nhận. Other: mỗi dòng `allow|ask|deny <rule>`.",
+            "en": "Pick permission bundles (full list printed above). 'Allow' runs without asking; 'ask' always confirms. Other: one `allow|ask|deny <rule>` per line."
+          },
+          "options": [
+            {
+              "value": "read",
+              "label": {
+                "vi": "Cho phép: đọc an toàn",
+                "en": "Allow: safe reads"
+              },
+              "desc": {
+                "vi": "git status/diff/log/branch/show, ls, phiên bản tool",
+                "en": "git status/diff/log/branch/show, ls, tool versions"
+              }
+            },
+            {
+              "value": "build_test",
+              "label": {
+                "vi": "Cho phép: build/test/lint",
+                "en": "Allow: build/test/lint"
+              },
+              "desc": {
+                "vi": "Lệnh lint/test/build theo stack phát hiện",
+                "en": "Stack lint/test/build commands"
+              }
+            },
+            {
+              "value": "git_write",
+              "label": {
+                "vi": "Hỏi trước: git ghi",
+                "en": "Ask: git writes"
+              },
+              "desc": {
+                "vi": "commit, push, merge, rebase, tạo MR/PR",
+                "en": "commit, push, merge, rebase, MR/PR creation"
+              }
+            },
+            {
+              "value": "deps_docker",
+              "label": {
+                "vi": "Hỏi trước: deps/docker",
+                "en": "Ask: deps/docker"
+              },
+              "desc": {
+                "vi": "cài package, migrate, docker compose, rm -rf",
+                "en": "installs, migrations, docker compose, rm -rf"
+              }
+            }
+          ],
+          "default": [
+            "read",
+            "build_test",
+            "git_write",
+            "deps_docker"
+          ],
+          "custom_to": "security.custom_rules"
+        },
+        {
+          "id": "Q25b",
+          "key": "security.env_allowed",
+          "header": {
+            "vi": "File .env",
+            "en": ".env files"
+          },
+          "question": {
+            "vi": "[Bổ sung] Phát hiện file env: {env_files}. File mẫu nào Claude được đọc nội dung? (file thật chỉ được đọc tên key)",
+            "en": "[Added] Env files found: {env_files}. Which template files may Claude read? (real ones: key names only)"
+          },
+          "options": [
+            {
+              "value": "templates",
+              "label": {
+                "vi": "Chỉ file mẫu",
+                "en": "Templates only"
+              },
+              "desc": {
+                "vi": ".env.example, .env.sample, .env.template, .env.dist",
+                "en": ".env.example, .env.sample, .env.template, .env.dist"
+              }
+            },
+            {
+              "value": "strict",
+              "label": {
+                "vi": "Không file nào",
+                "en": "None"
+              },
+              "desc": {
+                "vi": "Mọi file .env* chỉ được đọc tên key",
+                "en": "All .env* files: key names only"
+              }
+            }
+          ],
+          "default": "templates",
+          "when": [
+            [
+              "scan.env_files",
+              "truthy"
+            ]
+          ]
+        },
+        {
+          "id": "Q26",
+          "key": "security.sudo",
+          "header": {
+            "vi": "sudo",
+            "en": "sudo"
+          },
+          "question": {
+            "vi": "Dự án có cần chạy lệnh sudo không? (sudo luôn phải hỏi trước, Claude không bao giờ tự chạy)",
+            "en": "Does the project need sudo? (sudo always asks first; Claude never runs it on its own)"
+          },
+          "options": [
+            {
+              "value": "no",
+              "label": {
+                "vi": "Không cần",
+                "en": "Not needed"
+              },
+              "desc": {
+                "vi": "Chặn ở mức ask, không lưu gì",
+                "en": "Kept in ask, nothing stored"
+              }
+            },
+            {
+              "value": "user_runs",
+              "label": {
+                "vi": "Có, tôi tự chạy",
+                "en": "Yes, I run it"
+              },
+              "desc": {
+                "vi": "Claude đề xuất lệnh, bạn tự chạy bằng `! sudo …` trong prompt; không lưu mật khẩu",
+                "en": "Claude proposes, you run `! sudo …` in the prompt; no stored password"
+              }
+            },
+            {
+              "value": "sudoers",
+              "label": {
+                "vi": "Có, sudoers giới hạn",
+                "en": "Yes, scoped sudoers"
+              },
+              "desc": {
+                "vi": "NOPASSWD chỉ cho đúng lệnh cần; Claude sinh hướng dẫn, bạn tự visudo",
+                "en": "NOPASSWD for exact commands only; you apply via visudo"
+              }
+            },
+            {
+              "value": "askpass",
+              "label": {
+                "vi": "Có, SUDO_ASKPASS",
+                "en": "Yes, SUDO_ASKPASS"
+              },
+              "desc": {
+                "vi": "Popup GUI hỏi mật khẩu mỗi lần; biến đường dẫn trong settings.local.json",
+                "en": "GUI prompt each time; path variable in settings.local.json"
+              }
+            }
+          ],
+          "default": "no"
+        },
+        {
+          "id": "Q34",
+          "key": "security.precommit",
+          "header": {
+            "vi": "Pre-commit",
+            "en": "Pre-commit"
+          },
+          "question": {
+            "vi": "[Bổ sung] Cài git pre-commit hook quét secret trong từng repo (chặn cả commit do người làm)?",
+            "en": "[Added] Install a git pre-commit secret-scan hook in each repo (also blocks human commits)?"
+          },
+          "options": [
+            {
+              "value": "no",
+              "label": {
+                "vi": "Không",
+                "en": "No"
+              },
+              "desc": {
+                "vi": "Chỉ hook của Claude Code chặn commit qua Claude",
+                "en": "Only the Claude Code hook guards Claude's commits"
+              }
+            },
+            {
+              "value": "yes",
+              "label": {
+                "vi": "Có",
+                "en": "Yes"
+              },
+              "desc": {
+                "vi": "Ghi .git/hooks/pre-commit (hỏi trước, không ghi đè hook có sẵn)",
+                "en": "Writes .git/hooks/pre-commit (asks first, never overwrites)"
+              }
+            }
+          ],
+          "default": "no",
+          "when": [
+            {
+              "any": [
+                [
+                  "scan.repo_count",
+                  "gt",
+                  0
+                ],
+                [
+                  "a.scaffold.mode",
+                  "==",
+                  "scaffold"
+                ]
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "git",
+      "title": {
+        "vi": "Git workflow",
+        "en": "Git workflow"
+      },
+      "questions": [
+        {
+          "id": "Q14",
+          "key": "git.strategy",
+          "header": {
+            "vi": "Branching",
+            "en": "Branching"
+          },
+          "question": {
+            "vi": "Chiến lược branch?",
+            "en": "Branching strategy?"
+          },
+          "options": [
+            {
+              "value": "master_testing",
+              "label": {
+                "vi": "master + testing",
+                "en": "master + testing"
+              },
+              "desc": {
+                "vi": "Branch mới tạo từ testing, xong thì squash merge vào testing",
+                "en": "Branch from testing, squash-merge back into testing"
+              }
+            },
+            {
+              "value": "gitflow",
+              "label": {
+                "vi": "GitFlow",
+                "en": "GitFlow"
+              },
+              "desc": {
+                "vi": "main, develop, feature/*, release/*, hotfix/*",
+                "en": "main, develop, feature/*, release/*, hotfix/*"
+              }
+            },
+            {
+              "value": "trunk",
+              "label": {
+                "vi": "Trunk-based",
+                "en": "Trunk-based"
+              },
+              "desc": {
+                "vi": "Branch ngắn từ main, merge nhanh",
+                "en": "Short-lived branches off main"
+              }
+            },
+            {
+              "value": "github_flow",
+              "label": {
+                "vi": "GitHub flow",
+                "en": "GitHub flow"
+              },
+              "desc": {
+                "vi": "main + feature branch + PR",
+                "en": "main + feature branches + PRs"
+              }
+            }
+          ],
+          "default": "master_testing"
+        },
+        {
+          "id": "Q14b",
+          "key": "git.branch_naming",
+          "header": {
+            "vi": "Tên branch",
+            "en": "Branch name"
+          },
+          "question": {
+            "vi": "Quy tắc đặt tên branch?",
+            "en": "Branch naming rule?"
+          },
+          "options": [
+            {
+              "value": "feature/<ticket>-<slug>",
+              "label": {
+                "vi": "feature/<ticket>-<slug>",
+                "en": "feature/<ticket>-<slug>"
+              },
+              "desc": {
+                "vi": "vd feature/PRJ-123-login-form",
+                "en": "e.g. feature/PRJ-123-login-form"
+              }
+            },
+            {
+              "value": "<type>/<ticket>-<slug>",
+              "label": {
+                "vi": "<type>/<ticket>-<slug>",
+                "en": "<type>/<ticket>-<slug>"
+              },
+              "desc": {
+                "vi": "type = feat|fix|chore|refactor…",
+                "en": "type = feat|fix|chore|refactor…"
+              }
+            },
+            {
+              "value": "<type>/<slug>",
+              "label": {
+                "vi": "<type>/<slug>",
+                "en": "<type>/<slug>"
+              },
+              "desc": {
+                "vi": "Không gắn ticket",
+                "en": "No ticket"
+              }
+            }
+          ],
+          "default": "feature/<ticket>-<slug>"
+        },
+        {
+          "id": "Q15",
+          "key": "git.commit_style",
+          "header": {
+            "vi": "Commit msg",
+            "en": "Commit msg"
+          },
+          "question": {
+            "vi": "Format commit message?",
+            "en": "Commit message format?"
+          },
+          "options": [
+            {
+              "value": "conventional_ticket",
+              "label": {
+                "vi": "Conventional + ticket",
+                "en": "Conventional + ticket"
+              },
+              "desc": {
+                "vi": "feat(api): add login [PRJ-123]",
+                "en": "feat(api): add login [PRJ-123]"
+              }
+            },
+            {
+              "value": "conventional",
+              "label": {
+                "vi": "Conventional Commits",
+                "en": "Conventional Commits"
+              },
+              "desc": {
+                "vi": "feat(api): add login",
+                "en": "feat(api): add login"
+              }
+            },
+            {
+              "value": "free",
+              "label": {
+                "vi": "Tự do",
+                "en": "Free form"
+              },
+              "desc": {
+                "vi": "Câu ngắn, thì hiện tại",
+                "en": "Short imperative sentence"
+              }
+            }
+          ],
+          "default": "conventional_ticket"
+        },
+        {
+          "id": "Q16",
+          "key": "git.autocommit",
+          "header": {
+            "vi": "Tự commit",
+            "en": "Auto commit"
+          },
+          "question": {
+            "vi": "Claude có được tự commit không? (push/MR/PR vẫn luôn hỏi trước)",
+            "en": "May Claude commit by itself? (push/MR/PR always ask first)"
+          },
+          "options": [
+            {
+              "value": "no",
+              "label": {
+                "vi": "Không, chỉ đề xuất",
+                "en": "No, suggest only"
+              },
+              "desc": {
+                "vi": "Claude soạn commit message, bạn tự commit hoặc duyệt",
+                "en": "Claude drafts the message; you commit/approve"
+              }
+            },
+            {
+              "value": "yes",
+              "label": {
+                "vi": "Có",
+                "en": "Yes"
+              },
+              "desc": {
+                "vi": "Đặt user.name/email riêng cho từng repo (git config --local)",
+                "en": "Sets per-repo user.name/email (git config --local)"
+              }
+            }
+          ],
+          "default": "no"
+        },
+        {
+          "id": "Q16b",
+          "key": "git.identity_mode",
+          "header": {
+            "vi": "Git user",
+            "en": "Git user"
+          },
+          "question": {
+            "vi": "Commit dưới tên/email nào? (chỉ set ở phạm vi từng repo, không đụng global)",
+            "en": "Which name/email for commits? (set per repo only, never global)"
+          },
+          "options": [
+            {
+              "value": "existing",
+              "label": {
+                "vi": "Giữ cấu hình hiện có",
+                "en": "Keep current config"
+              },
+              "desc": {
+                "vi": "Dùng user.name/email git đang có",
+                "en": "Use the existing git user.name/email"
+              }
+            },
+            {
+              "value": "interview",
+              "label": {
+                "vi": "Nhập trong chat",
+                "en": "Enter in chat"
+              },
+              "desc": {
+                "vi": "Dạng: Tên <email>",
+                "en": "Format: Name <email>"
+              }
+            }
+          ],
+          "default": "existing",
+          "custom_to": "git.identity",
+          "needs_text": {
+            "on": [
+              "interview"
+            ],
+            "key": "git.identity",
+            "guide": "git.identity"
+          },
+          "when": [
+            [
+              "a.git.autocommit",
+              "==",
+              "yes"
+            ]
+          ]
+        },
+        {
+          "id": "Q17",
+          "key": "git.token",
+          "header": {
+            "vi": "Git token",
+            "en": "Git token"
+          },
+          "question": {
+            "vi": "Có cần token để pull/push/tạo MR/PR không? (Claude không bao giờ hỏi giá trị token trong chat)",
+            "en": "Need a token to pull/push/create MRs/PRs? (Claude never asks for token values in chat)"
+          },
+          "options": [
+            {
+              "value": "cli_auth",
+              "label": {
+                "vi": "Dùng gh/glab auth login",
+                "en": "Use gh/glab auth login"
+              },
+              "desc": {
+                "vi": "Token nằm trong credential store của CLI, Claude không đọc được",
+                "en": "Token stays in the CLI credential store, unreadable by Claude"
+              }
+            },
+            {
+              "value": "local_skeleton",
+              "label": {
+                "vi": "Khung settings.local.json",
+                "en": "settings.local.json stub"
+              },
+              "desc": {
+                "vi": "Tạo biến trống để bạn tự điền (gitignored, bị chặn đọc)",
+                "en": "Empty variables you fill in (gitignored, read-blocked)"
+              }
+            },
+            {
+              "value": "none",
+              "label": {
+                "vi": "Không cần",
+                "en": "Not needed"
+              },
+              "desc": {
+                "vi": "SSH key hoặc credential helper sẵn có",
+                "en": "Existing SSH key or credential helper"
+              }
+            }
+          ],
+          "default": "cli_auth"
+        }
+      ]
+    },
+    {
+      "id": "tickets",
+      "title": {
+        "vi": "Quản lý ticket",
+        "en": "Ticket management"
+      },
+      "questions": [
+        {
+          "id": "Q20",
+          "key": "tickets.platforms",
+          "multiSelect": true,
+          "header": {
+            "vi": "Ticket",
+            "en": "Tickets"
+          },
+          "question": {
+            "vi": "Ticket quản lý ở đâu? (chọn nhiều; Other: Trello, Redmine…)",
+            "en": "Where are tickets managed? (multi; Other: Trello, Redmine…)"
+          },
+          "options": [
+            {
+              "value": "jira",
+              "label": {
+                "vi": "Jira",
+                "en": "Jira"
+              },
+              "desc": {
+                "vi": "Atlassian Jira",
+                "en": "Atlassian Jira"
+              }
+            },
+            {
+              "value": "gitlab",
+              "label": {
+                "vi": "GitLab Issues",
+                "en": "GitLab Issues"
+              },
+              "desc": {
+                "vi": "Issue của GitLab",
+                "en": "GitLab issues"
+              }
+            },
+            {
+              "value": "github",
+              "label": {
+                "vi": "GitHub Issues",
+                "en": "GitHub Issues"
+              },
+              "desc": {
+                "vi": "Issue của GitHub",
+                "en": "GitHub issues"
+              }
+            },
+            {
+              "value": "linear",
+              "label": {
+                "vi": "Linear",
+                "en": "Linear"
+              },
+              "desc": {
+                "vi": "Linear",
+                "en": "Linear"
+              }
+            }
+          ],
+          "default_from": {
+            "path": "scan.remote_kinds",
+            "provider": "ticket_default"
+          },
+          "custom_to": "tickets.other"
+        },
+        {
+          "id": "Q20b",
+          "key": "tickets.details_mode",
+          "header": {
+            "vi": "Ticket info",
+            "en": "Ticket info"
+          },
+          "question": {
+            "vi": "Thông tin ticket: URL dự án, mã ticket (vd PRJ-123), luồng trạng thái?",
+            "en": "Ticket details: project URL, key format (e.g. PRJ-123), status flow?"
+          },
+          "options": [
+            {
+              "value": "interview",
+              "label": {
+                "vi": "Nhập trong chat",
+                "en": "Enter in chat"
+              },
+              "desc": {
+                "vi": "Claude hỏi URL, prefix, các trạng thái",
+                "en": "Claude asks URL, prefix, statuses"
+              }
+            },
+            {
+              "value": "later",
+              "label": {
+                "vi": "Để sau",
+                "en": "Later"
+              },
+              "desc": {
+                "vi": "Hỏi lại lần sau",
+                "en": "Ask again next run"
+              }
+            }
+          ],
+          "default": "interview",
+          "needs_text": {
+            "on": [
+              "interview"
+            ],
+            "key": "tickets.details",
+            "guide": "tickets.details"
+          },
+          "defer_on": [
+            "later"
+          ],
+          "when": [
+            [
+              "a.tickets.platforms",
+              "truthy"
+            ]
+          ]
+        },
+        {
+          "id": "Q21",
+          "key": "tickets.mcp",
+          "header": {
+            "vi": "MCP",
+            "en": "MCP"
+          },
+          "question": {
+            "vi": "Cấu hình MCP server cho nền tảng ticket/git đã chọn?",
+            "en": "Configure MCP servers for the chosen ticket/git platforms?"
+          },
+          "options": [
+            {
+              "value": "mcp_json",
+              "label": {
+                "vi": "Thêm vào .mcp.json",
+                "en": "Add to .mcp.json"
+              },
+              "desc": {
+                "vi": "Remote MCP chính thức, đăng nhập OAuth qua /mcp, không lưu token",
+                "en": "Official remote MCP, OAuth via /mcp, no stored token"
+              }
+            },
+            {
+              "value": "have_connector",
+              "label": {
+                "vi": "Đã có connector",
+                "en": "Already connected"
+              },
+              "desc": {
+                "vi": "Dùng connector/MCP sẵn có ở cấp user",
+                "en": "Use existing user-level connectors"
+              }
+            },
+            {
+              "value": "none",
+              "label": {
+                "vi": "Không",
+                "en": "No"
+              },
+              "desc": {
+                "vi": "Không dùng MCP",
+                "en": "No MCP"
+              }
+            }
+          ],
+          "default": "mcp_json",
+          "when": [
+            [
+              "a.tickets.platforms",
+              "truthy"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "docker",
+      "title": {
+        "vi": "Docker",
+        "en": "Docker"
+      },
+      "questions": [
+        {
+          "id": "Q27",
+          "key": "docker.enabled",
+          "header": {
+            "vi": "Docker",
+            "en": "Docker"
+          },
+          "question": {
+            "vi": "Dự án chạy bằng Docker? Phát hiện: {docker_files}",
+            "en": "Does the project run with Docker? Detected: {docker_files}"
+          },
+          "options": [
+            {
+              "value": "yes",
+              "label": {
+                "vi": "Có",
+                "en": "Yes"
+              },
+              "desc": {
+                "vi": "Sinh DOCKER.md với lệnh gợi ý; Claude chỉ đề xuất, không tự chạy lệnh thay đổi container/dữ liệu",
+                "en": "DOCKER.md with suggested commands; Claude proposes, never runs state-changing ones"
+              }
+            },
+            {
+              "value": "no",
+              "label": {
+                "vi": "Không",
+                "en": "No"
+              },
+              "desc": {
+                "vi": "Bỏ qua",
+                "en": "Skip"
+              }
+            }
+          ],
+          "default_from": {
+            "path": "scan.docker.present",
+            "map": {
+              "true": "yes"
+            },
+            "else": "no"
+          },
+          "needs_text": {
+            "on": [
+              "yes"
+            ],
+            "key": "docker.commands",
+            "guide": "docker.commands"
+          }
+        }
+      ]
+    },
+    {
+      "id": "architecture",
+      "title": {
+        "vi": "Kiến trúc",
+        "en": "Architecture"
+      },
+      "questions": [
+        {
+          "id": "Q12",
+          "key": "arch.mode",
+          "header": {
+            "vi": "Kiến trúc",
+            "en": "Architecture"
+          },
+          "question": {
+            "vi": "Sinh .claude/ARCHITECTURE.md (tổng quan, thành phần, luồng dữ liệu, sơ đồ Mermaid, quan hệ repo, hạ tầng)?",
+            "en": "Generate .claude/ARCHITECTURE.md (overview, components, data flow, Mermaid diagrams, repo relations, infra)?"
+          },
+          "options": [
+            {
+              "value": "draft",
+              "when": [
+                [
+                  "scan.has_code",
+                  "truthy"
+                ]
+              ],
+              "label": {
+                "vi": "Có, nháp từ code",
+                "en": "Yes, draft from code"
+              },
+              "desc": {
+                "vi": "Agent explorer phân tích, bạn duyệt bản nháp",
+                "en": "Explorer agents analyse, you review the draft"
+              }
+            },
+            {
+              "value": "skeleton",
+              "label": {
+                "vi": "Có, khung trống",
+                "en": "Yes, empty skeleton"
+              },
+              "desc": {
+                "vi": "Các mục để điền dần",
+                "en": "Sections to fill over time"
+              }
+            },
+            {
+              "value": "none",
+              "label": {
+                "vi": "Không",
+                "en": "No"
+              },
+              "desc": {
+                "vi": "Bỏ qua",
+                "en": "Skip"
+              }
+            }
+          ],
+          "default_from": {
+            "path": "scan.has_code",
+            "map": {
+              "true": "draft"
+            },
+            "else": "skeleton"
+          },
+          "needs_text": {
+            "on": [
+              "draft"
+            ],
+            "key": "arch.body",
+            "guide": "architecture"
+          }
+        },
+        {
+          "id": "Q13",
+          "key": "arch.adr",
+          "header": {
+            "vi": "ADR",
+            "en": "ADR"
+          },
+          "question": {
+            "vi": "[Bổ sung] Lưu Architecture Decision Records trong .claude/decisions/?",
+            "en": "[Added] Keep Architecture Decision Records in .claude/decisions/?"
+          },
+          "options": [
+            {
+              "value": "no",
+              "label": {
+                "vi": "Không",
+                "en": "No"
+              },
+              "desc": {
+                "vi": "Ghi quyết định trong memory là đủ",
+                "en": "Memories are enough"
+              }
+            },
+            {
+              "value": "yes",
+              "label": {
+                "vi": "Có",
+                "en": "Yes"
+              },
+              "desc": {
+                "vi": "Template ADR + quy ước NNNN-title.md",
+                "en": "ADR template + NNNN-title.md convention"
+              }
+            }
+          ],
+          "default": "no"
+        }
+      ]
+    },
+    {
+      "id": "agents",
+      "title": {
+        "vi": "Skill, plugin & tối ưu chi phí model",
+        "en": "Skills, plugins & model cost"
+      },
+      "questions": [
+        {
+          "id": "Q28",
+          "key": "plugins.selected",
+          "multiSelect": true,
+          "header": {
+            "vi": "Plugin",
+            "en": "Plugins"
+          },
+          "question": {
+            "vi": "Bật public plugin nào cho dự án? (từ marketplace claude-plugins-official; Other: tên plugin khác hoặc 'none')",
+            "en": "Enable which public plugins? (from claude-plugins-official; Other: other names or 'none')"
+          },
+          "options_from": "plugins",
+          "custom_to": "plugins.other"
+        },
+        {
+          "id": "Q29",
+          "key": "agents.mode",
+          "header": {
+            "vi": "Subagent",
+            "en": "Subagents"
+          },
+          "question": {
+            "vi": "Setup subagent theo tác vụ để tiết kiệm chi phí (bảng gợi ý đã in ở trên)?",
+            "en": "Set up task-specific subagents to save cost (suggested table printed above)?"
+          },
+          "options": [
+            {
+              "value": "suggested",
+              "label": {
+                "vi": "Dùng bảng gợi ý",
+                "en": "Use suggested table"
+              },
+              "desc": {
+                "vi": "planner=opus, coder=sonnet, explorer=haiku, reviewer=sonnet, doc-writer=haiku",
+                "en": "planner=opus, coder=sonnet, explorer=haiku, reviewer=sonnet, doc-writer=haiku"
+              }
+            },
+            {
+              "value": "custom",
+              "label": {
+                "vi": "Chỉnh model",
+                "en": "Adjust models"
+              },
+              "desc": {
+                "vi": "Nhập trong chat, vd: reviewer=opus, doc-writer=sonnet",
+                "en": "Type in chat, e.g. reviewer=opus, doc-writer=sonnet"
+              }
+            },
+            {
+              "value": "none",
+              "label": {
+                "vi": "Không",
+                "en": "No"
+              },
+              "desc": {
+                "vi": "Không sinh agent",
+                "en": "No agents"
+              }
+            }
+          ],
+          "default": "suggested",
+          "custom_to": "agents.models",
+          "needs_text": {
+            "on": [
+              "custom"
+            ],
+            "key": "agents.models",
+            "guide": "agents.models"
+          }
+        }
+      ]
+    },
+    {
+      "id": "workflow",
+      "title": {
+        "vi": "Memory, plan & làm việc hằng ngày",
+        "en": "Memory, plans & daily workflow"
+      },
+      "questions": [
+        {
+          "id": "Q30",
+          "key": "workflow.memories",
+          "header": {
+            "vi": "Memory",
+            "en": "Memory"
+          },
+          "question": {
+            "vi": "Lưu memory (lịch sử thay đổi khi làm việc) vào .claude/memories/YYYY-MM-DD_HHmm-<slug>.md?",
+            "en": "Keep memories (change history) in .claude/memories/YYYY-MM-DD_HHmm-<slug>.md?"
+          },
+          "options": [
+            {
+              "value": "yes",
+              "label": {
+                "vi": "Có",
+                "en": "Yes"
+              },
+              "desc": {
+                "vi": "Bắt buộc lưu ở đó, theo template",
+                "en": "Mandatory location, with template"
+              }
+            },
+            {
+              "value": "no",
+              "label": {
+                "vi": "Không",
+                "en": "No"
+              },
+              "desc": {
+                "vi": "Không ghi memory",
+                "en": "No memories"
+              }
+            }
+          ],
+          "default": "yes"
+        },
+        {
+          "id": "Q31",
+          "key": "workflow.plans",
+          "header": {
+            "vi": "Plan",
+            "en": "Plans"
+          },
+          "question": {
+            "vi": "Lưu plan vào .claude/plans/YYYY-MM-DD_HHmm-<slug>.md?",
+            "en": "Keep plans in .claude/plans/YYYY-MM-DD_HHmm-<slug>.md?"
+          },
+          "options": [
+            {
+              "value": "yes",
+              "label": {
+                "vi": "Có",
+                "en": "Yes"
+              },
+              "desc": {
+                "vi": "Mọi plan được duyệt đều lưu theo template",
+                "en": "Every approved plan is saved with the template"
+              }
+            },
+            {
+              "value": "no",
+              "label": {
+                "vi": "Không",
+                "en": "No"
+              },
+              "desc": {
+                "vi": "Không lưu plan",
+                "en": "Plans not saved"
+              }
+            }
+          ],
+          "default": "yes"
+        },
+        {
+          "id": "Q32",
+          "key": "workflow.daily",
+          "multiSelect": true,
+          "header": {
+            "vi": "Lệnh daily",
+            "en": "Daily cmds"
+          },
+          "question": {
+            "vi": "[Bổ sung] Sinh lệnh làm việc hằng ngày nào trong .claude/skills/?",
+            "en": "[Added] Which daily commands to generate in .claude/skills/?"
+          },
+          "options": [
+            {
+              "value": "start-task",
+              "label": {
+                "vi": "/start-task",
+                "en": "/start-task"
+              },
+              "desc": {
+                "vi": "Đọc ticket, tạo branch, viết plan",
+                "en": "Read ticket, create branch, write plan"
+              }
+            },
+            {
+              "value": "finish-task",
+              "label": {
+                "vi": "/finish-task",
+                "en": "/finish-task"
+              },
+              "desc": {
+                "vi": "Lint/test, secret scan, commit, MR/PR (hỏi), worklog + memory",
+                "en": "Lint/test, secret scan, commit, MR/PR (asks), worklog + memory"
+              }
+            },
+            {
+              "value": "sync-context",
+              "label": {
+                "vi": "/sync-context",
+                "en": "/sync-context"
+              },
+              "desc": {
+                "vi": "Cập nhật CONTEXT/ARCHITECTURE khi code đổi lớn",
+                "en": "Refresh CONTEXT/ARCHITECTURE after big changes"
+              }
+            }
+          ],
+          "default": [
+            "start-task",
+            "finish-task",
+            "sync-context"
+          ]
+        },
+        {
+          "id": "Q33",
+          "key": "workflow.hooks",
+          "multiSelect": true,
+          "header": {
+            "vi": "Hook",
+            "en": "Hooks"
+          },
+          "question": {
+            "vi": "[Bổ sung] Bật hook tiện ích nào? (hook bảo mật .env và secret scan luôn bật)",
+            "en": "[Added] Which convenience hooks? (.env guard and secret scan are always on)"
+          },
+          "options": [
+            {
+              "value": "session_start",
+              "label": {
+                "vi": "SessionStart",
+                "en": "SessionStart"
+              },
+              "desc": {
+                "vi": "Nạp memory gần nhất, worklog cuối, trạng thái branch",
+                "en": "Load latest memories, last worklog, branch status"
+              }
+            },
+            {
+              "value": "stop_reminder",
+              "label": {
+                "vi": "Stop reminder",
+                "en": "Stop reminder"
+              },
+              "desc": {
+                "vi": "Nhắc ghi worklog/memory nếu code đổi (1 lần/session)",
+                "en": "Remind to log worklog/memory when code changed (once per session)"
+              }
+            }
+          ],
+          "default": [
+            "session_start",
+            "stop_reminder"
+          ]
+        }
+      ]
+    }
+  ]
+}

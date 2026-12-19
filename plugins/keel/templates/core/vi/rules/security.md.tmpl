@@ -1,0 +1,30 @@
+# Rule bảo mật (bắt buộc)
+
+## Secret & file .env
+- **Không bao giờ đọc giá trị** trong `.env`, `.env.local`, `.env.*` (trừ file mẫu{{#if security.env_strict}}: không có ngoại lệ{{else}} `.env.example`, `.env.sample`, `.env.template`, `.env.dist`{{/if}}).
+- Chỉ được xem **tên key** bằng: `.claude/hooks/env-keys.sh <file>`.
+- Không `cat`/`less`/`grep`/`source`/`cp` file env, không in biến môi trường (`env`, `printenv`) để xem secret.
+- `.claude/settings.local.json` chứa thông tin cá nhân/token: không đọc, không commit.
+- Hook `PreToolUse` (`.claude/hooks/env_guard.py`) chặn các thao tác trên. **Bị chặn thì không tìm cách lách**; hỏi người dùng.
+
+## Không để lộ secret
+- Trước `git commit`/`git push`, hook `.claude/hooks/secret_scan.py` quét diff (dùng gitleaks nếu có, không thì regex).
+- **Phát hiện secret thì dừng ngay**, báo người dùng file/dòng (đã che giá trị) và đề xuất cách xử lý (dời vào env, rotate key). Không tự sửa lịch sử git.
+- Không hardcode key/token/password vào code, test, doc hay ví dụ. Dùng placeholder (`<YOUR_TOKEN>`) hoặc biến môi trường.
+
+## Lệnh nguy hiểm
+- `sudo`: **luôn hỏi trước, không bao giờ tự chạy.**
+{{#if security.sudo == "user_runs"}}
+  - Claude chỉ đề xuất lệnh; người dùng tự chạy bằng `! sudo <lệnh>` trong prompt. Không lưu mật khẩu ở đâu cả.
+{{/if}}
+{{#if security.sudo == "sudoers"}}
+  - Dùng sudoers giới hạn đúng lệnh cần (`NOPASSWD` cho từng lệnh, cấu hình bằng `visudo`). Claude chỉ được chạy những lệnh đã khai báo, sau khi hỏi.
+{{/if}}
+{{#if security.sudo == "askpass"}}
+  - Dùng `SUDO_ASKPASS` (đường dẫn trong `.claude/settings.local.json`) với popup GUI; mật khẩu không bao giờ được lưu hay gõ vào chat.
+{{/if}}
+- `git push`, tạo/merge MR/PR, `rm -rf`, xoá branch, `git reset --hard`, cài/gỡ package, migrate, lệnh docker làm thay đổi state: **hỏi trước**.
+- Không bao giờ chạy lệnh làm thay đổi dữ liệu môi trường production.
+
+## Phạm vi
+- Chỉ đọc/ghi trong thư mục dự án. Không sửa file cấu hình cấp user (`~/.claude/`, `~/.gitconfig`, shell rc).

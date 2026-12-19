@@ -1,0 +1,10 @@
+# Không để lại dấu vết AI trong repository
+
+Áp dụng cho **mọi thứ thuộc repository** và mọi thứ người ngoài nhìn thấy:
+- Commit message: không `Co-Authored-By: Claude`, không "Generated with Claude Code", không emoji robot.
+- MR/PR: tiêu đề, mô tả, comment không nhắc tới Claude, AI, LLM, assistant.
+- Code, comment, docstring, README, CHANGELOG, tài liệu: không nhắc tới Claude/AI.
+- Tên branch, tag, tên file: không chứa `claude`, `ai`, `gpt`, `bot`.
+- Không commit `.claude/`, `CLAUDE.md` vào repository nếu chưa được cho phép (đã cấu hình ignore cục bộ).
+
+Attribution đã được tắt trong `.claude/settings.json` (`attribution.commit`, `attribution.pr` rỗng). Nếu công cụ nào tự thêm dấu vết thì xoá trước khi commit/tạo MR.

@@ -1,0 +1,73 @@
+# Git workflow
+
+## Branch
+{{#if git.strategy == "master_testing"}}
+- Two main branches: `master` (production) and `testing` (integration/QA).
+- New branches are **always created from `testing`** (after `git pull`).
+- When done: **squash merge** into `testing` via MR/PR. `testing` → `master` follows the release schedule.
+{{/if}}
+{{#if git.strategy == "gitflow"}}
+- GitFlow: `main` (production), `develop` (integration), `feature/*`, `release/*`, `hotfix/*`.
+- Features branch from `develop` and merge back into `develop` with `--no-ff`. Hotfixes branch from `main`.
+{{/if}}
+{{#if git.strategy == "trunk"}}
+- Trunk-based: short-lived branches from `main`, merged quickly (squash); always keep `main` deployable.
+{{/if}}
+{{#if git.strategy == "github_flow"}}
+- GitHub flow: `main` is always deployable. Branch from `main` → PR → review → squash merge.
+{{/if}}
+{{#if git.strategy_custom}}
+- Custom strategy: {{git.strategy_custom}}
+{{/if}}
+- Naming: `{{git.branch_naming}}` (lowercase, hyphen-separated; keep `<slug>` short).
+{{#if security.no_ai}}
+- Branch names must **not** contain `claude`, `ai`, `bot`.
+{{/if}}
+
+## Commit message
+{{#if git.commit_style == "conventional_ticket"}}
+Conventional Commits with the ticket ID: `<type>(<scope>): <short description> [<TICKET>]`
+- type: `feat | fix | refactor | perf | test | docs | build | ci | chore | revert`
+- Example: `feat(auth): add refresh token rotation [PRJ-123]`
+{{/if}}
+{{#if git.commit_style == "conventional"}}
+Conventional Commits: `<type>(<scope>): <short description>`
+- Example: `fix(api): handle empty payload`
+{{/if}}
+{{#if git.commit_style == "free"}}
+Short imperative sentence, at most 72 characters on the first line.
+{{/if}}
+{{#if git.commit_custom}}
+{{git.commit_custom}}
+{{/if}}
+- Commit message language: {{repo_lang_name}}.
+{{#if security.no_ai}}
+- **Do not** add `Co-Authored-By`, a "Generated with…" footer, or any other trace of AI.
+{{/if}}
+
+## Claude's permissions
+{{#if git.autocommit}}
+- Claude **may commit on its own** (`git add`/`git commit`) following the convention above. The hook still scans for secrets before committing.
+- The commit identity is set with `git config --local` per repo (global config is untouched).
+{{else}}
+- Claude **does not commit on its own**: it only drafts the commit message and the commands for the user to run or approve.
+{{/if}}
+- `git push`, creating/merging MRs/PRs, `git rebase`, `git reset --hard`, deleting branches: **always ask first**.
+- Before pushing: run lint/tests for the affected repos and a secret scan.
+
+## Authentication
+{{#if git.token == "cli_auth"}}
+- Use `gh auth login` / `glab auth login` (the user runs it with `! gh auth login`). The token lives in the credential store; Claude does not read it.
+{{/if}}
+{{#if git.token == "local_skeleton"}}
+- The token goes in `.claude/settings.local.json` (gitignored, Claude is blocked from reading it). Claude **never asks for the token value in chat**.
+{{/if}}
+{{#if git.token == "none"}}
+- Use an existing SSH key or credential helper.
+{{/if}}
+{{#if tickets.any}}
+
+## Tickets
+- Platforms: {{tickets.platforms}}{{#if tickets.other}}, {{tickets.other}}{{/if}}. Details in `.claude/CONTEXT.md#tickets`.
+- The ticket ID appears in branch names and commit messages.
+{{/if}}

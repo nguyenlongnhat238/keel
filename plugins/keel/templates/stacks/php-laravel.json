@@ -1,0 +1,104 @@
+{
+  "id": "php-laravel",
+  "name": "Laravel",
+  "language": "php",
+  "role": "backend",
+  "priority": 80,
+  "detect": {
+    "files_any": [
+      "composer.json"
+    ],
+    "file_contains_any": [
+      {
+        "file": "composer.json",
+        "any": [
+          "laravel/framework"
+        ]
+      }
+    ]
+  },
+  "package_managers": [
+    {
+      "id": "composer",
+      "lockfile": "composer.lock"
+    }
+  ],
+  "commands": {
+    "install": "composer install",
+    "dev": "php artisan serve",
+    "build": "npm run build",
+    "test": "php artisan test",
+    "lint": "./vendor/bin/pint --test",
+    "format": "./vendor/bin/pint"
+  },
+  "permissions": {
+    "allow": [
+      "Bash(php artisan test *)",
+      "Bash(php artisan route:list *)",
+      "Bash(php artisan about *)",
+      "Bash(php artisan migrate:status *)",
+      "Bash(./vendor/bin/pint *)",
+      "Bash(./vendor/bin/phpunit *)",
+      "Bash(./vendor/bin/pest *)",
+      "Bash(php --version)",
+      "Bash(composer --version)",
+      "Bash(composer validate *)"
+    ],
+    "ask": [
+      "Bash(composer install *)",
+      "Bash(composer require *)",
+      "Bash(composer update *)",
+      "Bash(php artisan migrate *)",
+      "Bash(php artisan db:seed *)",
+      "Bash(php artisan make*)"
+    ]
+  },
+  "lint_configs": [
+    "pint.json",
+    "phpcs.xml*",
+    "phpstan.neon*",
+    ".php-cs-fixer*"
+  ],
+  "convention_hints": [
+    "Check app/ layout (Http/Controllers, Models, Services, Actions)",
+    "Check form requests and validation placement",
+    "Check Eloquent usage (scopes, relations, resources/transformers)",
+    "Check routing (routes/web.php vs api.php, route groups)",
+    "Check migrations naming and seeders/factories",
+    "Find test placement (tests/Feature, tests/Unit; Pest vs PHPUnit)",
+    "Check jobs/queues/events usage",
+    "Check frontend stack (Blade, Livewire, Inertia)"
+  ],
+  "lsp_plugin": "php-lsp",
+  "docs_hint": "https://laravel.com/docs",
+  "scaffold": {
+    "structures": [
+      "MVC (Recommended)",
+      "service/action layer",
+      "modular (domain folders)"
+    ],
+    "test_frameworks": [
+      "pest",
+      "phpunit"
+    ],
+    "linters": [
+      "pint",
+      "phpstan + pint"
+    ],
+    "orm": [
+      "eloquent"
+    ],
+    "api_styles": [
+      "REST",
+      "Inertia",
+      "Livewire"
+    ],
+    "requires": [
+      "php",
+      "composer"
+    ],
+    "generator": "composer create-project laravel/laravel {{name}} --no-interaction",
+    "post": [],
+    "notes": "Requires PHP 8.2+ and composer; needs Node for frontend assets."
+  }
+}

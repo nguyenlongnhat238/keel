@@ -1,0 +1,53 @@
+# Context dự án: {{project_name}}
+
+_Cập nhật: {{today}}. Chỉnh trực tiếp hoặc chạy `/keel:setup` (Sửa một phần → Context)._
+
+## Tổng quan
+{{#if context.summary}}
+{{context.summary}}
+{{else}}
+_(chưa điền: dự án là gì, khách hàng, mục tiêu chính, giai đoạn hiện tại)_
+{{/if}}
+
+## Tài liệu & link
+{{#if context.links}}
+{{context.links}}
+{{else}}
+_(chưa có: requirements, spec, Figma, Confluence, Google Drive…)_
+{{/if}}
+
+Tài liệu nằm ngoài repo: `{{docs_dir}}/`
+
+## Repository
+{{#if repos}}
+{{#each repos as r}}
+- **`{{r.path}}`**: {{r.role_label}} · {{r.stack_label}}{{#if r.remote_host}} · remote: {{r.remote_host}}{{/if}}
+{{/each}}
+{{else}}
+_(chưa có repository)_
+{{/if}}
+{{#if context.relations}}
+
+### Quan hệ giữa các repo
+{{context.relations}}
+{{/if}}
+
+## Ticket
+{{#if tickets.any}}
+Nền tảng: {{tickets.platforms}}{{#if tickets.other}}, {{tickets.other}}{{/if}}
+
+{{#if tickets.details}}
+{{tickets.details}}
+{{else}}
+_(chưa điền: URL dự án, quy ước mã ticket, luồng trạng thái)_
+{{/if}}
+{{else}}
+_(chưa cấu hình)_
+{{/if}}
+
+## Glossary & stakeholder
+{{#if context.glossary}}
+{{context.glossary}}
+{{else}}
+_(chưa điền)_
+{{/if}}

@@ -1,0 +1,47 @@
+"""answers.json / state.json persistence."""
+from pathlib import Path
+
+from .util import SETUP_DIR, iso, plugin_version, read_json, write_json
+
+
+def setup_dir(root):
+    return Path(root) / SETUP_DIR
+
+
+def load_answers(root):
+    data = read_json(setup_dir(root) / "answers.json", None) or {}
+    data.setdefault("schema_version", 1)
+    data.setdefault("lang", None)
+    data.setdefault("values", {})
+    data.setdefault("asked", {})
+    data.setdefault("custom", {})
+    data.setdefault("notes", {})
+    data.setdefault("defaults_used", [])
+    return data
+
+
+def save_answers(root, data):
+    data["updated_at"] = iso()
+    write_json(setup_dir(root) / "answers.json", data)
+
+
+def load_state(root):
+    data = read_json(setup_dir(root) / "state.json", None) or {}
+    data.setdefault("keel_version", plugin_version())
+    data.setdefault("template_version", None)
+    data.setdefault("created_at", iso())
+    data.setdefault("phases", {})
+    data.setdefault("files", {})
+    data.setdefault("contributions", {})
+    data.setdefault("git_config", [])
+    data.setdefault("backups", [])
+    return data
+
+
+def save_state(root, data):
+    data["updated_at"] = iso()
+    write_json(setup_dir(root) / "state.json", data)
+
+
+def state_exists(root):
+    return (setup_dir(root) / "state.json").is_file()

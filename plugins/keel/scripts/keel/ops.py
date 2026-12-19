@@ -1,0 +1,1064 @@
+"""plan / apply / reset / restore / status / validate."""
+import copy
+import difflib
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+from .context import build_context, stack_permissions
+from .engine import render
+from .state import load_answers, load_state, save_state, setup_dir, state_exists
+from .util import (BACKUP_DIR, TEMPLATES, WORKDATA, eval_when, iso, plugin_version, read_json, read_text,
+                   sha256_file, sha256_text, ts_compact, write_json, write_text)
+
+HEADER_RE = re.compile(r"generated-by: keel")
+MD_BLOCK = ("<!-- keel:start -->", "<!-- keel:end -->")
+IGN_BLOCK = ("# >>> keel (managed, do not edit inside)", "# <<< keel")
+KNOWN_SETTINGS = {"$schema", "permissions", "hooks", "env", "attribution", "includeCoAuthoredBy", "model",
+                  "enabledPlugins", "extraKnownMarketplaces", "statusLine", "outputStyle", "cleanupPeriodDays",
+                  "enableAllProjectMcpServers", "enabledMcpjsonServers", "disabledMcpjsonServers", "apiKeyHelper",
+                  "forceLoginMethod", "spinnerTipsEnabled", "theme", "autoMode", "modelSettings", "disableAllHooks",
+                  "alwaysThinkingEnabled", "sandbox", "awsAuthRefresh", "language", "effort"}
+AGENT_MODELS = {"opus", "sonnet", "haiku", "fable", "inherit"}
+SECRET_PATTERNS = [
+    re.compile(r"AKIA[0-9A-Z]{16}"),
+    re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY"),
+    re.compile(r"gh[pousr]_[A-Za-z0-9]{36,}"),
+    re.compile(r"github_pat_[A-Za-z0-9_]{22,}"),
+    re.compile(r"glpat-[A-Za-z0-9_-]{20,}"),
+    re.compile(r"xox[baprs]-[A-Za-z0-9-]{10,}"),
+    re.compile(r"sk_live_[0-9a-zA-Z]{24,}"),
+]
+
+
+# ======================================================================= rendering
+def header_for(dest, section):
+    return f"generated-by: keel v{plugin_version()}, section: {section}"
+
+
+def add_header(content, dest, section):
+    h = header_for(dest, section)
+    name = os.path.basename(dest)
+    if name.endswith(".md"):
+        line = f"<!-- {h} -->\n"
+        if content.startswith("---\n"):
+            end = content.find("\n---\n", 4)
+            if end != -1:
+                cut = end + 5
+                return content[:cut] + line + content[cut:]
+        return line + content
+    if name.endswith((".py", ".sh")):
+        if content.startswith("#!"):
+            nl = content.find("\n") + 1
+            return content[:nl] + f"# {h}\n" + content[nl:]
+        return f"# {h}\n" + content
+    if name.endswith(".json") or name == ".gitkeep":
+        return content
+    return f"# {h}\n" + content
+
+
+def load_manifest():
+    return read_json(TEMPLATES / "manifest.json")
+
+
+def _dest(entry, ctx):
+    return render(entry["dest"], ctx).strip() if "{{" in entry["dest"] else entry["dest"]
+
+
+def _keys(entry, item):
+    if not item:
+        return entry.get("keys", [])
+    return [k.replace("{id}", item.get("id", "")) for k in entry.get("keys", [])]
+
+
+def generate(root, scan):
+    """Return list of desired outputs: dicts with dest, mode, content|json, meta."""
+    answers = load_answers(root)
+    ctx = build_context(scan, answers)
+    manifest = load_manifest()
+    outs = []
+    for entry in manifest["files"]:
+        items = [None]
+        if entry.get("each"):
+            items = ctx.get(entry["each"]) or []
+        for item in items:
+            c = dict(ctx)
+            if item is not None:
+                c["r"] = item
+            if not eval_when(c, entry.get("when")):
+                continue
+            meta = {"section": entry["section"], "phase": entry["phase"], "keys": _keys(entry, item),
+                    "rename_on_conflict": entry.get("rename_on_conflict", False), "exec": entry.get("exec", False)}
+            if entry["mode"] == "generated":
+                outs += _generated(entry["generated"], root, scan, ctx, meta)
+                continue
+            dest = _dest(entry, c)
+            src = TEMPLATES / entry["src"].replace("{lang}", ctx["lang"])
+            raw = read_text(src)
+            if raw is None:
+                raise SystemExit(f"template missing: {src}")
+            if entry["mode"] == "copy":
+                content = raw
+            else:
+                content = render(raw, c)
+            if entry["mode"] != "once":
+                content = add_header(content, dest, entry["section"])
+            outs.append(dict(meta, dest=dest, mode=entry["mode"], content=content))
+    return outs, ctx
+
+
+# ----------------------------------------------------------------------- generated
+def _hook_cmd(ctx, script):
+    return f'{ctx["python"]} "$CLAUDE_PROJECT_DIR/.claude/hooks/{script}"'
+
+
+def build_settings(scan, ctx):
+    vals = ctx["_flat"]
+    bundles = vals.get("security.bundles")
+    if bundles is None:
+        bundles = ["read", "build_test", "git_write", "deps_docker"]
+    allow, ask, deny = [], [], []
+    if "read" in bundles:
+        allow += ["Bash(git status)", "Bash(git status *)", "Bash(git diff *)", "Bash(git diff)", "Bash(git log *)",
+                  "Bash(git show *)", "Bash(git branch)", "Bash(git branch --list *)", "Bash(git rev-parse *)",
+                  "Bash(git remote -v)", "Bash(git fetch *)", "Bash(ls *)", "Bash(pwd)"]
+    allow.append("Bash(.claude/hooks/env-keys.sh *)")
+    s_allow, s_ask = stack_permissions(scan, ctx)
+    if "build_test" in bundles:
+        allow += s_allow
+    if "deps_docker" in bundles:
+        ask += s_ask + ["Bash(rm -rf *)", "Bash(rm -r *)"]
+        if ctx["docker"]["enabled"]:
+            allow += ["Bash(docker compose ps *)", "Bash(docker compose logs *)", "Bash(docker ps *)",
+                      "Bash(docker compose config *)"]
+            ask += ["Bash(docker compose up *)", "Bash(docker compose down *)", "Bash(docker compose exec *)",
+                    "Bash(docker compose run *)", "Bash(docker exec *)", "Bash(docker rm *)",
+                    "Bash(docker volume rm *)", "Bash(docker system prune *)"]
+    if "git_write" in bundles:
+        ask += ["Bash(git merge *)", "Bash(git rebase *)", "Bash(git reset --hard *)", "Bash(git branch -D *)",
+                "Bash(git tag *)", "Bash(gh pr merge *)", "Bash(glab mr merge *)"]
+    # always confirmed, whatever the bundles say
+    ask += ["Bash(git push *)", "Bash(gh pr create *)", "Bash(glab mr create *)", "Bash(sudo *)",
+            "Bash(printenv *)", "Bash(printenv)", "Bash(env)"]
+    if ctx["git"]["autocommit"]:
+        allow += ["Bash(git add *)", "Bash(git commit *)"]
+    else:
+        ask += ["Bash(git commit *)"]
+    deny += ["Read(./**/.env)", "Read(./**/.env.local)", "Read(./**/.env.*.local)", "Read(./**/.env.production)",
+             "Read(./**/.env.development)", "Read(./**/.env.staging)", "Read(./**/.env.test)",
+             "Read(./.claude/settings.local.json)", "Edit(./**/.env)", "Edit(./**/.env.local)"]
+    if ctx["security"]["env_strict"]:
+        deny.append("Read(./**/.env.*)")
+    for line in (vals.get("security.custom_rules") or "").splitlines():
+        m = re.match(r"^\s*(allow|ask|deny)\s+(\S.*\S)\s*$", line)
+        if m:
+            {"allow": allow, "ask": ask, "deny": deny}[m.group(1)].append(m.group(2))
+
+    def dedupe(xs):
+        return list(dict.fromkeys(xs))
+
+    hooks = {
+        "PreToolUse": [
+            {"matcher": "Read|Grep|Glob|Edit|Write|MultiEdit|NotebookEdit|Bash",
+             "hooks": [{"type": "command", "command": _hook_cmd(ctx, "env_guard.py")}]},
+            {"matcher": "Bash",
+             "hooks": [{"type": "command", "command": _hook_cmd(ctx, "secret_scan.py"), "timeout": 60}]},
+        ]
+    }
+    if ctx["workflow"]["session_start"]:
+        hooks["SessionStart"] = [{"hooks": [{"type": "command", "command": _hook_cmd(ctx, "session_start.py")}]}]
+    if ctx["workflow"]["stop_reminder"]:
+        hooks["Stop"] = [{"hooks": [{"type": "command", "command": _hook_cmd(ctx, "stop_reminder.py")}]}]
+    settings = {
+        "$schema": "https://json.schemastore.org/claude-code-settings.json",
+        "permissions": {"allow": dedupe(allow), "ask": dedupe(ask), "deny": dedupe(deny)},
+        "hooks": hooks,
+    }
+    if ctx["security"]["no_ai"]:
+        settings["attribution"] = {"commit": "", "pr": ""}
+    if ctx["plugins"]:
+        settings["enabledPlugins"] = {p: True for p in ctx["plugins"]}
+    return settings
+
+
+def build_mcp(scan, ctx):
+    servers = {}
+    plats = ctx["tickets"]["platforms"]
+    other = (ctx["tickets"]["other"] or "").lower()
+    gitlab_host = next((r["remote_host"] for r in scan.get("repos", []) if r.get("remote_kind") == "gitlab"), "gitlab.com")
+    if "jira" in plats:
+        servers["atlassian"] = {"type": "http", "url": "https://mcp.atlassian.com/v2/mcp"}
+    if "gitlab" in plats:
+        servers["gitlab"] = {"type": "http", "url": f"https://{gitlab_host}/api/v4/mcp"}
+    if "github" in plats:
+        servers["github"] = {"type": "http", "url": "https://api.githubcopilot.com/mcp",
+                             "headers": {"Authorization": "Bearer ${GITHUB_PAT}"}}
+    if "linear" in plats:
+        servers["linear"] = {"type": "http", "url": "https://mcp.linear.app/mcp"}
+    if "trello" in other:
+        servers["trello"] = {"type": "http", "url": "https://mcp.trello.com/v1"}
+    return {"mcpServers": servers} if servers else None
+
+
+def build_hooks_config(scan, ctx):
+    repos = [r["path"] for r in scan.get("repos", [])] or ["."]
+    allowed = [] if ctx["security"]["env_strict"] else [".env.example", ".env.sample", ".env.template",
+                                                         ".env.*.example", ".env.dist"]
+    return {
+        "lang": ctx["lang"],
+        "repos": repos,
+        "env": {"protected_globs": [".env", ".env.*", "*.env"], "allowed_globs": allowed,
+                "keys_helper": ".claude/hooks/env-keys.sh"},
+        "extra_protected_paths": [".claude/settings.local.json"],
+        "secret_scan": {"enabled": True, "use_gitleaks": "auto"},
+        "session_start": {"enabled": ctx["workflow"]["session_start"], "memories_dir": ".claude/memories",
+                          "worklog": ".claude/WORKLOG.md", "max_memories": 3},
+        "stop_reminder": {"enabled": ctx["workflow"]["stop_reminder"], "worklog": ".claude/WORKLOG.md",
+                          "memories_dir": ".claude/memories"},
+    }
+
+
+def build_settings_local(scan, ctx):
+    env = {}
+    if ctx["git"]["token"] == "local_skeleton":
+        kinds = scan.get("remote_kinds") or []
+        if "gitlab" in kinds or not kinds:
+            env["GITLAB_TOKEN"] = ""
+        if "github" in kinds or not kinds:
+            env["GITHUB_TOKEN"] = ""
+    if ctx["security"]["sudo"] == "askpass":
+        env["SUDO_ASKPASS"] = ""
+    if "github" in ctx["tickets"]["platforms"] and ctx["tickets"]["mcp"]:
+        env["GITHUB_PAT"] = ""
+    return {"env": env} if env else None
+
+
+def git_path(repo_dir, rel):
+    try:
+        r = subprocess.run(["git", "-C", str(repo_dir), "rev-parse", "--git-path", rel], capture_output=True,
+                           text=True, timeout=10)
+        if r.returncode == 0:
+            p = Path(r.stdout.strip())
+            return p if p.is_absolute() else Path(repo_dir) / p
+    except (OSError, subprocess.SubprocessError):
+        pass
+    g = Path(repo_dir) / ".git"
+    return g / rel if g.is_dir() else None
+
+
+def build_ignore(root, scan, ctx):
+    """Return list of (dest_relpath, lines) for managed ignore blocks."""
+    out = []
+    root = Path(root)
+    docs = ctx["docs_dir"]
+    if scan.get("root_is_git"):
+        if ctx["security"]["hide_claude"]:
+            lines = [".claude/", "CLAUDE.md", ".mcp.json"]
+            if docs == "claude-docs":
+                lines.append("claude-docs/")
+            p = git_path(root, "info/exclude")
+            if p:
+                out.append((os.path.relpath(p, root), lines))
+        else:
+            lines = [".claude/settings.local.json", ".claude/.backup/", ".claude/.cache/"]
+            if docs == "claude-docs":
+                lines.append("claude-docs/")
+            out.append((".gitignore", lines))
+    if ctx["security"]["no_ai"] and ctx["_flat"].get("repos.claude_md") == "yes":
+        for r in ctx["repos"]:
+            if r["is_root"]:
+                continue
+            p = git_path(root / r["path"], "info/exclude")
+            if p:
+                out.append((os.path.relpath(p, root), ["CLAUDE.md", ".claude/"]))
+    return out
+
+
+def _generated(kind, root, scan, ctx, meta):
+    def js(d):
+        return json.dumps(d, ensure_ascii=False, indent=2) + "\n"
+
+    if kind == "settings":
+        return [dict(meta, dest=".claude/settings.json", mode="json_merge", json=build_settings(scan, ctx))]
+    if kind == "mcp":
+        d = build_mcp(scan, ctx)
+        return [dict(meta, dest=".mcp.json", mode="json_merge", json=d)] if d else []
+    if kind == "hooks_config":
+        return [dict(meta, dest=".claude/hooks/keel-hooks.json", mode="file", content=js(build_hooks_config(scan, ctx)))]
+    if kind == "settings_local":
+        d = build_settings_local(scan, ctx)
+        return [dict(meta, dest=".claude/settings.local.json", mode="once", content=js(d))] if d else []
+    if kind == "ignore":
+        return [dict(meta, dest=dest, mode="block", block=lines, markers=IGN_BLOCK) for dest, lines in build_ignore(root, scan, ctx)]
+    raise SystemExit(f"unknown generated kind {kind}")
+
+
+# ======================================================================= merging
+def json_merge(existing, ours):
+    """Additive merge. Returns (merged, contributions, scalar_conflicts)."""
+    merged = copy.deepcopy(existing)
+    contrib, conflicts = [], []
+
+    def walk(dst, src, path):
+        for k, v in src.items():
+            p = path + [k]
+            if k not in dst and isinstance(v, dict):
+                dst[k] = {}  # record leaves, not whole subtrees, so they can be withdrawn precisely
+            elif k not in dst and isinstance(v, list):
+                dst[k] = []
+            if k not in dst:
+                dst[k] = copy.deepcopy(v)
+                contrib.append({"op": "set", "path": p, "value": v})
+            elif isinstance(dst[k], dict) and isinstance(v, dict):
+                walk(dst[k], v, p)
+            elif isinstance(dst[k], list) and isinstance(v, list):
+                for item in v:
+                    if item not in dst[k]:
+                        dst[k].append(copy.deepcopy(item))
+                        contrib.append({"op": "append", "path": p, "value": item})
+            elif dst[k] != v:
+                conflicts.append({"path": p, "existing": dst[k], "ours": v})
+
+    walk(merged, ours, [])
+    return merged, contrib, conflicts
+
+
+def json_unmerge(data, contribs):
+    data = copy.deepcopy(data)
+
+    def parent(path):
+        cur = data
+        for k in path[:-1]:
+            if not isinstance(cur, dict) or k not in cur:
+                return None
+            cur = cur[k]
+        return cur
+
+    for c in reversed(contribs):
+        par = parent(c["path"])
+        if par is None or not isinstance(par, dict):
+            continue
+        key = c["path"][-1]
+        if c["op"] == "append" and isinstance(par.get(key), list):
+            if c["value"] in par[key]:
+                par[key].remove(c["value"])
+            if not par[key]:
+                par.pop(key, None)
+        elif c["op"] in ("set", "override") and key in par:
+            if c["op"] == "override":
+                par[key] = c.get("previous")
+            elif par[key] == c["value"]:
+                par.pop(key)
+    # prune empty dicts
+    def prune(d):
+        for k in list(d.keys()):
+            if isinstance(d[k], dict):
+                prune(d[k])
+                if not d[k]:
+                    d.pop(k)
+    prune(data)
+    return data
+
+
+def block_apply(text, lines, markers):
+    start, end = markers
+    body = start + "\n" + "\n".join(lines) + "\n" + end + "\n"
+    text = text or ""
+    pat = re.compile(re.escape(start) + r".*?" + re.escape(end) + r"\n?", re.S)
+    if pat.search(text):
+        return pat.sub(lambda m: body, text, count=1)
+    sep = "" if not text or text.endswith("\n") else "\n"
+    return text + sep + ("\n" if text.strip() else "") + body
+
+
+def block_remove(text, markers):
+    start, end = markers
+    pat = re.compile(r"\n?" + re.escape(start) + r".*?" + re.escape(end) + r"\n?", re.S)
+    return pat.sub("\n", text or "").strip("\n") + ("\n" if (text or "").strip() else "")
+
+
+def three_way(current, base, new):
+    if not shutil.which("git"):
+        return None, False
+    with tempfile.TemporaryDirectory() as td:
+        paths = []
+        for name, txt in (("cur", current), ("base", base), ("new", new)):
+            p = Path(td) / name
+            p.write_text(txt, encoding="utf-8")
+            paths.append(str(p))
+        r = subprocess.run(["git", "merge-file", "-p", "-L", "yours", "-L", "base", "-L", "keel", *paths],
+                           capture_output=True, text=True)
+        if r.returncode < 0:
+            return None, False
+        return r.stdout, r.returncode == 0
+
+
+def _rename_content(content, old, new):
+    return re.sub(rf"^name:\s*{re.escape(old)}\s*$", f"name: {new}", content, count=1, flags=re.M)
+
+
+def _rename_dest(dest):
+    p = Path(dest)
+    if p.name == "SKILL.md":
+        skill = p.parent.name
+        return str(p.parent.parent / f"pk-{skill}" / "SKILL.md"), skill, f"pk-{skill}"
+    return str(p.parent / f"pk-{p.name}"), p.stem, f"pk-{p.stem}"
+
+
+# ======================================================================= plan
+def _diff(old, new, dest):
+    return "".join(difflib.unified_diff((old or "").splitlines(True), (new or "").splitlines(True),
+                                        fromfile=f"a/{dest}", tofile=f"b/{dest}"))
+
+
+def plan(root, scan, out_dir=None):
+    root = Path(root)
+    outs, ctx = generate(root, scan)
+    st = load_state(root)
+    staging = Path(out_dir or tempfile.mkdtemp(prefix="keel-"))
+    if staging.exists():
+        shutil.rmtree(staging)
+    staging.mkdir(parents=True)
+    changes = []
+    for o in outs:
+        dest = o["dest"]
+        target = root / dest
+        cur_text = read_text(target) if target.is_file() else None
+        pre_sha = sha256_file(target) if target.is_file() else None
+        tracked = st["files"].get(dest)
+        ch = {k: o[k] for k in ("dest", "mode", "section", "phase", "keys", "exec") if k in o}
+        ch.update({"pre_sha": pre_sha, "action": None, "options": [], "default_decision": None})
+        new_text = None
+        mode = o["mode"]
+
+        if mode == "claude_md":
+            if tracked and tracked.get("mode") == "block_md":
+                mode = "block_md"
+            elif cur_text is None or tracked:
+                mode = "file"
+            else:
+                mode = "block_md"
+            ch["mode"] = mode
+
+        if mode == "once":
+            if cur_text is None:
+                ch["action"], new_text = "create", o["content"]
+            else:
+                ch["action"] = "skip"
+            ch["workdata"] = True
+        elif mode in ("file", "copy"):
+            gen = o["content"]
+            ch["generated_sha"] = sha256_text(gen)
+            if cur_text is None:
+                ch["action"], new_text = "create", gen
+            elif tracked:
+                if ch["generated_sha"] == tracked.get("generated_sha"):
+                    ch["action"] = "unchanged"  # nothing new from keel; user edits (if any) are kept
+                elif pre_sha == tracked.get("sha256"):
+                    user_kept = tracked.get("sha256") != tracked.get("generated_sha")
+                    if ch["generated_sha"] == tracked.get("generated_sha") or cur_text == gen:
+                        ch["action"] = "unchanged"
+                    elif user_kept:
+                        ch["action"] = "conflict"
+                    else:
+                        ch["action"], new_text = "update", gen
+                elif cur_text == gen:
+                    ch["action"] = "unchanged"
+                else:
+                    ch["action"] = "conflict"
+                if ch["action"] == "conflict":
+                    new_text = gen
+                    base = read_text(setup_dir(root) / "base" / dest)
+                    ch["options"] = ["keep", "new"]
+                    ch["default_decision"] = "keep"
+                    if base is not None:
+                        merged, clean = three_way(cur_text, base, gen)
+                        if merged is not None:
+                            write_text(staging / "merged" / dest, merged)
+                            ch["merge_clean"] = clean
+                            ch["options"].append("merge")
+            elif cur_text == gen:
+                ch["action"] = "adopt"
+            elif o.get("rename_on_conflict"):
+                ch["action"] = "name_conflict"
+                ch["options"] = ["rename", "skip", "replace"]
+                ch["default_decision"] = "rename"
+                rdest, old, new = _rename_dest(dest)
+                ch["rename_to"] = rdest
+                write_text(staging / "renamed" / rdest, _rename_content(gen, old, new))
+                new_text = gen
+            else:
+                ch["action"] = "foreign"
+                ch["options"] = ["keep", "replace"]
+                ch["default_decision"] = "keep"
+                new_text = gen
+        elif mode == "block_md":
+            body = o["content"]
+            body = re.sub(r"^<!-- generated-by:.*?-->\n", "", body)
+            new_text = block_apply(cur_text, body.rstrip("\n").split("\n"), MD_BLOCK)
+            ch["action"] = "unchanged" if new_text == cur_text else "merge"
+            ch["block"] = list(MD_BLOCK)
+        elif mode == "block":
+            new_text = block_apply(cur_text, o["block"], o["markers"])
+            ch["action"] = "unchanged" if new_text == cur_text else ("create" if cur_text is None else "merge")
+            ch["block"] = list(o["markers"])
+        elif mode == "json_merge":
+            ours = o["json"]
+            if cur_text is None:
+                new_text = json.dumps(ours, ensure_ascii=False, indent=2) + "\n"
+                ch["action"] = "create"
+                _, contrib, _ = json_merge({}, ours)
+                ch["contributions"] = contrib
+            else:
+                try:
+                    existing = json.loads(cur_text)
+                except ValueError as e:
+                    ch["action"] = "error"
+                    ch["error"] = f"existing file is not valid JSON: {e}"
+                    changes.append(ch)
+                    continue
+                prev = st["contributions"].get(dest, []) if isinstance(st["contributions"].get(dest), list) else []
+                # entries we added earlier but no longer want (template/answers changed) are withdrawn first
+                _, wanted, _ = json_merge({}, ours)
+                stale = [c for c in prev if c["op"] in ("append", "set") and not _still_wanted(c, wanted)]
+                base_json = json_unmerge(existing, stale) if stale else existing
+                prev = [c for c in prev if c not in stale]
+                merged, contrib, conflicts = json_merge(base_json, ours)
+                ch["contributions"] = prev + [c for c in contrib if c not in prev]
+                if stale:
+                    ch["withdrawn"] = stale
+                new_text = json.dumps(merged, ensure_ascii=False, indent=2) + "\n"
+                ch["action"] = "unchanged" if merged == existing else "merge"
+                conflicts = [c for c in conflicts if not _ours_previously(prev, c)]
+                if conflicts:
+                    ch["scalar_conflicts"] = conflicts
+                    ch["action"] = "conflict_json"
+                    ch["options"] = ["keep", "new"]
+                    ch["default_decision"] = "keep"
+                    over = copy.deepcopy(merged)
+                    for c in conflicts:
+                        _set_path(over, c["path"], c["ours"])
+                    write_text(staging / "override" / dest, json.dumps(over, ensure_ascii=False, indent=2) + "\n")
+        if new_text is not None:
+            write_text(staging / "files" / dest, new_text)
+            d = _diff(cur_text, new_text, dest)
+            if d:
+                write_text(staging / "diffs" / (dest + ".diff"), d)
+                ch["diff"] = str(staging / "diffs" / (dest + ".diff"))
+            ch["new_sha"] = sha256_text(new_text)
+            if mode in ("file", "copy"):
+                write_text(staging / "base" / dest, o["content"])
+        changes.append(ch)
+
+    post = post_actions(root, scan, ctx)
+    summary = {}
+    for c in changes:
+        summary[c["action"]] = summary.get(c["action"], 0) + 1
+    result = {
+        "staging": str(staging),
+        "root": str(root),
+        "keel_version": plugin_version(),
+        "summary": summary,
+        "needs_decision": [c["dest"] for c in changes if c["options"]],
+        "changes": changes,
+        "post_actions": post,
+        "defaults_used": load_answers(root).get("defaults_used", []),
+    }
+    write_json(staging / "changes.json", result)
+    result["tree"] = tree_preview([c for c in changes if c["action"] not in ("unchanged", "skip")])
+    return result
+
+
+def _still_wanted(contrib, wanted):
+    """Is a previous contribution still part of what we generate now?"""
+    for w in wanted:
+        if w["op"] == "set":
+            # a 'set' of a parent dict covers every nested value below it
+            if contrib["path"][:len(w["path"])] == w["path"]:
+                cur = w["value"]
+                ok = True
+                for k in contrib["path"][len(w["path"]):]:
+                    if isinstance(cur, dict) and k in cur:
+                        cur = cur[k]
+                    else:
+                        ok = False
+                        break
+                if ok and (cur == contrib["value"] or (isinstance(cur, list) and contrib["value"] in cur)):
+                    return True
+        elif w["path"] == contrib["path"] and w["value"] == contrib["value"]:
+            return True
+    return False
+
+
+def _ours_previously(prev, conflict):
+    return any(p.get("path") == conflict["path"] for p in prev if p.get("op") in ("set", "override"))
+
+
+def _set_path(d, path, value):
+    cur = d
+    for k in path[:-1]:
+        cur = cur.setdefault(k, {})
+    cur[path[-1]] = value
+
+
+def tree_preview(changes):
+    lines = []
+    for c in sorted(changes, key=lambda c: c["dest"]):
+        lines.append(f'{c["action"]:<14} {c["dest"]}')
+    return "\n".join(lines)
+
+
+def post_actions(root, scan, ctx):
+    acts = []
+    root = Path(root)
+    if ctx["git"]["autocommit"]:
+        ident = ctx["git"]["identity"]
+        m = re.match(r"^\s*(.+?)\s*<([^>]+)>\s*$", ident or "")
+        for r in ctx["repos"]:
+            if m:
+                acts.append({"kind": "git_config", "repo": r["path"], "confirm": True,
+                             "commands": [f'git -C "{r["path"]}" config --local user.name "{m.group(1)}"',
+                                          f'git -C "{r["path"]}" config --local user.email "{m.group(2)}"']})
+    if ctx["git"]["strategy"] in ("master_testing", "gitflow"):
+        base, main = ctx["git"]["base"], ctx["git"]["main"]
+        for r in ctx["repos"]:
+            if r.get("has_commits") and base not in (r.get("branches") or []):
+                src = main if main in (r.get("branches") or []) else (r.get("current_branch") or "HEAD")
+                acts.append({"kind": "git_branch", "repo": r["path"], "confirm": True,
+                             "commands": [f'git -C "{r["path"]}" branch {base} {src}']})
+    if ctx["security"]["precommit"]:
+        for r in ctx["repos"]:
+            hook = git_path(root / r["path"], "hooks/pre-commit")
+            if hook is None:
+                continue
+            rel = os.path.relpath(hook, root)
+            if hook.exists():
+                acts.append({"kind": "precommit", "repo": r["path"], "skip_reason": f"{rel} already exists; not overwritten"})
+            else:
+                acts.append({"kind": "precommit", "repo": r["path"], "confirm": True,
+                             "commands": [f'cp .claude/hooks/git-pre-commit.sh "{rel}"', f'chmod +x "{rel}"']})
+    if ctx["plugins"]:
+        acts.append({"kind": "plugins", "info": "enabledPlugins written to .claude/settings.json; Claude Code prompts to install on next start",
+                     "commands": [f"/plugin install {p}" for p in ctx["plugins"]]})
+    if ctx["tickets"]["mcp"]:
+        acts.append({"kind": "mcp", "info": "Run /mcp in Claude Code to approve and sign in (OAuth) to the servers in .mcp.json"})
+    if ctx["security"]["sudo"] != "no":
+        acts.append({"kind": "sudo", "mode": ctx["security"]["sudo"]})
+    if ctx["git"]["token"] == "cli_auth":
+        acts.append({"kind": "cli_auth", "info": "Run `! gh auth login` and/or `! glab auth login` yourself if not done"})
+    return acts
+
+
+# ======================================================================= apply
+def apply(root, staging, decisions):
+    root = Path(root)
+    staging = Path(staging)
+    plan_data = read_json(staging / "changes.json")
+    if not plan_data:
+        raise SystemExit("no changes.json in staging; run plan first")
+    stale = [c["dest"] for c in plan_data["changes"]
+             if c["action"] not in ("error",) and sha256_file(root / c["dest"]) != c["pre_sha"]]
+    if stale:
+        return {"ok": False, "error": "files changed since plan; run plan again", "stale": stale}
+    st = load_state(root)
+    ts = ts_compact()
+    bdir = root / BACKUP_DIR / ts
+    created, modified, skipped, renamed = [], [], [], []
+
+    def backup(dest):
+        src = root / dest
+        if src.is_file():
+            dst = bdir / "files" / dest
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+
+    for sf in ("answers.json", "state.json"):
+        p = setup_dir(root) / sf
+        if p.is_file():
+            backup(os.path.relpath(p, root))
+
+    for c in plan_data["changes"]:
+        dest, action = c["dest"], c["action"]
+        decision = decisions.get(dest) or c.get("default_decision")
+        staged = staging / "files" / dest
+        target = root / dest
+        write_from = None
+        final_dest = dest
+        if action in ("unchanged", "skip", "error"):
+            if action == "unchanged" and c["mode"] in ("file", "copy"):
+                tracked = st["files"].get(dest, {})
+                if not tracked:
+                    st["files"][dest] = _file_record(c, root / dest, tracked)
+            continue
+        if action == "adopt":
+            st["files"][dest] = _file_record(c, target, {})
+            _save_base(root, staging, dest)
+            continue
+        if action in ("create", "update", "merge"):
+            write_from = staged
+        elif action == "conflict":
+            if decision == "new":
+                write_from = staged
+            elif decision == "merge":
+                merged = staging / "merged" / dest
+                text = read_text(merged) or ""
+                if "<<<<<<< " in text:
+                    return {"ok": False, "error": f"unresolved conflict markers in {merged}; edit it or choose keep/new"}
+                write_from = merged
+            else:  # keep: remember that the user's version is intentional
+                rec = st["files"].get(dest, {})
+                rec.update({"sha256": sha256_file(target), "generated_sha": c["generated_sha"],
+                            "template_version": plugin_version(), "kept": True})
+                st["files"][dest] = rec
+                _save_base(root, staging, dest)
+                skipped.append(dest)
+                continue
+        elif action == "name_conflict":
+            if decision == "skip":
+                skipped.append(dest)
+                continue
+            if decision == "rename":
+                final_dest = c["rename_to"]
+                write_from = staging / "renamed" / final_dest
+                renamed.append({"from": dest, "to": final_dest})
+            else:
+                write_from = staged
+        elif action == "foreign":
+            if decision != "replace":
+                skipped.append(dest)
+                continue
+            write_from = staged
+        elif action == "conflict_json":
+            write_from = (staging / "override" / dest) if decision == "new" else staged
+            if decision == "new":
+                prev = st["contributions"].get(dest, [])
+                for sc in c.get("scalar_conflicts", []):
+                    c.setdefault("contributions", prev).append(
+                        {"op": "override", "path": sc["path"], "value": sc["ours"], "previous": sc["existing"]})
+        target = root / final_dest
+        existed = target.exists()
+        if existed:
+            backup(final_dest)
+            modified.append(final_dest)
+        else:
+            created.append(final_dest)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(write_from, target)
+        if c.get("exec"):
+            os.chmod(target, 0o755)
+        if c["mode"] in ("file", "copy"):
+            rec = _file_record(c, target, st["files"].get(final_dest, {}))
+            if final_dest != dest:
+                rec["generated_sha"] = sha256_file(target)
+                rec["renamed_from"] = dest
+            st["files"][final_dest] = rec
+            if final_dest == dest:
+                _save_base(root, staging, dest)
+        elif c["mode"] in ("json_merge", "block", "block_md"):
+            st["files"][dest] = {"mode": c["mode"], "sha256": sha256_file(target), "section": c["section"],
+                                 "phase": c["phase"], "keys": c.get("keys", []), "created": not existed or
+                                 st["files"].get(dest, {}).get("created", False), "template_version": plugin_version()}
+            if c.get("contributions") is not None:
+                st["contributions"][dest] = c["contributions"]
+            if c.get("block"):
+                st["contributions"][dest] = {"block": c["block"]}
+        elif c["mode"] == "once":
+            st["files"][dest] = {"mode": "once", "workdata": True, "section": c["section"], "phase": c["phase"],
+                                 "keys": c.get("keys", []), "created": True}
+    write_json(bdir / "manifest.json", {"kind": "apply", "ts": ts, "created": created, "modified": modified})
+    st["template_version"] = plugin_version()
+    st["keel_version"] = plugin_version()
+    st["backups"].append({"ts": ts, "kind": "apply", "at": iso()})
+    st["last_apply"] = iso()
+    save_state(root, st)
+    return {"ok": True, "backup": str(bdir.relative_to(root)), "created": created, "modified": modified,
+            "skipped": skipped, "renamed": renamed, "post_actions": plan_data.get("post_actions", [])}
+
+
+def _file_record(c, target, prev):
+    rec = dict(prev)
+    rec.update({"mode": c["mode"], "sha256": sha256_file(target), "generated_sha": c.get("generated_sha"),
+                "section": c["section"], "phase": c["phase"], "keys": c.get("keys", []),
+                "template_version": plugin_version()})
+    rec.pop("kept", None)
+    return rec
+
+
+def _save_base(root, staging, dest):
+    src = Path(staging) / "base" / dest
+    if src.is_file():
+        dst = setup_dir(root) / "base" / dest
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, dst)
+
+
+# ======================================================================= reset / restore
+def _is_workdata(dest):
+    return any(dest == w or dest.startswith(w + "/") for w in WORKDATA)
+
+
+def reset_plan(root, include_workdata=False):
+    root = Path(root)
+    st = load_state(root)
+    delete, unmerge, keep = [], [], []
+    for dest, rec in st["files"].items():
+        p = root / dest
+        if not p.exists():
+            continue
+        if rec.get("workdata") or _is_workdata(dest):
+            (delete if include_workdata else keep).append(dest)
+            continue
+        if rec.get("mode") in ("json_merge", "block", "block_md"):
+            unmerge.append({"dest": dest, "mode": rec["mode"], "created": rec.get("created", False)})
+        else:
+            state_note = "modified" if sha256_file(p) != rec.get("sha256") else "ok"
+            delete.append(dest if state_note == "ok" else dest + "  [modified by user]")
+    # stray files carrying our header but not in state
+    cdir = root / ".claude"
+    if cdir.is_dir():
+        for p in cdir.rglob("*"):
+            rel = os.path.relpath(p, root)
+            if not p.is_file() or rel.startswith((BACKUP_DIR, ".claude/setup/")) or rel in st["files"]:
+                continue
+            if _is_workdata(rel):
+                continue
+            head = (read_text(p) or "")[:400]
+            if HEADER_RE.search(head):
+                delete.append(rel)
+    if include_workdata:
+        for w in WORKDATA:
+            p = root / w
+            if p.is_dir():
+                delete += [os.path.relpath(x, root) for x in p.rglob("*") if x.is_file()]
+            elif p.is_file():
+                delete.append(w)
+    else:
+        for w in WORKDATA:
+            if (root / w).exists() and w not in keep:
+                keep.append(w)
+    delete = sorted(set(delete))
+    setup_files = [os.path.relpath(x, root) for x in setup_dir(root).rglob("*") if x.is_file()] if setup_dir(root).is_dir() else []
+    return {"delete": delete, "unmerge": unmerge, "keep": sorted(set(keep)), "setup_state": setup_files,
+            "git_config": st.get("git_config", []), "include_workdata": include_workdata}
+
+
+def reset(root, include_workdata=False, dry_run=True):
+    root = Path(root)
+    rp = reset_plan(root, include_workdata)
+    if dry_run:
+        rp["dry_run"] = True
+        return rp
+    st = load_state(root)
+    ts = ts_compact()
+    bdir = root / BACKUP_DIR / ts
+    files = [d.split("  [")[0] for d in rp["delete"]] + [u["dest"] for u in rp["unmerge"]] + rp["setup_state"]
+    for dest in files:
+        src = root / dest
+        if src.is_file():
+            dst = bdir / "files" / dest
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+    for dest in [d.split("  [")[0] for d in rp["delete"]]:
+        try:
+            (root / dest).unlink()
+        except FileNotFoundError:
+            pass
+        parent = (root / dest).parent
+        while parent != root and not str(parent).startswith(str(root / ".claude")) and parent.is_dir() \
+                and not any(parent.iterdir()):
+            parent.rmdir()
+            parent = parent.parent
+    for u in rp["unmerge"]:
+        p = root / u["dest"]
+        contrib = st["contributions"].get(u["dest"])
+        if u["mode"] == "json_merge":
+            try:
+                data = json.loads(read_text(p) or "{}")
+            except ValueError:
+                continue
+            data = json_unmerge(data, contrib or [])
+            if u["created"] and (not data or set(data) <= {"$schema"}):
+                p.unlink()
+            else:
+                write_text(p, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+        else:
+            markers = (contrib or {}).get("block") or (MD_BLOCK if u["mode"] == "block_md" else IGN_BLOCK)
+            text = block_remove(read_text(p), markers)
+            if u["created"] and not text.strip():
+                p.unlink()
+            else:
+                write_text(p, text)
+    if setup_dir(root).is_dir():
+        shutil.rmtree(setup_dir(root))
+    _prune_empty(root / ".claude", root / BACKUP_DIR)
+    write_json(bdir / "manifest.json", {"kind": "reset", "ts": ts, "deleted": rp["delete"],
+                                        "unmerged": [u["dest"] for u in rp["unmerge"]],
+                                        "include_workdata": include_workdata})
+    rp.update({"dry_run": False, "backup": str(bdir.relative_to(root)),
+               "restore_hint": f"/keel:setup-reset --restore {ts}"})
+    return rp
+
+
+def _prune_empty(d, backup_dir):
+    """Remove empty directories under d (never the backup tree)."""
+    if not d.is_dir():
+        return
+    for p in sorted(d.rglob("*"), key=lambda x: -len(x.parts)):
+        if not p.is_dir() or p == backup_dir or backup_dir in p.parents:
+            continue
+        if not any(p.iterdir()):
+            p.rmdir()
+
+
+def list_backups(root):
+    b = Path(root) / BACKUP_DIR
+    if not b.is_dir():
+        return []
+    out = []
+    for d in sorted(b.iterdir()):
+        m = read_json(d / "manifest.json", {}) or {}
+        out.append({"ts": d.name, "kind": m.get("kind"), "files": sum(1 for x in (d / "files").rglob("*") if x.is_file()) if (d / "files").is_dir() else 0})
+    return out
+
+
+def restore(root, ts, dry_run=True):
+    root = Path(root)
+    bdir = root / BACKUP_DIR / ts
+    m = read_json(bdir / "manifest.json")
+    if not m:
+        raise SystemExit(f"backup {ts} not found; available: {[b['ts'] for b in list_backups(root)]}")
+    files = [os.path.relpath(p, bdir / "files") for p in (bdir / "files").rglob("*") if p.is_file()] if (bdir / "files").is_dir() else []
+    to_delete = m.get("created", []) if m.get("kind") == "apply" else []
+    res = {"ts": ts, "kind": m.get("kind"), "restore": sorted(files), "delete_created": to_delete, "dry_run": dry_run}
+    if dry_run:
+        return res
+    pre = root / BACKUP_DIR / (ts_compact() + "_pre-restore")
+    for rel in files + to_delete:
+        src = root / rel
+        if src.is_file():
+            dst = pre / "files" / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+    write_json(pre / "manifest.json", {"kind": "pre-restore", "ts": pre.name, "of": ts})
+    for rel in files:
+        dst = root / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(bdir / "files" / rel, dst)
+    for rel in to_delete:
+        if rel not in files and (root / rel).is_file():
+            (root / rel).unlink()
+    res["pre_restore_backup"] = str(pre.relative_to(root))
+    return res
+
+
+# ======================================================================= status / validate
+def status(root, scan):
+    from .questions import load_bank
+    root = Path(root)
+    st = load_state(root)
+    bank = load_bank()
+    phases = [{"id": p["id"], "status": st["phases"].get(p["id"], {}).get("status", "pending")} for p in bank["phases"]]
+    files = []
+    for dest, rec in sorted(st["files"].items()):
+        p = root / dest
+        if not p.exists():
+            s = "missing"
+        elif rec.get("workdata") or rec.get("mode") == "once":
+            s = "workdata"
+        elif rec.get("kept"):
+            s = "kept-user-version"
+        elif sha256_file(p) == rec.get("sha256"):
+            s = "ok"
+        else:
+            s = "modified"
+        files.append({"dest": dest, "status": s, "phase": rec.get("phase"), "keys": rec.get("keys", []),
+                      "mode": rec.get("mode")})
+    tv = st.get("template_version")
+    return {
+        "initialized": state_exists(root),
+        "keel_version": plugin_version(),
+        "template_version": tv,
+        "upgrade_available": bool(tv) and tv != plugin_version(),
+        "phases": phases,
+        "files": files,
+        "last_apply": st.get("last_apply"),
+        "backups": list_backups(root)[-5:],
+        "validate": validate(root, scan) if state_exists(root) else None,
+    }
+
+
+def validate(root, scan):
+    root = Path(root)
+    problems, warnings = [], []
+    for rel in (".claude/settings.json", ".mcp.json", ".claude/hooks/keel-hooks.json", ".claude/settings.local.json",
+                ".claude/setup/answers.json", ".claude/setup/state.json"):
+        p = root / rel
+        if p.is_file():
+            try:
+                json.loads(p.read_text(encoding="utf-8"))
+            except ValueError as e:
+                problems.append(f"{rel}: invalid JSON ({e})")
+    settings = read_json_safe(root / ".claude/settings.json") or {}
+    for k in settings:
+        if k not in KNOWN_SETTINGS:
+            warnings.append(f".claude/settings.json: unknown top-level key '{k}' (check Claude Code docs)")
+    for ev, entries in (settings.get("hooks") or {}).items():
+        for e in entries:
+            for h in e.get("hooks", []):
+                m = re.search(r'\$CLAUDE_PROJECT_DIR/([^"\s]+)', h.get("command", ""))
+                if m:
+                    hp = root / m.group(1)
+                    if not hp.is_file():
+                        problems.append(f"hook {ev}: script missing {m.group(1)}")
+                    elif not os.access(hp, os.X_OK):
+                        warnings.append(f"hook {ev}: {m.group(1)} not executable")
+    for md in [root / "CLAUDE.md"] + [root / r["path"] / "CLAUDE.md" for r in scan.get("repos", []) if r["path"] != "."]:
+        if not md.is_file():
+            continue
+        text = md.read_text(encoding="utf-8")
+        n = text.count("\n")
+        if n > 150:
+            warnings.append(f"{md.relative_to(root)}: {n} lines (> 150)")
+        for imp in re.findall(r"(?:^|\s)@([\w./-]+\.md)\b", text):
+            if not (md.parent / imp).is_file():
+                problems.append(f"{md.relative_to(root)}: @{imp} does not exist")
+    agents_dir = root / ".claude/agents"
+    if agents_dir.is_dir():
+        for a in agents_dir.glob("*.md"):
+            fm = re.match(r"^---\n(.*?)\n---\n", a.read_text(encoding="utf-8"), re.S)
+            if not fm:
+                problems.append(f"{a.relative_to(root)}: missing frontmatter")
+                continue
+            body = fm.group(1)
+            for f in ("name", "description"):
+                if not re.search(rf"^{f}:\s*\S", body, re.M):
+                    problems.append(f"{a.relative_to(root)}: missing {f}")
+            m = re.search(r"^model:\s*(\S+)", body, re.M)
+            if m and m.group(1) not in AGENT_MODELS and not m.group(1).startswith("claude-"):
+                warnings.append(f"{a.relative_to(root)}: unusual model '{m.group(1)}'")
+    if scan.get("root_is_git") and shutil.which("git"):
+        for probe in (".claude/settings.local.json", ".claude/.backup/x"):
+            r = subprocess.run(["git", "-C", str(root), "check-ignore", "-q", probe], capture_output=True)
+            if r.returncode != 0:
+                problems.append(f"{probe} is not git-ignored")
+    for p in list((root / ".claude").rglob("*")) if (root / ".claude").is_dir() else []:
+        rel = os.path.relpath(p, root)
+        if not p.is_file() or rel.startswith((BACKUP_DIR, ".claude/.cache")) or rel.endswith("settings.local.json"):
+            continue
+        text = read_text(p) or ""
+        for pat in SECRET_PATTERNS:
+            if pat.search(text):
+                problems.append(f"{rel}: looks like it contains a secret ({pat.pattern[:20]}…)")
+                break
+    return {"ok": not problems, "problems": problems, "warnings": warnings}
+
+
+def read_json_safe(p):
+    try:
+        return json.loads(Path(p).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None

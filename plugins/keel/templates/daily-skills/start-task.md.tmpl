@@ -1,0 +1,30 @@
+---
+name: start-task
+description: Start work on a ticket - read the ticket, create the branch from {{git.base}}, explore and write an approved plan to .claude/plans/. Use when the user says they start a ticket/task.
+argument-hint: "<ticket-id> [short description]"
+disable-model-invocation: true
+---
+
+Start a task for: $ARGUMENTS
+
+Reply to the user in {{lang_name}}. Follow `CLAUDE.md`, `.claude/GIT.md` and `.claude/rules/`.
+
+1. **Ticket**: identify the ticket id and title from the arguments.
+{{#if tickets.mcp}}
+   Read the ticket through the configured MCP server ({{tickets.platforms}}) if available; otherwise ask the user for a short description.
+{{else}}
+   Ask the user for a short description if the arguments do not contain one.
+{{/if}}
+2. **Repos**: decide which repository(ies) are affected (ask if unclear).
+3. **Branch** (per affected repo): show the commands, then run them only after the user confirms:
+   - `git -C <repo> switch {{git.base}} && git -C <repo> pull --ff-only`
+   - `git -C <repo> switch -c <branch>` with the naming rule `{{git.branch_naming}}`{{#if security.no_ai}} (no claude/ai in the name){{/if}}.
+   If the working tree is dirty, stop and ask what to do.
+4. **Explore**: launch `explorer` agents (in parallel for separate areas) to collect the relevant code.
+5. **Plan**: for non-trivial work call `planner` once with the goal and the explorer findings; otherwise write a short plan yourself.
+{{#if workflow.plans}}
+6. Present the plan; after approval save it as `.claude/plans/$(date +%Y-%m-%d_%H%M)-<slug>.md` using `.claude/templates/plan.md`.
+{{else}}
+6. Present the plan and wait for approval.
+{{/if}}
+7. Add a WORKLOG entry: `## YYYY-MM-DD HH:mm, <ticket>, start: <title>`.

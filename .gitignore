@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.DS_Store
+# local working notes (machine-specific)
+.claude/
+# legacy user-level installer, superseded by the keel plugin
+/agents/
+/CLAUDE.snippet.md
+/install.sh

@@ -1,0 +1,96 @@
+{
+  "id": "dotnet",
+  "name": ".NET",
+  "language": "csharp",
+  "role": "backend",
+  "priority": 80,
+  "detect": {
+    "files_any": [
+      "*.csproj",
+      "*.sln",
+      "*.slnx"
+    ]
+  },
+  "package_managers": [
+    {
+      "id": "dotnet",
+      "lockfile": "*.csproj"
+    }
+  ],
+  "commands": {
+    "install": "dotnet restore",
+    "dev": "dotnet watch run",
+    "build": "dotnet build",
+    "test": "dotnet test",
+    "lint": "dotnet format --verify-no-changes",
+    "format": "dotnet format"
+  },
+  "permissions": {
+    "allow": [
+      "Bash(dotnet build *)",
+      "Bash(dotnet test *)",
+      "Bash(dotnet format *)",
+      "Bash(dotnet --version)",
+      "Bash(dotnet --info)",
+      "Bash(dotnet list *)",
+      "Bash(dotnet restore *)"
+    ],
+    "ask": [
+      "Bash(dotnet add *)",
+      "Bash(dotnet remove *)",
+      "Bash(dotnet publish *)",
+      "Bash(dotnet ef database update *)",
+      "Bash(dotnet ef migrations *)",
+      "Bash(dotnet nuget push *)"
+    ]
+  },
+  "lint_configs": [
+    ".editorconfig",
+    "Directory.Build.props",
+    "stylecop.json",
+    "*.ruleset"
+  ],
+  "convention_hints": [
+    "Check solution/project layout (src/, tests/, *.sln)",
+    "Check architecture (controllers vs minimal APIs, layers, Clean Architecture)",
+    "Check DI registration style (Program.cs, extension methods)",
+    "Check nullable reference types and LangVersion in csproj",
+    "Check EF Core usage (DbContext, Migrations folder)",
+    "Check DTO/validation approach (FluentValidation, DataAnnotations)",
+    "Find test projects and framework (xUnit, NUnit, MSTest)",
+    "Check naming (PascalCase, I-prefixed interfaces, Async suffix)"
+  ],
+  "lsp_plugin": "csharp-lsp",
+  "docs_hint": "https://learn.microsoft.com/dotnet/",
+  "scaffold": {
+    "structures": [
+      "layered (Recommended)",
+      "clean architecture",
+      "vertical slices"
+    ],
+    "test_frameworks": [
+      "xunit",
+      "nunit",
+      "mstest"
+    ],
+    "linters": [
+      "dotnet format",
+      "roslyn analyzers"
+    ],
+    "orm": [
+      "ef core",
+      "dapper"
+    ],
+    "api_styles": [
+      "REST (controllers)",
+      "minimal APIs",
+      "gRPC"
+    ],
+    "requires": [
+      "dotnet"
+    ],
+    "generator": "dotnet new webapi -o {{name}}",
+    "post": [],
+    "notes": "Requires the .NET SDK; template defaults to the installed SDK's target framework."
+  }
+}

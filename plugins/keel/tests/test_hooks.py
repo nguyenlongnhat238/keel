@@ -1,0 +1,320 @@
+"""Unit tests for keel hook templates (run hooks as subprocesses)."""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HOOKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "templates", "hooks")
+HOOKS = os.path.normpath(HOOKS)
+GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_GLOBAL": os.devnull,
+           "GIT_CONFIG_SYSTEM": os.devnull}
+FAKE_AWS = "AKIA" + "ABCDEFGHIJKLMNOP"
+
+
+def run_hook(script, payload, project, raw=None, env_extra=None):
+    env = dict(os.environ, CLAUDE_PROJECT_DIR=project, **GIT_ENV)
+    env.update(env_extra or {})
+    data = raw if raw is not None else json.dumps(payload)
+    return subprocess.run([sys.executable, os.path.join(HOOKS, script)], input=data,
+                          capture_output=True, text=True, env=env)
+
+
+def git(repo, *args):
+    r = subprocess.run(["git", "-C", repo] + list(args), capture_output=True, text=True,
+                       env=dict(os.environ, **GIT_ENV))
+    assert r.returncode == 0, r.stderr
+    return r.stdout
+
+
+def init_repo(path):
+    os.makedirs(path, exist_ok=True)
+    git(path, "init", "-q")
+    with open(os.path.join(path, "README"), "w") as f:
+        f.write("hi\n")
+    git(path, "add", ".")
+    git(path, "commit", "-q", "-m", "init")
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write(text)
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+
+class EnvGuardTest(Base):
+    def tool(self, name, **ti):
+        return run_hook("env_guard.py", {"tool_name": name, "tool_input": ti, "cwd": self.tmp}, self.tmp)
+
+    def bash(self, cmd):
+        return self.tool("Bash", command=cmd).returncode
+
+    def test_read_blocked(self):
+        for p in (".env", "api/.env.local", ".claude/settings.local.json",
+                  os.path.join(self.tmp, ".env"), "prod.env"):
+            r = self.tool("Read", file_path=p)
+            self.assertEqual(r.returncode, 2, p)
+            self.assertIn("env-keys.sh", r.stderr)
+
+    def test_read_allowed(self):
+        for p in (".env.example", "src/main.py", "api/.env.sample", "README.md"):
+            self.assertEqual(self.tool("Read", file_path=p).returncode, 0, p)
+
+    def test_other_tools(self):
+        self.assertEqual(self.tool("Write", file_path=".env", content="x").returncode, 2)
+        self.assertEqual(self.tool("NotebookEdit", notebook_path=".env").returncode, 2)
+        self.assertEqual(self.tool("Grep", pattern="x", path=".env").returncode, 2)
+        self.assertEqual(self.tool("Grep", pattern="x", glob=".env*").returncode, 2)
+        self.assertEqual(self.tool("Grep", pattern="x", glob="*.py").returncode, 0)
+        self.assertEqual(self.tool("Glob", pattern="**/.env*").returncode, 0)
+        self.assertEqual(self.tool("SomethingElse", file_path=".env").returncode, 0)
+
+    def test_bash_blocked(self):
+        for c in ("cat .env", "source .env", "cat .env; ls", "cat ./api/.env.local", ". .env",
+                  "echo $(< .env)", "less prod.env", "grep X .env", "cp .env /tmp",
+                  "docker run --env-file .env x", "cat .claude/settings.local.json",
+                  "ls && cat .env", ".claude/hooks/env-keys.sh .env; cat .env",
+                  ".claude/hooks/env-keys.sh .env && cat .env",
+                  ".claude/hooks/env-keys.sh .env | cat", ".claude/hooks/env-keys.sh $(cat .env)"):
+            self.assertEqual(self.bash(c), 2, c)
+
+    def test_bash_allowed(self):
+        for c in ("ls -la", "cat .env.example", "node -e 'console.log(process.env.FOO)'",
+                  "python -c 'import os; os.environ[\"A\"]'",
+                  ".claude/hooks/env-keys.sh .env", "./.claude/hooks/env-keys.sh api/.env",
+                  "sh .claude/hooks/env-keys.sh .env",
+                  '"$CLAUDE_PROJECT_DIR/.claude/hooks/env-keys.sh" .env',
+                  'bash "$CLAUDE_PROJECT_DIR"/.claude/hooks/env-keys.sh a/.env b/.env'):
+            self.assertEqual(self.bash(c), 0, c)
+
+    def test_bad_json(self):
+        r = run_hook("env_guard.py", None, self.tmp, raw="{not json")
+        self.assertEqual(r.returncode, 2)
+
+    def test_vi_lang(self):
+        write(os.path.join(self.tmp, ".claude/hooks/keel-hooks.json"), '{"lang": "vi"}')
+        r = self.tool("Read", file_path=".env")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("BỊ CHẶN", r.stderr)
+
+
+class SecretScanTest(Base):
+    def setUp(self):
+        super().setUp()
+        init_repo(self.tmp)
+
+    def scan(self, cmd, cwd=None):
+        return run_hook("secret_scan.py", {"tool_name": "Bash", "tool_input": {"command": cmd},
+                                           "cwd": cwd or self.tmp}, self.tmp,
+                        env_extra={"PATH": self._nopath()})
+
+    def _nopath(self):
+        # keep git, hide gitleaks so the built-in scanner is exercised
+        d = os.path.join(self.tmp, "..", "bin-" + os.path.basename(self.tmp))
+        d = os.path.normpath(d)
+        os.makedirs(d, exist_ok=True)
+        self.addCleanup(shutil.rmtree, d, True)
+        link = os.path.join(d, "git")
+        if not os.path.exists(link):
+            os.symlink(shutil.which("git"), link)
+        return d
+
+    def stage(self, repo, name, text):
+        write(os.path.join(repo, name), text)
+        git(repo, "add", name)
+
+    def test_non_git(self):
+        self.assertEqual(self.scan("ls -la").returncode, 0)
+        self.assertEqual(self.scan("git status").returncode, 0)
+
+    def test_aws_key_blocked(self):
+        self.stage(self.tmp, "a.py", 'k = "%s"\n' % FAKE_AWS)
+        r = self.scan("git commit -m x")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("a.py:1", r.stderr)
+        self.assertIn("aws-access-key", r.stderr)
+        self.assertNotIn(FAKE_AWS, r.stderr)
+        self.assertIn("AKIA***", r.stderr)
+
+    def test_clean(self):
+        self.stage(self.tmp, "a.py", "print('hello')\n")
+        self.assertEqual(self.scan("git commit -m x").returncode, 0)
+
+    def test_env_file(self):
+        self.stage(self.tmp, ".env", "FOO=bar\n")
+        r = self.scan("git commit -m x")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn(".env", r.stderr)
+
+    def test_env_example_ok(self):
+        self.stage(self.tmp, ".env.example", "PASSWORD=some_long_password_here\n")
+        self.assertEqual(self.scan("git commit -m x").returncode, 0)
+
+    def test_placeholder(self):
+        self.stage(self.tmp, "c.cfg", "password=changeme\n")
+        self.assertEqual(self.scan("git commit -m x").returncode, 0)
+
+    def test_generic_secret(self):
+        self.stage(self.tmp, "c.cfg", "x=1\napi_key = 'Zk39sd8fHq2'\n")
+        r = self.scan("git commit -m x")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("c.cfg:2", r.stderr)
+
+    def test_dash_C_resolves_repo(self):
+        sub = os.path.join(self.tmp, "sub")
+        init_repo(sub)
+        self.stage(sub, "k.txt", FAKE_AWS + "\n")
+        self.assertEqual(self.scan("git -C sub commit -m x").returncode, 2)
+        self.assertEqual(self.scan("cd sub && git commit -m x").returncode, 2)
+        self.assertEqual(self.scan("git --no-pager -c a=b -C sub commit -m x").returncode, 2)
+        # root repo has nothing staged
+        self.assertEqual(self.scan("git commit -m x").returncode, 0)
+
+    def test_commit_all_flag(self):
+        write(os.path.join(self.tmp, "README"), "token = 'Abcd1234efgh'\n")
+        self.assertEqual(self.scan("git commit -m x").returncode, 0)  # nothing staged
+        self.assertEqual(self.scan("git commit -am x").returncode, 2)
+        self.assertEqual(self.scan("git commit --all -m x").returncode, 2)
+
+    def test_push_no_upstream(self):
+        write(os.path.join(self.tmp, "p.txt"), FAKE_AWS + "\n")
+        git(self.tmp, "add", "p.txt")
+        git(self.tmp, "commit", "-q", "-m", "p")
+        self.assertEqual(self.scan("git push origin main").returncode, 2)
+
+    def test_disabled(self):
+        write(os.path.join(self.tmp, ".claude/hooks/keel-hooks.json"),
+              '{"secret_scan": {"enabled": false}}')
+        self.stage(self.tmp, "a.py", FAKE_AWS + "\n")
+        self.assertEqual(self.scan("git commit -m x").returncode, 0)
+
+    def test_git_failure_fails_closed(self):
+        notrepo = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, notrepo, True)
+        r = self.scan("git commit -m x", cwd=notrepo)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("secret scan failed", r.stderr)
+
+
+class SessionTest(Base):
+    def setUp(self):
+        super().setUp()
+        init_repo(self.tmp)
+
+    def payload(self, sid="s1", **kw):
+        return dict({"session_id": sid, "hook_event_name": "SessionStart"}, **kw)
+
+    def test_session_start(self):
+        write(os.path.join(self.tmp, ".claude/memories/2026-12-20_1030-a.md"), "# Memory A\nbody\n")
+        write(os.path.join(self.tmp, ".claude/WORKLOG.md"), "## 2026-12-19 10:00, T-1, did x\n")
+        write(os.path.join(self.tmp, "new.txt"), "x")
+        branch = git(self.tmp, "rev-parse", "--abbrev-ref", "HEAD").strip()
+        r = run_hook("session_start.py", self.payload(), self.tmp)
+        self.assertEqual(r.returncode, 0)
+        self.assertIn(branch, r.stdout)
+        self.assertIn("2 changed", r.stdout)
+        self.assertIn("Memory A", r.stdout)
+        self.assertIn("did x", r.stdout)
+        self.assertLessEqual(len(r.stdout.splitlines()), 40)
+        snap = os.path.join(self.tmp, ".claude/.cache/keel/session-s1.json")
+        with open(snap) as f:
+            d = json.load(f)
+        self.assertEqual(d["repos"]["."]["head"], git(self.tmp, "rev-parse", "HEAD").strip())
+        self.assertEqual(d["memories"], ["2026-12-20_1030-a.md"])
+
+    def test_disabled_still_snapshots(self):
+        write(os.path.join(self.tmp, ".claude/hooks/keel-hooks.json"),
+              '{"session_start": {"enabled": false}}')
+        r = run_hook("session_start.py", self.payload("s2"), self.tmp)
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertTrue(os.path.exists(os.path.join(self.tmp, ".claude/.cache/keel/session-s2.json")))
+
+    def test_never_fails(self):
+        r = run_hook("session_start.py", None, self.tmp, raw="garbage")
+        self.assertEqual(r.returncode, 0)
+
+    def stop(self, **kw):
+        p = {"session_id": "s1", "hook_event_name": "Stop"}
+        p.update(kw)
+        return run_hook("stop_reminder.py", p, self.tmp)
+
+    def commit_change(self):
+        write(os.path.join(self.tmp, "f.py"), "x=1\n")
+        git(self.tmp, "add", "f.py")
+        git(self.tmp, "commit", "-q", "-m", "change")
+
+    def test_stop_no_change(self):
+        run_hook("session_start.py", self.payload(), self.tmp)
+        r = self.stop()
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+
+    def test_stop_no_snapshot(self):
+        self.commit_change()
+        self.assertEqual(self.stop().stdout, "")
+
+    def test_stop_blocks_once(self):
+        run_hook("session_start.py", self.payload(), self.tmp)
+        self.commit_change()
+        r = self.stop()
+        self.assertEqual(r.returncode, 0)
+        out = json.loads(r.stdout)
+        self.assertEqual(out["decision"], "block")
+        self.assertIn("WORKLOG.md", out["reason"])
+        self.assertEqual(self.stop().stdout, "")
+
+    def test_stop_hook_active(self):
+        run_hook("session_start.py", self.payload(), self.tmp)
+        self.commit_change()
+        self.assertEqual(self.stop(stop_hook_active=True).stdout, "")
+
+    def test_stop_worklog_updated(self):
+        run_hook("session_start.py", self.payload(), self.tmp)
+        self.commit_change()
+        write(os.path.join(self.tmp, ".claude/WORKLOG.md"), "## 2026-12-20 10:00, T, x\n")
+        self.assertEqual(self.stop().stdout, "")
+
+    def test_stop_new_memory(self):
+        run_hook("session_start.py", self.payload(), self.tmp)
+        self.commit_change()
+        write(os.path.join(self.tmp, ".claude/memories/2026-12-20_1100-x.md"), "# X\n")
+        self.assertEqual(self.stop().stdout, "")
+
+    def test_stop_uncommitted_edit_detected(self):
+        write(os.path.join(self.tmp, "README"), "a\n")
+        run_hook("session_start.py", self.payload(), self.tmp)
+        write(os.path.join(self.tmp, "README"), "b\n")
+        self.assertIn("block", self.stop().stdout)
+
+
+class EnvKeysTest(Base):
+    SH = os.path.join(HOOKS, "env-keys.sh")
+
+    def test_keys_only(self):
+        p = os.path.join(self.tmp, ".env")
+        write(p, "# c\n\nFOO=secretvalue1\nexport BAR=\"s3cr3t\"\n  BAZ = x\nnoequals\n")
+        r = subprocess.run([self.SH, p], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0)
+        self.assertEqual(r.stdout.splitlines(), ["# " + p, "FOO", "BAR", "BAZ"])
+        self.assertNotIn("secret", r.stdout)
+
+    def test_missing(self):
+        p = os.path.join(self.tmp, ".env")
+        write(p, "A=1\n")
+        r = subprocess.run([self.SH, os.path.join(self.tmp, "nope"), p],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("A", r.stdout.splitlines())
+        self.assertIn("not found", r.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

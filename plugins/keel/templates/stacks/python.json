@@ -1,0 +1,111 @@
+{
+  "id": "python",
+  "name": "Python (generic)",
+  "language": "python",
+  "role": "any",
+  "priority": 10,
+  "detect": {
+    "files_any": [
+      "pyproject.toml",
+      "requirements.txt",
+      "setup.py",
+      "setup.cfg",
+      "Pipfile"
+    ]
+  },
+  "package_managers": [
+    {
+      "id": "uv",
+      "lockfile": "uv.lock"
+    },
+    {
+      "id": "poetry",
+      "lockfile": "poetry.lock"
+    },
+    {
+      "id": "pip",
+      "lockfile": "requirements.txt"
+    }
+  ],
+  "commands": {
+    "install": "uv sync",
+    "dev": null,
+    "build": "uv build",
+    "test": "uv run pytest",
+    "lint": "uv run ruff check .",
+    "format": "uv run ruff format ."
+  },
+  "permissions": {
+    "allow": [
+      "Bash(pytest *)",
+      "Bash(uv run pytest *)",
+      "Bash(poetry run pytest *)",
+      "Bash(python -m pytest *)",
+      "Bash(ruff check *)",
+      "Bash(ruff format *)",
+      "Bash(uv run ruff *)",
+      "Bash(mypy *)",
+      "Bash(uv run mypy *)",
+      "Bash(python --version)",
+      "Bash(python3 --version)"
+    ],
+    "ask": [
+      "Bash(uv add *)",
+      "Bash(uv sync *)",
+      "Bash(pip install *)",
+      "Bash(poetry add *)",
+      "Bash(poetry install *)",
+      "Bash(uv pip install *)"
+    ]
+  },
+  "lint_configs": [
+    "ruff.toml",
+    ".ruff.toml",
+    ".flake8",
+    "pyproject.toml",
+    "mypy.ini",
+    ".pylintrc",
+    "setup.cfg"
+  ],
+  "convention_hints": [
+    "Check pyproject.toml for tool config (ruff, black, mypy, pytest)",
+    "Check package layout (src/ layout vs flat)",
+    "Check typing strictness (type hints, mypy/pyright config)",
+    "Check naming (snake_case modules, PascalCase classes)",
+    "Check docstring style (Google, NumPy, reST)",
+    "Find test placement (tests/ mirror, conftest.py fixtures)",
+    "Check error handling and logging conventions",
+    "Check import ordering (isort/ruff rules)"
+  ],
+  "lsp_plugin": "pyright-lsp",
+  "docs_hint": "https://docs.python.org/3/",
+  "scaffold": {
+    "structures": [
+      "src layout (Recommended)",
+      "flat layout",
+      "layered"
+    ],
+    "test_frameworks": [
+      "pytest",
+      "unittest"
+    ],
+    "linters": [
+      "ruff",
+      "ruff + mypy",
+      "black + flake8"
+    ],
+    "orm": [
+      "sqlalchemy",
+      "sqlmodel"
+    ],
+    "api_styles": [],
+    "requires": [
+      "uv"
+    ],
+    "generator": "uv init {{name}}",
+    "post": [
+      "uv add --dev pytest ruff"
+    ],
+    "notes": "Requires uv; generic fallback with no framework."
+  }
+}

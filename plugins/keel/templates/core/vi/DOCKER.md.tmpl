@@ -1,0 +1,23 @@
+# Docker
+
+> **Rule:** Claude đọc file này để biết lệnh và **đề xuất** cho người dùng. Claude **không tự chạy** lệnh làm thay đổi container hoặc dữ liệu (up/down/exec/run/migrate/seed/rm/prune). Lệnh chỉ đọc (`ps`, `logs`, `config`) thì được chạy.
+
+File phát hiện: {{docker.files}}
+{{#if docker.services}}
+Service: {{docker.services}}
+{{/if}}
+
+{{#if docker.commands}}
+{{docker.commands}}
+{{else}}
+| Mục đích | Lệnh |
+|---|---|
+| Khởi động | `docker compose up -d` |
+| Dừng | `docker compose down` |
+| Xem log | `docker compose logs -f <service>` |
+| Trạng thái | `docker compose ps` |
+| Vào container | `docker compose exec <service> sh` |
+| Migrate | `docker compose exec <service> <lệnh migrate>` |
+| Seed | `docker compose exec <service> <lệnh seed>` |
+| Test trong container | `docker compose exec <service> <lệnh test>` |
+{{/if}}

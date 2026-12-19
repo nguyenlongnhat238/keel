@@ -1,0 +1,10 @@
+# Leave no AI traces in the repository
+
+Applies to **everything that belongs to the repository** and anything visible to outsiders:
+- Commit messages: no `Co-Authored-By: Claude`, no "Generated with Claude Code", no robot emoji.
+- MRs/PRs: titles, descriptions and comments must not mention Claude, AI, LLM or assistant.
+- Code, comments, docstrings, README, CHANGELOG, docs: no mention of Claude/AI.
+- Branch names, tags, file names: must not contain `claude`, `ai`, `gpt`, `bot`.
+- Do not commit `.claude/` or `CLAUDE.md` to the repository unless permitted (they are already ignored locally).
+
+Attribution is disabled in `.claude/settings.json` (`attribution.commit` and `attribution.pr` are empty). If any tool adds a trace on its own, remove it before committing or creating an MR.

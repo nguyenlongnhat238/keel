@@ -1,0 +1,76 @@
+# {{project_name}}
+
+{{#if context.summary}}
+> Detailed overview: @.claude/CONTEXT.md
+{{else}}
+> Project context has not been filled in: run `/keel:setup` to complete it. Details: @.claude/CONTEXT.md
+{{/if}}
+
+## Language
+- Reply to the user, and write plans/memories/docs in `.claude/`, in **{{lang_name}}** (keep technical terms in English).
+- Docs, comments and notes **inside the repository** are written in **{{repo_lang_name}}**.
+- Details: `.claude/rules/language.md` (auto-loaded).
+
+## Repository map
+{{#if repos}}
+| Repo | Role | Stack | Main commands | Convention |
+|---|---|---|---|---|
+{{#each repos as r}}
+| `{{r.path}}` | {{r.role_label}} | {{r.stack_label}} | {{#if r.main_cmd}}`{{r.main_cmd}}`{{else}}—{{/if}} | {{#if r.conventions_file}}`{{r.conventions_file}}`{{else}}—{{/if}} |
+{{/each}}
+{{else}}
+No repositories yet. See `{{docs_dir}}/` and re-run `/keel:setup` once there is code.
+{{/if}}
+{{#if context.relations}}
+
+Relationships between repos: see the "Repositories" section in `.claude/CONTEXT.md`.
+{{/if}}
+
+## Security (mandatory)
+- **Never read values in `.env`**: only list key names with `.claude/hooks/env-keys.sh <file>`. The hook blocks every other way of reading them.
+- **Never commit/push secrets**: a hook scans for secrets before `git commit`/`git push`. If blocked, stop and tell the user; do not try to work around it.
+- `sudo`, `git push`, creating MRs/PRs: **always ask first**.
+{{#if security.no_ai}}
+- **Never mention Claude/AI** in anything that belongs to the repository: commits, comments, docs, MRs/PRs, branch names. See `.claude/rules/no-ai-attribution.md`.
+{{/if}}
+- Details: `.claude/rules/security.md`.
+
+## Git
+@.claude/GIT.md
+
+Summary: branch from `{{git.base}}`, merge style {{git.merge}}, naming `{{git.branch_naming}}`. {{#if git.autocommit}}Claude may commit on its own; push/MR still require asking.{{else}}Claude only proposes commit messages and does not commit on its own.{{/if}}
+
+## Docs (read when needed, not auto-loaded)
+{{#if arch.enabled}}
+- Architecture: `.claude/ARCHITECTURE.md`
+{{/if}}
+{{#if docker.enabled}}
+- Docker: `.claude/DOCKER.md` (only **propose** commands; never run commands that change containers or data on your own)
+{{/if}}
+{{#if arch.adr}}
+- Architecture decisions (ADR): `.claude/decisions/`
+{{/if}}
+- Docs outside the repo: `{{docs_dir}}/`
+
+{{#if agents.enabled}}
+## Agent workflow (cost-optimized)
+1. `explorer` ({{agents.models.explorer}}): all searching and code reading. Run several agents in parallel for different areas.
+2. `planner` ({{agents.models.planner}}): call **once** at the start of any non-trivial task, with the explorer's results.
+3. `coder` ({{agents.models.coder}}): one clear task at a time (files, change, how to verify). Run independent tasks in parallel.
+4. `reviewer` ({{agents.models.reviewer}}): review the diff and run tests before reporting done.
+5. `doc-writer` ({{agents.models.doc-writer}}): docs, worklog, commit messages.
+
+The main session consolidates results, makes decisions and reports to the user.
+
+{{/if}}
+## Records
+{{#if workflow.plans}}
+- Plan: `.claude/plans/YYYY-MM-DD_HHmm-<slug>.md` (template `.claude/templates/plan.md`)
+{{/if}}
+{{#if workflow.memories}}
+- Memory (change history): `.claude/memories/YYYY-MM-DD_HHmm-<slug>.md` (template `.claude/templates/memory.md`)
+{{/if}}
+- Worklog: `.claude/WORKLOG.md`, each entry `## YYYY-MM-DD HH:mm, <ticket>, <summary>`
+{{#if workflow.any_daily}}
+- Daily commands:{{#if workflow.start_task}} `/start-task <ticket>`{{/if}}{{#if workflow.finish_task}} · `/finish-task`{{/if}}{{#if workflow.sync_context}} · `/sync-context`{{/if}}
+{{/if}}

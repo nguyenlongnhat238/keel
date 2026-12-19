@@ -1,0 +1,119 @@
+{
+  "id": "java-spring",
+  "name": "Spring Boot",
+  "language": "java",
+  "role": "backend",
+  "priority": 80,
+  "detect": {
+    "files_any": [
+      "build.gradle",
+      "build.gradle.kts",
+      "pom.xml"
+    ],
+    "file_contains_any": [
+      {
+        "file": "build.gradle*",
+        "any": [
+          "spring-boot"
+        ]
+      },
+      {
+        "file": "pom.xml",
+        "any": [
+          "spring-boot"
+        ]
+      }
+    ]
+  },
+  "package_managers": [
+    {
+      "id": "gradle",
+      "lockfile": "build.gradle*"
+    },
+    {
+      "id": "maven",
+      "lockfile": "pom.xml"
+    }
+  ],
+  "commands": {
+    "install": "./gradlew dependencies",
+    "dev": "./gradlew bootRun",
+    "build": "./gradlew build",
+    "test": "./gradlew test",
+    "lint": "./gradlew check",
+    "format": "./gradlew spotlessApply"
+  },
+  "permissions": {
+    "allow": [
+      "Bash(./gradlew test *)",
+      "Bash(./gradlew build *)",
+      "Bash(./gradlew check *)",
+      "Bash(./gradlew tasks *)",
+      "Bash(./gradlew dependencies *)",
+      "Bash(./mvnw test *)",
+      "Bash(./mvnw verify *)",
+      "Bash(./mvnw compile *)",
+      "Bash(java -version)",
+      "Bash(java --version)"
+    ],
+    "ask": [
+      "Bash(./gradlew publish *)",
+      "Bash(./gradlew bootRun *)",
+      "Bash(./gradlew flywayMigrate *)",
+      "Bash(./mvnw deploy *)",
+      "Bash(./mvnw install *)",
+      "Bash(./gradlew bootRun)"
+    ]
+  },
+  "lint_configs": [
+    "checkstyle.xml",
+    "config/checkstyle/*.xml",
+    ".editorconfig",
+    "spotless*"
+  ],
+  "convention_hints": [
+    "Check package structure (by layer vs by feature) under src/main/java",
+    "Check controller/service/repository naming and annotations",
+    "Check DTO vs entity separation (records, MapStruct, Lombok)",
+    "Check validation (jakarta.validation) and exception handling (@ControllerAdvice)",
+    "Check config (application.yml vs properties, profiles)",
+    "Check persistence (JPA, Flyway/Liquibase migrations in resources/db)",
+    "Find test placement (src/test/java, @SpringBootTest, Testcontainers)",
+    "Check dependency injection style (constructor injection)"
+  ],
+  "lsp_plugin": "jdtls-lsp",
+  "docs_hint": "https://docs.spring.io/spring-boot/index.html",
+  "scaffold": {
+    "structures": [
+      "layered (Recommended)",
+      "package by feature",
+      "hexagonal"
+    ],
+    "test_frameworks": [
+      "junit5",
+      "testcontainers"
+    ],
+    "linters": [
+      "checkstyle",
+      "spotless"
+    ],
+    "orm": [
+      "spring data jpa",
+      "jooq",
+      "mybatis"
+    ],
+    "api_styles": [
+      "REST",
+      "GraphQL",
+      "gRPC"
+    ],
+    "requires": [
+      "curl",
+      "unzip",
+      "java"
+    ],
+    "generator": "curl -fsSL https://start.spring.io/starter.zip -d type=gradle-project -d language=java -d name={{name}} -d artifactId={{name}} -d dependencies=web,validation,actuator -o {{name}}.zip && unzip -q {{name}}.zip -d {{name}} && rm {{name}}.zip",
+    "post": [],
+    "notes": "Requires a recent JDK (21+ recommended); Initializr picks the current default Boot version."
+  }
+}

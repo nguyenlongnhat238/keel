@@ -1,0 +1,14 @@
+# Rule ngôn ngữ
+
+- Trả lời người dùng bằng **{{lang_name}}**; thuật ngữ kỹ thuật giữ nguyên tiếng Anh.
+- Plan, memory, worklog và mọi doc trong `.claude/` viết bằng **{{lang_name}}**.
+- Tài liệu, comment, docstring, README, commit message, MR/PR **trong repository** viết bằng **{{repo_lang_name}}**. Hai phạm vi này tách biệt: không trộn ngôn ngữ.
+{{#if style == "concise"}}
+- Phong cách: ngắn gọn, đi thẳng vào việc; giải thích lý do khi đưa ra quyết định quan trọng.
+{{/if}}
+{{#if style == "detailed"}}
+- Phong cách: giải thích đầy đủ, nêu lý do và ví dụ khi hữu ích.
+{{/if}}
+{{#if style == "minimal"}}
+- Phong cách: rất ngắn, chỉ kết quả và việc cần người dùng quyết định.
+{{/if}}
