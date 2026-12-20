@@ -18,6 +18,7 @@ CONV_RE = re.compile(TYPES + r"(\([^)]+\))?!?: \S", re.I)
 TICKET_RE = re.compile(r"\b[A-Z][A-Z0-9]+-\d+\b")
 COMMITLINT = ["commitlint.config.*", ".commitlintrc", ".commitlintrc.*"]
 MIN_SUBJECTS = 5
+NOT_TICKET_PREFIXES = {"UTF", "SHA", "ISO", "RFC", "TLS", "SSL", "AES", "RSA", "HTTP", "CVE", "PEP", "WCAG", "BASE"}
 MIN_BRANCHES = 2
 
 
@@ -95,6 +96,9 @@ def detect_repo(git, path):
     integ = next((b for b in INTEGRATION if b in names and b != "release"), None)
     gitflow_marks = any(n.startswith(("release/", "hotfix/")) for n in names)
     out = {"branches": [b for b in names if b in LONG_LIVED][:6]}
+    subjects = (git(path, "log", "-n", "300", "--format=%s", "--all") or "").splitlines()
+    pref = Counter(m.split("-")[0] for t in subjects + names for m in TICKET_RE.findall(t.upper()))
+    out["ticket_prefixes"] = {k: v for k, v in pref.items() if v >= 2 and k not in NOT_TICKET_PREFIXES}
     if prod:
         merge = _merge_style(git, path, integ or prod)
         out["branching"] = {"main": prod, "base": integ or prod, "merge": merge, "gitflow": gitflow_marks}
@@ -164,4 +168,9 @@ def aggregate(per_repo, lang_names=None):
         ev_vi = f"{conv}/{tot} commit gần đây theo Conventional, {tick}/{tot} có mã ticket" + (", có commitlint" if lint else "")
         ev_en = f"{conv}/{tot} recent commits are Conventional, {tick}/{tot} carry a ticket id" + (", commitlint present" if lint else "")
         det["commit_style"] = {"value": value, "label": None, "evidence": {"vi": ev_vi, "en": ev_en}}
+    pref = Counter()
+    for d in per_repo.values():
+        pref.update(d.get("ticket_prefixes") or {})
+    if pref:
+        det["ticket_prefixes"] = [k for k, _ in pref.most_common(5)]
     return det

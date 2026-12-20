@@ -1,33 +1,40 @@
 ---
 name: start-task
-description: Start work on a ticket - read the ticket, create the branch from {{git.base}}, explore and write an approved plan to .claude/plans/. Use when the user says they start a ticket/task.
-argument-hint: "<ticket-id> [short description]"
+description: Start work on a ticket - read the ticket, check project history, explore read-only, plan in plan mode, and only after approval save the plan and create the branch from {{git.base}}. Use when the user says they start a ticket/task.
+argument-hint: "<ticket-id or link> [short description]"
 disable-model-invocation: true
 ---
 
 Start a task for: $ARGUMENTS
 
 Reply to the user in {{lang_name}}. Follow `CLAUDE.md`, `.claude/GIT.md` and `.claude/rules/`.
+Steps 1–4 are **read-only**: no edits, no branch, no commands that change anything.
 
-1. **Ticket**: identify the ticket id and title from the arguments.
+1. **Ticket**: identify the ticket id/link and title from the arguments.
 {{#if tickets.mcp}}
-   Read the ticket through the configured MCP server ({{tickets.platforms}}) if available; otherwise ask the user for a short description.
+   Read the ticket through the configured MCP server ({{tickets.platforms}}): description, acceptance criteria, comments, linked tickets. If the server is unavailable or not signed in, say so (suggest `/mcp`) and ask the user for a short description.
 {{else}}
-   Ask the user for a short description if the arguments do not contain one.
+   Ask the user for a short description if the arguments do not contain one (do not fetch private ticket links).
 {{/if}}
-2. **Repos**: decide which repository(ies) are affected (ask if unclear).
+2. **History**:
 {{#if workflow.memdb}}
-   **History**: call `memory_search` with the ticket id, then with 2–4 keywords from the title; mention related past work, decisions or pitfalls in one or two lines.
-{{/if}}
-3. **Branch** (per affected repo): show the commands, then run them only after the user confirms:
-   - `git -C <repo> switch {{git.base}} && git -C <repo> pull --ff-only`
-   - `git -C <repo> switch -c <branch>` with the naming rule `{{git.branch_naming}}`{{#if security.no_ai}} (no claude/ai in the name){{/if}}.
-   If the working tree is dirty, stop and ask what to do.
-4. **Explore**: launch `explorer` agents (in parallel for separate areas) to collect the relevant code.
-5. **Plan**: for non-trivial work call `planner` once with the goal and the explorer findings; otherwise write a short plan yourself.
-{{#if workflow.plans}}
-6. Present the plan; after approval save it as `.claude/plans/$(date +%Y-%m-%d_%H%M)-<slug>.md` using `.claude/templates/plan.md`.
+   call `memory_search` with the ticket id, then with 2–4 keywords from the title. Read the relevant hits with `memory_get`.
 {{else}}
-6. Present the plan and wait for approval.
+   search `.claude/memories/`, `.claude/plans/` and `.claude/WORKLOG.md` for the ticket id and 2–4 title keywords (Grep).
 {{/if}}
-7. Add a WORKLOG entry: `## YYYY-MM-DD HH:mm, <ticket>, start: <title>`.
+   Mention related past work, decisions or pitfalls in one or two lines.
+3. **Repos**: decide which repository(ies) are affected (ask if unclear). Check each one's working tree (`git -C <repo> status --short`). If it is dirty, stop and ask what to do.
+4. **Explore**: launch `explorer` agents (in parallel for separate areas) to collect the relevant code, conventions and tests.
+5. **Plan in plan mode**:
+   - If the session is not already in plan mode, call the `EnterPlanMode` tool. If that tool is not available, ask the user to switch to plan mode (Shift+Tab until "plan mode" shows) and wait.
+   - For non-trivial work, call `planner` once with the ticket, the history and the explorer findings. Otherwise write the plan yourself.
+   - The plan must include: goal and acceptance criteria, files to change per repo, steps, tests/verification, risks, and the branch name (`{{git.branch_naming}}`{{#if security.no_ai}}, no claude/ai in it{{/if}}).
+   - Present it with `ExitPlanMode`, which is the user's approval step. If they ask for changes, revise and present again. Do not continue until approved.
+6. **After approval**:
+{{#if workflow.plans}}
+   - Save the approved plan as `.claude/plans/$(date +%Y-%m-%d_%H%M)-<slug>.md` using `.claude/templates/plan.md`, with the ticket id in it.
+{{/if}}
+   - Branch (per affected repo): show the commands, then run them after the user confirms:
+     `git -C <repo> switch {{git.base}} && git -C <repo> pull --ff-only`, then `git -C <repo> switch -c <branch>`.
+   - Add a WORKLOG entry: `## YYYY-MM-DD HH:mm, <ticket>, start: <title>`.
+7. Then implement following the plan: delegate edits to `coder`, verify, and finish with `/finish-task`.

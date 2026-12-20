@@ -2581,11 +2581,23 @@
                 "vi": "Nhắc ghi worklog/memory nếu code đổi (1 lần/session)",
                 "en": "Remind to log worklog/memory when code changed (once per session)"
               }
+            },
+            {
+              "value": "ticket_context",
+              "label": {
+                "vi": "Nhận diện ticket",
+                "en": "Ticket detection"
+              },
+              "desc": {
+                "vi": "Prompt có mã/link ticket → tự chèn lịch sử liên quan + nhắc flow start-task (không cần gõ lệnh)",
+                "en": "Prompt mentions a ticket id/link → inject related history + start-task flow (no command needed)"
+              }
             }
           ],
           "default": [
             "session_start",
-            "stop_reminder"
+            "stop_reminder",
+            "ticket_context"
           ]
         }
       ]

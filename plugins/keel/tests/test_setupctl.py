@@ -535,5 +535,83 @@ class MemDbTest(unittest.TestCase):
         self.assertFalse((out2 / "files/.mcp.json").exists())
 
 
+HOOKS = Path(__file__).resolve().parents[1] / "templates/hooks"
+
+
+class TicketContextTest(unittest.TestCase):
+    """UserPromptSubmit hook: ticket id/link in a prompt -> related history + start-task pointer, once per session."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.root = self.tmp / "p"
+        hooks = self.root / ".claude/hooks"
+        hooks.mkdir(parents=True)
+        for f in ("_keel_hooklib.py", "ticket_context.py"):
+            shutil.copy(HOOKS / f, hooks / f)
+        (self.root / ".claude/memdb").mkdir()
+        shutil.copy(MEMDB, self.root / ".claude/memdb/keel_memdb.py")
+        (self.root / ".claude/skills/start-task").mkdir(parents=True)
+        (self.root / ".claude/skills/start-task/SKILL.md").write_text("x")
+        (self.root / ".claude/memories").mkdir()
+        (self.root / ".claude/memories/2026-11-02_1000-timer.md").write_text("# Quiz timer\nLMS-41 timezone\n")
+        (self.root / ".claude/WORKLOG.md").write_text("## 2026-11-02 10:00, LMS-41, quiz timer\n")
+        self.cfg = self.root / ".claude/hooks/keel-hooks.json"
+        self.cfg.write_text(json.dumps({"lang": "en", "ticket_context": {"prefixes": ["LMS"]}}))
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def run_hook(self, prompt, sid="s1"):
+        r = subprocess.run([sys.executable, str(self.root / ".claude/hooks/ticket_context.py")],
+                           input=json.dumps({"prompt": prompt, "session_id": sid, "hook_event_name": "UserPromptSubmit"}),
+                           capture_output=True, text=True, env=dict(os.environ, CLAUDE_PROJECT_DIR=str(self.root)))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"] if r.stdout.strip() else None
+
+    def test_ticket_id_injects_history_once(self):
+        ctx = self.run_hook("làm ticket LMS-41 giúp tôi")
+        self.assertIn("LMS-41", ctx)
+        self.assertIn("timer", ctx)                                   # history from keel-memory
+        self.assertIn(".claude/skills/start-task/SKILL.md", ctx)
+        self.assertIsNone(self.run_hook("tiếp tục LMS-41"))           # same ticket, same session: quiet
+        self.assertIn("LMS-41", self.run_hook("LMS-41", sid="s2"))     # new session: again
+
+    def test_links_and_false_positives(self):
+        ctx = self.run_hook("xem https://acme.atlassian.net/browse/LMS-99 nhé")
+        self.assertIn("LMS-99", ctx)
+        self.assertIn("No project history", ctx)
+        self.assertIn("gitlab.example.com/g/p/-/issues/12", self.run_hook("https://gitlab.example.com/g/p/-/issues/12"))
+        self.assertIsNone(self.run_hook("convert to UTF-8 and SHA-256, ABC-12"))  # ABC is not a project prefix
+        self.cfg.write_text(json.dumps({"lang": "en", "ticket_context": {"enabled": False}}))
+        self.assertIsNone(self.run_hook("LMS-7", sid="s3"))
+
+    def test_grep_fallback_without_memdb(self):
+        shutil.rmtree(self.root / ".claude/memdb")
+        ctx = self.run_hook("LMS-41")
+        self.assertIn("WORKLOG.md: 2026-11-02 10:00, LMS-41, quiz timer", ctx)
+
+    def test_setup_wiring(self):
+        root = self.tmp / "proj"
+        api = root / "api"
+        api.mkdir(parents=True)
+        sh(*GIT, "init", "-q", cwd=api)
+        (api / "package.json").write_text('{"name":"api"}')
+        sh(*GIT, "add", ".", cwd=api)
+        for i in range(3):
+            sh(*GIT, "commit", "-q", "--allow-empty", "-m", f"feat: x [LMS-{i}]", cwd=api)
+        ctl(root, "answer", "--phase", "language", stdin='{"answers":{"Q1":"English"}}')
+        ctl(root, "autofill")
+        out = self.tmp / "stg"
+        ctl(root, "plan", "--out", str(out))
+        settings = json.loads((out / "files/.claude/settings.json").read_text())
+        self.assertIn("ticket_context.py", json.dumps(settings["hooks"]["UserPromptSubmit"]))
+        hc = json.loads((out / "files/.claude/hooks/keel-hooks.json").read_text())
+        self.assertEqual(hc["ticket_context"]["prefixes"], ["LMS"])
+        st = (out / "files/.claude/skills/start-task/SKILL.md").read_text()
+        self.assertIn("EnterPlanMode", st)
+        self.assertLess(st.index("ExitPlanMode"), st.index("switch -c"))   # branch only after approval
+        self.assertIn("start-task/SKILL.md", (out / "files/.claude/rules/workflow.md").read_text())
+
+
 if __name__ == "__main__":
     unittest.main()

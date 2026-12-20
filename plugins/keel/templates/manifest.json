@@ -1,5 +1,5 @@
 {
-  "template_version": "0.3.0",
+  "template_version": "0.4.0",
   "_doc": "mode: file (rendered template, tracked by hash) | copy (raw file, tracked) | once (created if absent, never touched again; workdata) | claude_md (file if absent/ours, managed block if foreign) | generated (built in python: settings, mcp, hooks config, ignore blocks). each: iterate a context list, bound as `r`. rename_on_conflict: offer pk-<name> on name clash.",
   "files": [
     {"src": "core/{lang}/CLAUDE.md.tmpl", "dest": "CLAUDE.md", "mode": "claude_md", "section": "root", "phase": "context", "keys": ["lang.*", "context.summary", "repos.*", "docs.dir", "security.*", "git.*", "agents.*", "workflow.*"]},
@@ -40,6 +40,7 @@
     {"src": "hooks/session_start.py", "dest": ".claude/hooks/session_start.py", "mode": "copy", "section": "hooks", "phase": "workflow", "keys": ["workflow.hooks"], "exec": true, "when": [["workflow.session_start", "truthy"]]},
     {"src": "hooks/stop_reminder.py", "dest": ".claude/hooks/stop_reminder.py", "mode": "copy", "section": "hooks", "phase": "workflow", "keys": ["workflow.hooks"], "exec": true, "when": [["workflow.stop_reminder", "truthy"]]},
     {"src": "memdb/keel_memdb.py", "dest": ".claude/memdb/keel_memdb.py", "mode": "copy", "section": "memdb", "phase": "workflow", "keys": ["workflow.memory_store"], "exec": true, "when": [["workflow.memdb", "truthy"]]},
+    {"src": "hooks/ticket_context.py", "dest": ".claude/hooks/ticket_context.py", "mode": "copy", "section": "hooks", "phase": "workflow", "keys": ["workflow.hooks"], "exec": true, "when": [["workflow.ticket_context", "truthy"]]},
     {"src": "hooks/git-pre-commit.sh", "dest": ".claude/hooks/git-pre-commit.sh", "mode": "copy", "section": "hooks", "phase": "security", "keys": ["security.precommit"], "exec": true, "when": [["security.precommit", "truthy"]]},
 
     {"generated": "hooks_config", "dest": ".claude/hooks/keel-hooks.json", "mode": "generated", "section": "hooks", "phase": "security", "keys": ["security.*", "workflow.hooks", "lang.chat"]},

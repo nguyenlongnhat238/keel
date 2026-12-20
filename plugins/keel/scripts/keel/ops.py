@@ -206,6 +206,9 @@ def build_settings(scan, ctx):
     }
     if ctx["workflow"]["session_start"]:
         hooks["SessionStart"] = [{"hooks": [{"type": "command", "command": _hook_cmd(ctx, "session_start.py")}]}]
+    if ctx["workflow"]["ticket_context"]:
+        hooks["UserPromptSubmit"] = [{"hooks": [{"type": "command", "command": _hook_cmd(ctx, "ticket_context.py"),
+                                                 "timeout": 10}]}]
     if ctx["workflow"]["stop_reminder"]:
         hooks["Stop"] = [{"hooks": [{"type": "command", "command": _hook_cmd(ctx, "stop_reminder.py")}]}]
     settings = {
@@ -258,7 +261,15 @@ def build_hooks_config(scan, ctx):
                           "worklog": ".claude/WORKLOG.md", "max_memories": 3},
         "stop_reminder": {"enabled": ctx["workflow"]["stop_reminder"], "worklog": ".claude/WORKLOG.md",
                           "memories_dir": ".claude/memories"},
+        "ticket_context": {"enabled": ctx["workflow"]["ticket_context"], "prefixes": _ticket_prefixes(scan, ctx)},
     }
+
+
+def _ticket_prefixes(scan, ctx):
+    """Project ticket keys (e.g. LMS) from git history + ticket details, so 'UTF-8' is never taken for a ticket."""
+    keys = list((scan.get("git_detected") or {}).get("ticket_prefixes") or [])
+    keys += re.findall(r"\b([A-Z][A-Z0-9]{1,9})-(?:\d+|<|\*|N\b|123)", ctx["tickets"].get("details") or "")
+    return list(dict.fromkeys(keys))
 
 
 def build_settings_local(scan, ctx):

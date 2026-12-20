@@ -15,6 +15,10 @@
 
 ## Worklog
 - After each task, append an entry to the end of `.claude/WORKLOG.md`: `## YYYY-MM-DD HH:mm, <ticket>, <summary>` followed by 1–5 lines of detail.
+{{#if workflow.start_task}}
+## Starting a ticket
+- When the user wants to **work on** a ticket (mentions a ticket id/link and asks for an implementation), follow `.claude/skills/start-task/SKILL.md` even without `/start-task`. The steps: read the ticket, check history, explore read-only, plan in plan mode, and create the branch only after the plan is approved. If they only ask about it, just answer.
+{{/if}}
 {{#if workflow.memdb}}
 
 ## Searching history (keel-memory)

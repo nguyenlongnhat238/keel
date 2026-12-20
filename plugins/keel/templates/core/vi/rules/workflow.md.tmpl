@@ -15,6 +15,10 @@
 
 ## Worklog
 - Sau mỗi task, thêm một mục vào cuối `.claude/WORKLOG.md`: `## YYYY-MM-DD HH:mm, <ticket>, <tóm tắt>` kèm 1–5 dòng chi tiết.
+{{#if workflow.start_task}}
+## Bắt đầu một ticket
+- Khi user muốn **làm** một ticket (nhắc mã/link ticket và yêu cầu triển khai), làm theo `.claude/skills/start-task/SKILL.md` kể cả khi user không gõ `/start-task`. Các bước: đọc ticket, xem lịch sử, khám phá chỉ đọc, lập plan trong plan mode, và tạo branch chỉ sau khi plan được duyệt. Nếu user chỉ hỏi thông tin thì chỉ trả lời.
+{{/if}}
 {{#if workflow.memdb}}
 
 ## Tìm lại lịch sử (keel-memory)

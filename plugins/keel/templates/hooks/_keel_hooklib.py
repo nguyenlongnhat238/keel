@@ -24,6 +24,10 @@ DEFAULTS = {
                       "worklog": ".claude/WORKLOG.md", "max_memories": 3},
     "stop_reminder": {"enabled": True, "worklog": ".claude/WORKLOG.md",
                       "memories_dir": ".claude/memories"},
+    "ticket_context": {"enabled": True, "prefixes": [], "max_hits": 5,
+                       "start_task": ".claude/skills/start-task/SKILL.md",
+                       "history_dirs": [".claude/memories", ".claude/plans", ".claude/decisions"],
+                       "worklog": ".claude/WORKLOG.md"},
 }
 
 MESSAGES = {
@@ -73,6 +77,18 @@ MESSAGES = {
                "`## YYYY-MM-DD HH:mm, <ticket>, <summary>` và tạo memory file "
                "`{memories}/YYYY-MM-DD_HHmm-<slug>.md` theo template, hoặc nói ngắn gọn với "
                "user lý do không làm."),
+    },
+    "tc_head": {"en": "[keel] Ticket in this prompt: {tickets}", "vi": "[keel] Prompt có ticket: {tickets}"},
+    "tc_hits": {"en": "Related project history (keel-memory, read with memory_get <id> if relevant):",
+                "vi": "Lịch sử liên quan của dự án (keel-memory, đọc chi tiết bằng memory_get <id> nếu cần):"},
+    "tc_none": {"en": "No project history mentions it yet.", "vi": "Chưa có lịch sử nào của dự án nhắc tới ticket này."},
+    "tc_guide": {
+        "en": ("If the user wants to work on this ticket (not just ask about it): read the ticket through the ticket MCP "
+               "server if available, check the history above, then follow {skill} (explore read-only, plan in plan mode, "
+               "branch only after the plan is approved). If they only ask about it, just answer."),
+        "vi": ("Nếu user muốn làm ticket này (không chỉ hỏi thông tin): đọc ticket qua MCP ticket nếu có, xem lịch sử ở trên, "
+               "rồi làm theo {skill} (khám phá chỉ đọc, lập plan trong plan mode, chỉ tạo branch sau khi plan được duyệt). "
+               "Nếu user chỉ hỏi thì chỉ trả lời."),
     },
 }
 
