@@ -243,6 +243,7 @@ def _fmt_vars(scan, item):
         "env_files": ", ".join(scan.get("env_files", [])[:8]) or "—",
         "docker_files": ", ".join(scan.get("docker", {}).get("files", [])[:6]) or "—",
         "root": scan.get("root_name", ""),
+        "legacy_list": (scan.get("legacy") or {}).get("list") or "—",
     }
     if item:
         d.update({
@@ -421,7 +422,7 @@ def record_answers(root, scan, pid, payload):
         if custom and q.get("custom_to"):
             answers["values"][q["custom_to"]] = custom
             if not q.get("multiSelect") and value == custom:
-                value = "custom"
+                value = q.get("custom_value", "custom")
         if custom:
             answers["custom"][qid] = custom
         answers["values"][q["key"]] = value

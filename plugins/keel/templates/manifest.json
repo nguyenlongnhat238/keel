@@ -1,9 +1,9 @@
 {
-  "template_version": "0.1.1",
+  "template_version": "0.2.0",
   "_doc": "mode: file (rendered template, tracked by hash) | copy (raw file, tracked) | once (created if absent, never touched again; workdata) | claude_md (file if absent/ours, managed block if foreign) | generated (built in python: settings, mcp, hooks config, ignore blocks). each: iterate a context list, bound as `r`. rename_on_conflict: offer pk-<name> on name clash.",
   "files": [
     {"src": "core/{lang}/CLAUDE.md.tmpl", "dest": "CLAUDE.md", "mode": "claude_md", "section": "root", "phase": "context", "keys": ["lang.*", "context.summary", "repos.*", "docs.dir", "security.*", "git.*", "agents.*", "workflow.*"]},
-    {"src": "core/{lang}/CONTEXT.md.tmpl", "dest": ".claude/CONTEXT.md", "mode": "file", "section": "context", "phase": "context", "keys": ["context.*", "repos.*", "tickets.*"]},
+    {"src": "core/{lang}/CONTEXT.md.tmpl", "dest": ".claude/CONTEXT.md", "mode": "file", "section": "context", "phase": "context", "keys": ["context.*", "repos.*", "tickets.*", "legacy.notes"]},
     {"src": "core/{lang}/GIT.md.tmpl", "dest": ".claude/GIT.md", "mode": "file", "section": "git", "phase": "git", "keys": ["git.*", "security.ai_presence", "tickets.*"]},
     {"src": "core/{lang}/WORKLOG.md.tmpl", "dest": ".claude/WORKLOG.md", "mode": "once", "section": "worklog", "phase": "tickets", "keys": []},
     {"src": "core/{lang}/DOCKER.md.tmpl", "dest": ".claude/DOCKER.md", "mode": "file", "section": "docker", "phase": "docker", "keys": ["docker.*"], "when": [["docker.enabled", "truthy"]]},

@@ -18,3 +18,5 @@ Before asking, print this table in the chosen language:
   - `code-review` + `security-guidance`.
   
   The plugins are written to `enabledPlugins` in `.claude/settings.json`, so Claude Code offers to install them for everyone who opens the project. Say that third-party plugins are not vetted by Anthropic. The user should check them in `/plugin` before installing.
+
+**Previous setup:** if `legacy.mode` is not `none`, start every draft from the legacy comparison (see `legacy.md`), and correct it against the current code.

@@ -36,6 +36,7 @@ def main(argv=None):
     sub.add_parser("status")
     sub.add_parser("validate")
     sub.add_parser("preinstall-check")
+    sub.add_parser("legacy", help="inventory of a previous Claude/AI setup + git history of it")
     sub.add_parser("phases")
     sp = sub.add_parser("next-phase")
     sp.add_argument("--include-deferred", action="store_true")
@@ -78,7 +79,20 @@ def main(argv=None):
     if a.cmd == "scan":
         out = dict(sc)
         out["setup_exists"] = state_exists(root)
+        out["legacy"] = {k: v for k, v in sc["legacy"].items() if k != "sources"}  # details: `legacy`
         return emit(out)
+    if a.cmd == "legacy":
+        from keel import legacy as lg
+        outs, ctx = ops.generate(root, sc)
+        return emit({
+            "sources": sc["legacy"]["sources"],
+            "history": lg.history(root, sc["repos"]),
+            "mode": ctx["legacy"]["mode"],
+            "carry": ctx["legacy"]["carry"],
+            "will_carry": [{"dest": o["dest"], "from": o["carried_from"]} for o in outs if o.get("carried_from")],
+            "collisions": ctx["legacy"].get("collisions", []),
+            "note": "Never Read settings.local.json or .env files listed here; names only.",
+        })
     if a.cmd == "status":
         return emit(ops.status(root, sc))
     if a.cmd == "validate":

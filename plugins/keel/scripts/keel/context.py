@@ -99,6 +99,19 @@ def plugin_list(scan, vals, stacks):
     return out
 
 
+def _legacy_ctx(scan, vals):
+    mode = vals.get("legacy.mode", "none")
+    inherit = mode in ("inherit", "other_path")
+    carry = vals.get("legacy.carry")
+    if carry is None:
+        carry = ["custom", "rules", "workdata", "permissions"] if inherit else []
+    if isinstance(carry, str):
+        carry = [carry]
+    return {"mode": mode, "inherit": inherit, "used": mode != "none",
+            "carry": carry if inherit else [], "notes": vals.get("legacy.notes"),
+            "sources": (scan.get("legacy") or {}).get("carry_sources", [])}
+
+
 def build_context(scan, answers):
     vals = answers.get("values", {})
     lang = answers.get("lang") or vals.get("lang.chat") or "vi"
@@ -268,6 +281,7 @@ def build_context(scan, answers):
         "scaffold": scaffold,
         "scaffold_enabled": bool(scaffold),
         "plugins": plugin_list(scan, vals, stacks),
+        "legacy": _legacy_ctx(scan, vals),
         "python": scan.get("python_cmd", "python3"),
     }
     return ctx

@@ -10,3 +10,5 @@ When the answer is "yes", draft the command table for `DOCKER.md` and send it as
 - **Tests inside a container**.
 
 Mark which commands change state. Claude only proposes those and the user runs them.
+
+**Previous setup:** if `legacy.mode` is not `none`, start every draft from the legacy comparison (see `legacy.md`), and correct it against the current code.

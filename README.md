@@ -35,6 +35,8 @@ Generated (depending on your answers):
 
 ## Principles
 
+- **Learns from what exists.** Git questions recommend the branching, naming and commit style the repos already use, with evidence. A previous setup is compared with the new one, and its useful agents, skills, rules, memories, worklog and permissions are carried over. A previous setup can be an old `.claude.bk`, an unmanaged `.claude/`, `AGENTS.md`, `.cursorrules` and so on, plus its git history. Stale parts are dropped, and the key notes and history land in `CONTEXT.md`.
+- **Installs what you pick.** Chosen plugins and skills (superpowers, LSPs…) are installed at project scope after one confirmation.
 - **Never overwrites silently.** Existing `settings.json` and `.mcp.json` are merged additively. An existing `CLAUDE.md` gets a managed block. Name clashes offer rename (`pk-<name>`), skip or replace. Every change is backed up to `.claude/.backup/<timestamp>/`.
 - **Respects your edits.** Files are tracked by hash. If you edited a generated file and the template changed, you choose *keep mine*, *use new* or a *3-way merge*.
 - **Never touches user-level config.** Only files inside the project folder are written. Git identity is set with `--local` only.

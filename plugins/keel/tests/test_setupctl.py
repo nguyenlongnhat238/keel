@@ -391,5 +391,72 @@ class GitDetectTest(unittest.TestCase):
         self.assertIn("switch staging", start)
 
 
+class LegacyTest(unittest.TestCase):
+    """A previous setup (.claude.bk) is found, compared and carried over without overwriting or leaking secrets."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.root = self.tmp / "lms"
+        bk = self.root / ".claude.bk"
+        for d in ("agents", "commands", "memories", "skills/db"):
+            (bk / d).mkdir(parents=True)
+        (bk / "CLAUDE.md").write_text("# old\nalways run prisma generate\n")
+        (bk / "agents/explorer.md").write_text("---\nname: explorer\n---\nold\n")
+        (bk / "agents/db-expert.md").write_text("---\nname: db-expert\ndescription: db\n---\nx\n")
+        (bk / "skills/db/SKILL.md").write_text("---\nname: db\n---\nx\n")
+        (bk / "memories/2026-01-01_x.md").write_text("# x\n")
+        (bk / "WORKLOG.md").write_text("## 2026-01-01 old entry\n")
+        (bk / "settings.json").write_text(json.dumps({"permissions": {
+            "allow": ["Bash(pnpm prisma *)", "Bash(git push *)", "Read(.env)"], "deny": ["Bash(rm -rf /)"]}}))
+        (bk / "settings.local.json").write_text('{"env":{"TOKEN":"SECRETVALUE999"}}')
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def test_detect_question_and_carry(self):
+        sc = ctl(self.root, "scan")
+        self.assertTrue(sc["legacy_found"])
+        self.assertIn(".claude.bk", sc["legacy"]["list"])
+        ctl(self.root, "answer", "--phase", "language", stdin='{"answers":{"Q1":"Tiếng Việt"}}')
+        q = ctl(self.root, "questions", "--phase", "legacy")["batch"]
+        self.assertEqual(q[0]["id"], "L1")
+        self.assertTrue(q[0]["ask"]["options"][0]["label"].startswith("Đối chiếu"))
+        ctl(self.root, "answer", "--phase", "legacy", stdin='{"answers":{"L1":"Đối chiếu & kế thừa"}}')
+        ctl(self.root, "answer", "--phase", "legacy", stdin=json.dumps({
+            "answers": {"L3": "Lưu bản đã in ở trên"}, "skip": ["L2"], "texts": {"legacy.notes": "- run prisma generate"}}))
+        ctl(self.root, "autofill")
+        out = self.tmp / "stg"
+        plan = ctl(self.root, "plan", "--out", str(out))
+        carried = {c["dest"] for c in plan["legacy_carried"]}
+        self.assertIn(".claude/agents/db-expert.md", carried)
+        self.assertIn(".claude/skills/db/SKILL.md", carried)
+        self.assertIn(".claude/memories/2026-01-01_x.md", carried)
+        self.assertEqual(plan["legacy_collisions"][0]["dest"], ".claude/agents/explorer.md")
+        self.assertNotIn("old", (out / "files/.claude/agents/explorer.md").read_text().split("---")[-1][:10])
+        self.assertIn("old entry", (out / "files/.claude/WORKLOG.md").read_text())
+        self.assertIn("run prisma generate", (out / "files/.claude/CONTEXT.md").read_text())
+        perms = json.loads((out / "files/.claude/settings.json").read_text())["permissions"]
+        self.assertIn("Bash(pnpm prisma *)", perms["allow"])
+        self.assertNotIn("Bash(git push *)", perms["allow"])
+        self.assertNotIn("Read(.env)", perms["allow"])
+        self.assertIn("Bash(rm -rf /)", perms["deny"])
+        for f in out.rglob("*"):
+            if f.is_file():
+                self.assertNotIn("SECRETVALUE", f.read_text(errors="ignore"), f)
+        self.assertNotIn("SECRETVALUE", json.dumps(ctl(self.root, "legacy")))
+        ctl(self.root, "apply", "--staging", str(out), stdin="{}")
+        # once applied, our own files are no longer reported as a "previous setup"
+        cur = [s for s in ctl(self.root, "legacy")["sources"] if s["kind"] == "current_dir"]
+        self.assertEqual(cur, [])
+
+    def test_no_legacy_defaults_to_fresh(self):
+        shutil.rmtree(self.root / ".claude.bk")
+        ctl(self.root, "answer", "--phase", "language", stdin='{"answers":{"Q1":"English"}}')
+        q = ctl(self.root, "questions", "--phase", "legacy")["batch"]
+        labels = [o["label"] for o in q[0]["ask"]["options"]]
+        self.assertTrue(labels[0].startswith("No, start fresh"))
+        self.assertEqual(len(labels), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

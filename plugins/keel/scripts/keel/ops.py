@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from . import legacy
 from .context import build_context, stack_permissions
 from .engine import render
 from .state import load_answers, load_state, save_state, setup_dir, state_exists
@@ -108,7 +109,33 @@ def generate(root, scan):
             if entry["mode"] != "once":
                 content = add_header(content, dest, entry["section"])
             outs.append(dict(meta, dest=dest, mode=entry["mode"], content=content))
+    outs += _carry_outputs(root, scan, ctx, outs)
     return outs, ctx
+
+
+def _carry_outputs(root, scan, ctx, outs):
+    """Files carried verbatim from an old setup (backup dir). keel's own file wins on a name clash, except WORKLOG."""
+    lg = ctx["legacy"]
+    cats = [c for c in lg["carry"] if c in legacy.CARRY]
+    ctx["legacy"]["collisions"] = []
+    if not cats:
+        return []
+    by_dest = {o["dest"]: o for o in outs}
+    carried = []
+    for src, dest, cat in legacy.carry_files(root, (scan.get("legacy") or {}).get("sources", []), cats):
+        text = read_text(src)
+        if text is None:
+            continue
+        if dest in by_dest:
+            if dest == ".claude/WORKLOG.md":  # the old log *is* the history: keep it instead of the empty template
+                outs.remove(by_dest[dest])
+            else:
+                ctx["legacy"]["collisions"].append({"dest": dest, "src": os.path.relpath(src, root)})
+                continue
+        carried.append({"dest": dest, "mode": "once", "content": text, "section": "legacy", "phase": "legacy",
+                        "keys": ["legacy.carry"], "rename_on_conflict": False, "exec": False, "carried_from":
+                        os.path.relpath(src, root), "workdata": cat == "workdata"})
+    return carried
 
 
 # ----------------------------------------------------------------------- generated
@@ -127,6 +154,11 @@ def build_settings(scan, ctx):
                   "Bash(git show *)", "Bash(git branch)", "Bash(git branch --list *)", "Bash(git rev-parse *)",
                   "Bash(git remote -v)", "Bash(git fetch *)", "Bash(ls *)", "Bash(pwd)"]
     allow.append("Bash(.claude/hooks/env-keys.sh *)")
+    if "permissions" in ctx["legacy"]["carry"]:  # deny > ask > allow, so keel's ask/deny still win over old allows
+        l_allow, l_ask, l_deny = legacy.legacy_permissions(scan.get("root"), (scan.get("legacy") or {}).get("sources", []))
+        allow += [r for r in l_allow if not re.search(r"\.env|settings\.local|sudo|git push", r)]
+        ask += l_ask
+        deny += l_deny
     s_allow, s_ask = stack_permissions(scan, ctx)
     if "build_test" in bundles:
         allow += s_allow
@@ -567,6 +599,8 @@ def plan(root, scan, out_dir=None):
         "changes": changes,
         "post_actions": post,
         "defaults_used": load_answers(root).get("defaults_used", []),
+        "legacy_carried": [{"dest": o["dest"], "from": o["carried_from"]} for o in outs if o.get("carried_from")],
+        "legacy_collisions": ctx["legacy"].get("collisions", []),
     }
     write_json(staging / "changes.json", result)
     result["tree"] = tree_preview([c for c in changes if c["action"] not in ("unchanged", "skip")])
@@ -642,8 +676,12 @@ def post_actions(root, scan, ctx):
                 acts.append({"kind": "precommit", "repo": r["path"], "confirm": True,
                              "commands": [f'cp .claude/hooks/git-pre-commit.sh "{rel}"', f'chmod +x "{rel}"']})
     if ctx["plugins"]:
-        acts.append({"kind": "plugins", "info": "enabledPlugins written to .claude/settings.json; Claude Code prompts to install on next start",
-                     "commands": [f"/plugin install {p}" for p in ctx["plugins"]]})
+        ids = [p if "@" in p else f"{p}@claude-plugins-official" for p in ctx["plugins"]]
+        acts.append({"kind": "plugins", "confirm": True,
+                     "info": "Install now at project scope (recorded in .claude/settings.json, so teammates get the same "
+                             "prompt). Claude Code caches plugin files in its own plugin folder. Restart to load them.",
+                     "commands": [f"claude plugin install {p} --scope project" for p in ids],
+                     "check": "claude plugin list --json"})
     if ctx["tickets"]["mcp"]:
         acts.append({"kind": "mcp", "info": "Run /mcp in Claude Code to approve and sign in (OAuth) to the servers in .mcp.json"})
     if ctx["security"]["sudo"] != "no":

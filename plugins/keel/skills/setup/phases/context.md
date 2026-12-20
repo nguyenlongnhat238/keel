@@ -8,3 +8,5 @@ Before asking the batch that contains **Q4** (project description):
 **Q5 (links)**: if they paste links (via Other or in chat), store them as a Markdown list `- [Short description](url)` in `texts["context.links"]`. Never fetch private links.
 
 **Q7 (glossary)**: Markdown table `| Term | Meaning |` plus a "Stakeholders" list (`- Role: name/contact`), in `texts["context.glossary"]`.
+
+**Previous setup:** if `legacy.mode` is not `none`, start every draft from the legacy comparison (see `legacy.md`), and correct it against the current code.

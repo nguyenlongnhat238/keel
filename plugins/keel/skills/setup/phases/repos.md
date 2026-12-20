@@ -22,3 +22,5 @@
 - **"Scaffold"**: the helper asks layout, parts, and then per part: stack, name, package manager, structure, test, lint, ORM, API, auth. If the user picks Other for a stack, note that no generator exists for it and the scaffold for that part must be manual.
 - After the scaffold questions, follow section 3 of the main skill (`scaffold-plan` → confirm → run → `scan`). Then ask the convention questions for the new repos.
 - **"Later"**: the phase becomes `deferred`, and the next `/keel:setup` → Continue asks again.
+
+**Previous setup:** if `legacy.mode` is not `none`, start every draft from the legacy comparison (see `legacy.md`), and correct it against the current code.

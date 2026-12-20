@@ -150,6 +150,231 @@
       ]
     },
     {
+      "id": "legacy",
+      "title": {
+        "vi": "Setup cũ",
+        "en": "Previous setup"
+      },
+      "questions": [
+        {
+          "id": "L1",
+          "key": "legacy.mode",
+          "header": {
+            "vi": "Setup cũ",
+            "en": "Old setup"
+          },
+          "question": {
+            "vi": "Đã có setup Claude/AI từ trước để đối chiếu không? Tìm thấy: {legacy_list}",
+            "en": "Is there a previous Claude/AI setup to compare with? Found: {legacy_list}"
+          },
+          "options": [
+            {
+              "value": "inherit",
+              "when": [
+                [
+                  "scan.legacy_found",
+                  "truthy"
+                ]
+              ],
+              "label": {
+                "vi": "Đối chiếu & kế thừa",
+                "en": "Compare & inherit"
+              },
+              "desc": {
+                "vi": "Đọc setup cũ + lịch sử: giữ context/convention/lưu ý tốt nhất, chép agent/skill/rule/memory còn giá trị, bỏ phần lỗi thời",
+                "en": "Read the old setup + history: keep the best context/conventions/notes, carry useful agents/skills/rules/memories, drop stale parts"
+              }
+            },
+            {
+              "value": "context_only",
+              "when": [
+                [
+                  "scan.legacy_found",
+                  "truthy"
+                ]
+              ],
+              "label": {
+                "vi": "Chỉ lấy context",
+                "en": "Context only"
+              },
+              "desc": {
+                "vi": "Chỉ trích context, convention, lưu ý, lịch sử làm nguồn cho bản nháp; không chép file cũ",
+                "en": "Only extract context, conventions, notes and history for the drafts; copy no old files"
+              }
+            },
+            {
+              "value": "other_path",
+              "label": {
+                "vi": "Có, ở chỗ khác",
+                "en": "Yes, elsewhere"
+              },
+              "desc": {
+                "vi": "Nhập đường dẫn thư mục/file setup cũ (vd ../old-project/.claude, AGENTS.md)",
+                "en": "Give the path of the old setup folder/file (e.g. ../old-project/.claude, AGENTS.md)"
+              }
+            },
+            {
+              "value": "none",
+              "label": {
+                "vi": "Không, làm mới",
+                "en": "No, start fresh"
+              },
+              "desc": {
+                "vi": "Bỏ qua mọi setup cũ",
+                "en": "Ignore any previous setup"
+              }
+            }
+          ],
+          "default_from": {
+            "path": "scan.legacy_found",
+            "map": {
+              "true": "inherit"
+            },
+            "else": "none"
+          },
+          "custom_to": "legacy.paths",
+          "needs_text": {
+            "on": [
+              "other_path"
+            ],
+            "key": "legacy.paths",
+            "guide": "legacy.paths"
+          },
+          "custom_value": "other_path"
+        },
+        {
+          "id": "L2",
+          "key": "legacy.carry",
+          "multiSelect": true,
+          "header": {
+            "vi": "Kế thừa",
+            "en": "Carry over"
+          },
+          "question": {
+            "vi": "Chép những phần nào từ setup cũ sang .claude mới? (file trùng tên với file keel sinh ra sẽ được đối chiếu, không ghi đè)",
+            "en": "Which parts of the old setup should be copied into the new .claude? (files clashing with keel's are compared, never overwritten)"
+          },
+          "options": [
+            {
+              "value": "custom",
+              "label": {
+                "vi": "Agent/skill/command",
+                "en": "Agents/skills/commands"
+              },
+              "desc": {
+                "vi": "Agent, skill, slash command tự viết",
+                "en": "Your own agents, skills, slash commands"
+              }
+            },
+            {
+              "value": "rules",
+              "label": {
+                "vi": "Rules",
+                "en": "Rules"
+              },
+              "desc": {
+                "vi": ".claude/rules/*.md cũ",
+                "en": "Old .claude/rules/*.md"
+              }
+            },
+            {
+              "value": "workdata",
+              "label": {
+                "vi": "Memory/plan/WORKLOG",
+                "en": "Memory/plans/WORKLOG"
+              },
+              "desc": {
+                "vi": "Lịch sử làm việc: memories, plans, decisions, WORKLOG",
+                "en": "Work history: memories, plans, decisions, WORKLOG"
+              }
+            },
+            {
+              "value": "permissions",
+              "label": {
+                "vi": "Permissions",
+                "en": "Permissions"
+              },
+              "desc": {
+                "vi": "Gộp allow/ask/deny cũ (rule bảo mật của keel vẫn thắng)",
+                "en": "Merge old allow/ask/deny (keel's security rules still win)"
+              }
+            }
+          ],
+          "default": [
+            "custom",
+            "rules",
+            "workdata",
+            "permissions"
+          ],
+          "when": [
+            [
+              "a.legacy.mode",
+              "in",
+              [
+                "inherit",
+                "other_path"
+              ]
+            ]
+          ]
+        },
+        {
+          "id": "L3",
+          "key": "legacy.notes_mode",
+          "header": {
+            "vi": "Bản đối chiếu",
+            "en": "Comparison"
+          },
+          "question": {
+            "vi": "Lưu bản đối chiếu (lưu ý quan trọng, quyết định, lịch sử thay đổi rút ra từ setup cũ) vào CONTEXT.md?",
+            "en": "Save the comparison (key notes, decisions, change history drawn from the old setup) into CONTEXT.md?"
+          },
+          "options": [
+            {
+              "value": "save",
+              "label": {
+                "vi": "Lưu bản đã in ở trên",
+                "en": "Save the one shown above"
+              },
+              "desc": {
+                "vi": "Có thể ghi chú để sửa",
+                "en": "Add notes to adjust"
+              }
+            },
+            {
+              "value": "no",
+              "label": {
+                "vi": "Không lưu",
+                "en": "Don't save"
+              },
+              "desc": {
+                "vi": "Chỉ dùng để soạn các phase sau",
+                "en": "Only use it to draft later phases"
+              }
+            }
+          ],
+          "default": "save",
+          "needs_text": {
+            "on": [
+              "save"
+            ],
+            "key": "legacy.notes",
+            "guide": "legacy.notes"
+          },
+          "when": [
+            [
+              "a.legacy.mode",
+              "in",
+              [
+                "inherit",
+                "context_only",
+                "other_path"
+              ]
+            ]
+          ]
+        }
+      ]
+    },
+    {
       "id": "context",
       "title": {
         "vi": "Context dự án",

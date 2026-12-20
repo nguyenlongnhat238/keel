@@ -9,7 +9,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from . import gitdetect
+from . import gitdetect, legacy
 from .util import TEMPLATES, read_json, read_text, slug_id
 
 SKIP_DIRS = {"node_modules", ".git", "vendor", "dist", "build", ".venv", "venv", "__pycache__", "target",
@@ -300,6 +300,16 @@ def _existing(root):
     }
 
 
+def _legacy(root, repos):
+    state = read_json(root / ".claude/setup/state.json") or {}
+    answers = read_json(root / ".claude/setup/answers.json") or {}
+    extra = (answers.get("values") or {}).get("legacy.paths") or ""
+    extra = [x.strip() for x in re.split(r"[\n,;]+", extra) if x.strip()] if isinstance(extra, str) else extra
+    sources = legacy.find_sources(root, repos, extra, (state.get("files") or {}).keys())
+    sm = legacy.summary(None, sources)
+    return {"legacy_found": sm["found"], "legacy": dict(sm, sources=sources)}
+
+
 def python_cmd():
     if platform.system() == "Windows" and shutil.which("py") and not shutil.which("python3"):
         return "py -3"
@@ -340,6 +350,7 @@ def scan(root):
         "remote_kinds": remote_kinds,
         "git_detected": gitdetect.aggregate({r["id"]: r.get("git_conventions") or {} for r in repos}),
         "existing": _existing(root),
+        **_legacy(root, repos),
         "tools": {t: bool(shutil.which(t)) for t in TOOLS},
         "platform": platform.system(),
         "python_cmd": python_cmd(),

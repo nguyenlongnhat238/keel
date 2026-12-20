@@ -3,7 +3,7 @@ name: setup
 description: Interactive project bootstrap. Scans the current root folder (one or many git repos), asks grouped questions with AskUserQuestion and generates a complete .claude/ setup (CLAUDE.md, rules, permissions, security hooks, subagents, git flow, worklog/memory/plan, daily commands). Re-run to continue, edit a part, upgrade or start over.
 argument-hint: "[--preset <team.json>] [--from <answers.json> --yes]"
 disable-model-invocation: true
-allowed-tools: Bash(python3 *), Read, Glob, Grep, AskUserQuestion
+allowed-tools: Bash(python3 *), Bash(claude plugin *), Read, Glob, Grep, AskUserQuestion
 ---
 
 # /keel:setup
@@ -24,7 +24,7 @@ Run it with Bash as `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" --root 
 - Never read `.env` values (key names only: `sed 's/=.*//' <file>`). Never ask for tokens or passwords in chat; credentials go into files the user fills in, or into CLI credential stores.
 - Ask with **AskUserQuestion**, passing the `ask` objects from `questions` **unchanged** (they already respect 1–4 questions, 2–4 options, 12-char headers, Recommended first). Never invent extra options.
 - After Q1 (language) use the chosen language for everything you say and write.
-- Keep the user oriented: one short line before each group ("Phase 3/10: Repository").
+- Keep the user oriented: one short line before each group ("Phase 4/11: Repository").
 
 ## 1. Start
 1. `version`, then `scan` (keep the JSON in mind: repos, stacks, docker, env files, existing config).
@@ -33,13 +33,15 @@ Run it with Bash as `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" --root 
    - `--preset <file>`: `load-preset <file> --mode preset` (values become the recommended answers), then continue normally.
 3. If `scan.setup_exists`: run `status` and ask (AskUserQuestion, header "Setup"):
    - **Continue** (Recommended when any phase is pending/partial/deferred): only unfinished phases.
-   - **Edit part**: ask which phases (multiSelect; split the 10 phases over up to 3 questions in one call: `language, context, repos, security` / `git, tickets, docker, architecture` / `agents, workflow`), then `phase-reset --phase <ids…>`; previous answers become the recommendations.
+   - **Edit part**: ask which phases (multiSelect; split the 11 phases over up to 3 questions in one call: `language, legacy, context, repos` / `security, git, tickets, docker` / `architecture, agents, workflow`), then `phase-reset --phase <ids…>`; previous answers become the recommendations.
    - **Start over**: follow the `/keel:setup-reset` flow (dry run → confirm → `reset --yes`), then start fresh.
    - **Upgrade** (only if `status.upgrade_available`): run the phase loop (new questions show up automatically), then plan; templates that changed appear as updates/conflicts.
    Show the scan summary (repos with stack, docker, CI, env files by name, existing Claude config) before the first question of a fresh run.
 
 ## 2. Phase loop
-Phases in order: `language, context, repos, security, git, tickets, docker, architecture, agents, workflow`.
+Phases in order: `language, legacy, context, repos, security, git, tickets, docker, architecture, agents, workflow`.
+The `legacy` phase compares any previous Claude/AI setup (e.g. `.claude.bk`, an unmanaged `.claude/`, `AGENTS.md`) and its history with the new one; when it was used, its comparison is the primary source for every later draft (see `phases/legacy.md`).
+When an option's description starts with "Detected in the source" / "Phát hiện từ source", the helper read it from the repos: mention that evidence in your one-line intro.
 Pick the next one with `next-phase` (`--include-deferred` when continuing; for a deferred phase run `phase-reset --phase <id> --only-deferred` first). For each phase:
 1. If `${CLAUDE_SKILL_DIR}/phases/<phase>.md` exists, Read it once: it says what to prepare (drafts, analyses, printed lists) **before** asking.
 2. `questions --phase <id>` → if `batch` is not empty: prepare what the phase guide asks for, then call AskUserQuestion with the list of `batch[*].ask`.
@@ -64,7 +66,7 @@ After the scaffold questions: `scaffold-plan`. Show the steps (cwd + command) an
 1. `plan` (staging goes to a temp dir; the JSON has `tree`, `changes`, `needs_decision`, `post_actions`, `defaults_used`).
 2. Show the user:
    - the tree of files to create/update/merge (skip `unchanged`/`skip`),
-   - a compact table of the key decisions (language, repos and roles, AI presence, git flow, autocommit, tickets/MCP, docker, agents and models, plugins, hooks),
+   - a compact table of the key decisions (language, previous setup inherited (what was carried, `legacy_carried` / `legacy_collisions`), repos and roles, AI presence, git flow, autocommit, tickets/MCP, docker, agents and models, plugins, hooks),
    - **defaults used** for skipped questions,
    - for every `merge`/`conflict*` change: a short summary of its diff (Read the `diff` file; do not dump long diffs).
 3. For each entry of `needs_decision`, ask (≤4 per AskUserQuestion call) with its `options`:
@@ -74,7 +76,7 @@ After the scaffold questions: `scaffold-plan`. Show the steps (cwd + command) an
 
 ## 5. After writing
 1. `post_actions`: list them. Run the ones with `commands` only after the user confirms (one AskUserQuestion, multiSelect, ≤4 per question). Things only the user can do, print as instructions:
-   - `plugins`: the `/plugin install …` commands (enabledPlugins is already in settings.json; Claude Code will offer to install them);
+   - `plugins` (has `commands`): the plugins/skills chosen in the agents phase. Include them in the confirmation question as "Install the chosen plugins now (project scope)". On yes, run each `claude plugin install <id>@<marketplace> --scope project` with Bash, then `claude plugin list --json` to verify. Report failures honestly, e.g. a marketplace that is not added: suggest `claude plugin marketplace add anthropics/claude-plugins-official`. LSP plugins also need the language server binary on PATH; say which one. Restart is needed to load them;
    - `mcp`: run `/mcp` to sign in;
    - `cli_auth`: `! gh auth login` / `! glab auth login`;
    - `sudo`: explain the chosen mode (`user_runs`: run `! sudo …` yourself; `sudoers`: show a `visudo` snippet limited to the exact commands the user names, never `ALL`; `askpass`: they set `SUDO_ASKPASS` in `.claude/settings.local.json` to a GUI helper such as `ssh-askpass`/`zenity`; never store a password).

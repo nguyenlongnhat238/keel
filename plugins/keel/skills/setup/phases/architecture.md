@@ -21,3 +21,5 @@ If Q12 = "draft from code":
 3. Show it and let the user approve or adjust it, then send `texts["arch.body"]`.
 
 "skeleton" generates the sections with placeholders. No text is needed.
+
+**Previous setup:** if `legacy.mode` is not `none`, start every draft from the legacy comparison (see `legacy.md`), and correct it against the current code.
