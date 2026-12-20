@@ -15,6 +15,13 @@
 
 ## Worklog
 - Sau mỗi task, thêm một mục vào cuối `.claude/WORKLOG.md`: `## YYYY-MM-DD HH:mm, <ticket>, <tóm tắt>` kèm 1–5 dòng chi tiết.
+{{#if workflow.memdb}}
+
+## Tìm lại lịch sử (keel-memory)
+- Trước khi bắt đầu task, khi gặp lỗi lạ hoặc khi cần biết "trước đây đã làm/quyết định gì": gọi `memory_search` (MCP `keel-memory`) theo ticket, từ khoá hoặc khoảng ngày; đọc chi tiết bằng `memory_get`. Chỉ đọc vài kết quả liên quan, không đọc tràn lan.
+- File vẫn là nguồn gốc: muốn thêm lịch sử thì **ghi file** (memories, plans, WORKLOG) như trên; index SQLite (`.claude/.cache/keel/memory.db`, gitignored) tự cập nhật, không ghi trực tiếp vào DB.
+- Thiếu MCP thì dùng CLI: `{{python}} .claude/memdb/keel_memdb.py search <từ khoá> [--ticket X] [--since YYYY-MM-DD]`.
+{{/if}}
 {{#if agents.enabled}}
 
 ## Subagent

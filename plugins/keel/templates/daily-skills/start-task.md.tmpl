@@ -16,6 +16,9 @@ Reply to the user in {{lang_name}}. Follow `CLAUDE.md`, `.claude/GIT.md` and `.c
    Ask the user for a short description if the arguments do not contain one.
 {{/if}}
 2. **Repos**: decide which repository(ies) are affected (ask if unclear).
+{{#if workflow.memdb}}
+   **History**: call `memory_search` with the ticket id, then with 2–4 keywords from the title; mention related past work, decisions or pitfalls in one or two lines.
+{{/if}}
 3. **Branch** (per affected repo): show the commands, then run them only after the user confirms:
    - `git -C <repo> switch {{git.base}} && git -C <repo> pull --ff-only`
    - `git -C <repo> switch -c <branch>` with the naming rule `{{git.branch_naming}}`{{#if security.no_ai}} (no claude/ai in the name){{/if}}.

@@ -267,6 +267,8 @@ def build_context(scan, answers):
         "workflow": {
             "memories": vals.get("workflow.memories", "yes") == "yes",
             "plans": vals.get("workflow.plans", "yes") == "yes",
+            "memdb": vals.get("workflow.memory_store", "sqlite") == "sqlite" and (
+                vals.get("workflow.memories", "yes") == "yes" or vals.get("workflow.plans", "yes") == "yes"),
             "start_task": "start-task" in daily,
             "finish_task": "finish-task" in daily,
             "sync_context": "sync-context" in daily,

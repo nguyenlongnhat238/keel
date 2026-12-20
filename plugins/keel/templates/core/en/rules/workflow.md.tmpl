@@ -15,6 +15,13 @@
 
 ## Worklog
 - After each task, append an entry to the end of `.claude/WORKLOG.md`: `## YYYY-MM-DD HH:mm, <ticket>, <summary>` followed by 1–5 lines of detail.
+{{#if workflow.memdb}}
+
+## Searching history (keel-memory)
+- Before starting a task, on an unfamiliar error, or to learn "what did we do/decide before": call `memory_search` (MCP `keel-memory`) by ticket, keywords or date range; read details with `memory_get`. Read only the few relevant hits.
+- Files remain the source: add history by **writing files** (memories, plans, WORKLOG) as above; the SQLite index (`.claude/.cache/keel/memory.db`, gitignored) refreshes itself; never write to the DB directly.
+- Without MCP, use the CLI: `{{python}} .claude/memdb/keel_memdb.py search <words> [--ticket X] [--since YYYY-MM-DD]`.
+{{/if}}
 {{#if agents.enabled}}
 
 ## Subagents

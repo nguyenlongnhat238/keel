@@ -2442,6 +2442,59 @@
           "default": "yes"
         },
         {
+          "id": "Q31b",
+          "key": "workflow.memory_store",
+          "header": {
+            "vi": "Tìm lịch sử",
+            "en": "History DB"
+          },
+          "question": {
+            "vi": "Lưu và tìm lại memory/plan/WORKLOG thế nào khi dữ liệu lớn dần?",
+            "en": "How should memories/plans/WORKLOG be stored and searched as they grow?"
+          },
+          "options": [
+            {
+              "value": "sqlite",
+              "label": {
+                "vi": "File + index SQLite",
+                "en": "Files + SQLite index"
+              },
+              "desc": {
+                "vi": "File vẫn là gốc; index SQLite FTS5 local (gitignored) + MCP keel-memory để Claude tìm theo từ khoá/ticket/ngày",
+                "en": "Files stay the source; local SQLite FTS5 index (gitignored) + keel-memory MCP to search by keyword/ticket/date"
+              }
+            },
+            {
+              "value": "files",
+              "label": {
+                "vi": "Chỉ file",
+                "en": "Files only"
+              },
+              "desc": {
+                "vi": "Claude tìm bằng Grep; đủ dùng khi còn ít",
+                "en": "Claude searches with Grep; fine while small"
+              }
+            }
+          ],
+          "default": "sqlite",
+          "when": [
+            {
+              "any": [
+                [
+                  "a.workflow.memories",
+                  "==",
+                  "yes"
+                ],
+                [
+                  "a.workflow.plans",
+                  "==",
+                  "yes"
+                ]
+              ]
+            }
+          ]
+        },
+        {
           "id": "Q32",
           "key": "workflow.daily",
           "multiSelect": true,

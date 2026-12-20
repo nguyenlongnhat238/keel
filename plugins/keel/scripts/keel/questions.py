@@ -86,7 +86,7 @@ def _referenced_answer_keys(when):
     keys = []
     for c in when or []:
         if isinstance(c, dict) and "any" in c:
-            continue  # any-blocks are evaluated as-is
+            continue  # handled in is_ready: an any-block waits only while it is still false
         if isinstance(c, list) and isinstance(c[0], str) and c[0].startswith("a."):
             keys.append(c[0][2:])
     return keys
@@ -96,6 +96,10 @@ def is_ready(q, ctx, answers):
     for k in _referenced_answer_keys(q.get("when")):
         if k not in answers["values"]:
             return False
+    for c in q.get("when") or []:
+        if isinstance(c, dict) and "any" in c and not eval_when(ctx, [c]):
+            if any(k not in answers["values"] for k in _referenced_answer_keys(c["any"])):
+                return False  # may still become true once those questions are answered
     return eval_when(ctx, q.get("when"))
 
 

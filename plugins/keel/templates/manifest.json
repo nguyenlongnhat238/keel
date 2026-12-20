@@ -1,5 +1,5 @@
 {
-  "template_version": "0.2.0",
+  "template_version": "0.3.0",
   "_doc": "mode: file (rendered template, tracked by hash) | copy (raw file, tracked) | once (created if absent, never touched again; workdata) | claude_md (file if absent/ours, managed block if foreign) | generated (built in python: settings, mcp, hooks config, ignore blocks). each: iterate a context list, bound as `r`. rename_on_conflict: offer pk-<name> on name clash.",
   "files": [
     {"src": "core/{lang}/CLAUDE.md.tmpl", "dest": "CLAUDE.md", "mode": "claude_md", "section": "root", "phase": "context", "keys": ["lang.*", "context.summary", "repos.*", "docs.dir", "security.*", "git.*", "agents.*", "workflow.*"]},
@@ -39,12 +39,13 @@
     {"src": "hooks/env-keys.sh", "dest": ".claude/hooks/env-keys.sh", "mode": "copy", "section": "hooks", "phase": "security", "keys": [], "exec": true},
     {"src": "hooks/session_start.py", "dest": ".claude/hooks/session_start.py", "mode": "copy", "section": "hooks", "phase": "workflow", "keys": ["workflow.hooks"], "exec": true, "when": [["workflow.session_start", "truthy"]]},
     {"src": "hooks/stop_reminder.py", "dest": ".claude/hooks/stop_reminder.py", "mode": "copy", "section": "hooks", "phase": "workflow", "keys": ["workflow.hooks"], "exec": true, "when": [["workflow.stop_reminder", "truthy"]]},
+    {"src": "memdb/keel_memdb.py", "dest": ".claude/memdb/keel_memdb.py", "mode": "copy", "section": "memdb", "phase": "workflow", "keys": ["workflow.memory_store"], "exec": true, "when": [["workflow.memdb", "truthy"]]},
     {"src": "hooks/git-pre-commit.sh", "dest": ".claude/hooks/git-pre-commit.sh", "mode": "copy", "section": "hooks", "phase": "security", "keys": ["security.precommit"], "exec": true, "when": [["security.precommit", "truthy"]]},
 
     {"generated": "hooks_config", "dest": ".claude/hooks/keel-hooks.json", "mode": "generated", "section": "hooks", "phase": "security", "keys": ["security.*", "workflow.hooks", "lang.chat"]},
     {"generated": "settings", "dest": ".claude/settings.json", "mode": "generated", "section": "settings", "phase": "security", "keys": ["security.*", "git.autocommit", "plugins.*", "workflow.hooks"]},
     {"generated": "settings_local", "dest": ".claude/settings.local.json", "mode": "generated", "section": "settings-local", "phase": "git", "keys": ["git.token", "security.sudo"]},
-    {"generated": "mcp", "dest": ".mcp.json", "mode": "generated", "section": "mcp", "phase": "tickets", "keys": ["tickets.*"], "when": [["tickets.mcp", "truthy"]]},
+    {"generated": "mcp", "dest": ".mcp.json", "mode": "generated", "section": "mcp", "phase": "tickets", "keys": ["tickets.*", "workflow.memory_store"], "when": [{"any": [["tickets.mcp", "truthy"], ["workflow.memdb", "truthy"]]}]},
     {"generated": "ignore", "dest": "*", "mode": "generated", "section": "ignore", "phase": "security", "keys": ["security.ai_presence", "security.push_claude", "docs.dir"]}
   ]
 }

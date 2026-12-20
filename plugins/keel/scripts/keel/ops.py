@@ -154,6 +154,9 @@ def build_settings(scan, ctx):
                   "Bash(git show *)", "Bash(git branch)", "Bash(git branch --list *)", "Bash(git rev-parse *)",
                   "Bash(git remote -v)", "Bash(git fetch *)", "Bash(ls *)", "Bash(pwd)"]
     allow.append("Bash(.claude/hooks/env-keys.sh *)")
+    if ctx["workflow"]["memdb"]:  # read-only tools over the project's own history
+        allow += ["mcp__keel-memory__memory_search", "mcp__keel-memory__memory_get", "mcp__keel-memory__memory_stats",
+                  f'Bash({ctx["python"]} .claude/memdb/keel_memdb.py *)']
     if "permissions" in ctx["legacy"]["carry"]:  # deny > ask > allow, so keel's ask/deny still win over old allows
         l_allow, l_ask, l_deny = legacy.legacy_permissions(scan.get("root"), (scan.get("legacy") or {}).get("sources", []))
         allow += [r for r in l_allow if not re.search(r"\.env|settings\.local|sudo|git push", r)]
@@ -233,6 +236,10 @@ def build_mcp(scan, ctx):
         servers["linear"] = {"type": "http", "url": "https://mcp.linear.app/mcp"}
     if "trello" in other:
         servers["trello"] = {"type": "http", "url": "https://mcp.trello.com/v1"}
+    if ctx["workflow"]["memdb"]:
+        py = ctx["python"].split()
+        servers["keel-memory"] = {"type": "stdio", "command": py[0],
+                                  "args": py[1:] + ["${CLAUDE_PROJECT_DIR:-.}/.claude/memdb/keel_memdb.py", "serve"]}
     return {"mcpServers": servers} if servers else None
 
 
@@ -682,8 +689,13 @@ def post_actions(root, scan, ctx):
                              "prompt). Claude Code caches plugin files in its own plugin folder. Restart to load them.",
                      "commands": [f"claude plugin install {p} --scope project" for p in ids],
                      "check": "claude plugin list --json"})
-    if ctx["tickets"]["mcp"]:
-        acts.append({"kind": "mcp", "info": "Run /mcp in Claude Code to approve and sign in (OAuth) to the servers in .mcp.json"})
+    if ctx["tickets"]["mcp"] or ctx["workflow"]["memdb"]:
+        acts.append({"kind": "mcp", "info": "Restart Claude Code and approve the project MCP servers from .mcp.json when asked "
+                                            "(or run /mcp)" + (" and sign in (OAuth) to the ticket servers" if ctx["tickets"]["mcp"] else "")
+                                            + (". keel-memory is local (SQLite, no network)." if ctx["workflow"]["memdb"] else "")})
+    if ctx["workflow"]["memdb"]:
+        acts.append({"kind": "memdb", "confirm": True, "info": "Build the history index now (also refreshed automatically on every search)",
+                     "commands": [f'{ctx["python"]} .claude/memdb/keel_memdb.py index']})
     if ctx["security"]["sudo"] != "no":
         acts.append({"kind": "sudo", "mode": ctx["security"]["sudo"]})
     if ctx["git"]["token"] == "cli_auth":

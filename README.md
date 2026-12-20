@@ -27,6 +27,7 @@ Generated (depending on your answers):
 │   ├── rules/                 security, language, no-ai-attribution, workflow, <repo>-conventions (path-scoped)
 │   ├── agents/                explorer (haiku), planner (opus), coder (sonnet), reviewer, doc-writer
 │   ├── skills/                /start-task, /finish-task, /sync-context
+│   ├── memdb/                 keel-memory: SQLite FTS5 index + MCP server over memories/plans/WORKLOG
 │   ├── hooks/                 .env guard, secret scan (gitleaks or built-in), SessionStart, Stop reminder
 │   ├── templates/ memories/ plans/ decisions/
 │   └── setup/                 answers.json, state.json (resume, upgrade, status)
@@ -36,6 +37,7 @@ Generated (depending on your answers):
 ## Principles
 
 - **Learns from what exists.** Git questions recommend the branching, naming and commit style the repos already use, with evidence. A previous setup is compared with the new one, and its useful agents, skills, rules, memories, worklog and permissions are carried over. A previous setup can be an old `.claude.bk`, an unmanaged `.claude/`, `AGENTS.md`, `.cursorrules` and so on, plus its git history. Stale parts are dropped, and the key notes and history land in `CONTEXT.md`.
+- **Searchable work history.** Memories, plans, decisions and WORKLOG stay plain files, so they can be reviewed and diffed. A local SQLite FTS5 index makes them searchable by keyword, ticket and date range; accents are optional, so `thoi gian` finds `thời gian`. Claude queries it through the bundled `keel-memory` MCP server (stdio, stdlib only, no network). The index refreshes itself on every query, lives in `.claude/.cache/` (gitignored, rebuildable) and has secrets redacted. CLI: `python3 .claude/memdb/keel_memdb.py search <words> [--ticket X] [--since YYYY-MM-DD]`.
 - **Installs what you pick.** Chosen plugins and skills (superpowers, LSPs…) are installed at project scope after one confirmation.
 - **Never overwrites silently.** Existing `settings.json` and `.mcp.json` are merged additively. An existing `CLAUDE.md` gets a managed block. Name clashes offer rename (`pk-<name>`), skip or replace. Every change is backed up to `.claude/.backup/<timestamp>/`.
 - **Respects your edits.** Files are tracked by hash. If you edited a generated file and the template changed, you choose *keep mine*, *use new* or a *3-way merge*.

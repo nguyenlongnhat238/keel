@@ -458,5 +458,82 @@ class LegacyTest(unittest.TestCase):
         self.assertEqual(len(labels), 2)
 
 
+MEMDB = Path(__file__).resolve().parents[1] / "templates/memdb/keel_memdb.py"
+
+
+class MemDbTest(unittest.TestCase):
+    """SQLite history index + MCP server: files stay the source, index follows them, secrets are redacted."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.root = self.tmp / "p"
+        (self.root / ".claude/memories").mkdir(parents=True)
+        (self.root / ".claude/plans").mkdir()
+        (self.root / ".claude/memories/2026-11-02_1000-timer.md").write_text("# Sửa thời gian làm bài\nLMS-41 timezone UTC\n")
+        (self.root / ".claude/WORKLOG.md").write_text("# Worklog\n\n## 2026-11-02 10:00, LMS-41, quiz timer\n- done\n"
+                                                      "\n## 2026-12-02 09:00, LMS-52, export\n- token=abcdef123456\n")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def cli(self, *args):
+        r = subprocess.run([sys.executable, str(MEMDB), "--project", str(self.root), *args],
+                           capture_output=True, text=True, check=True)
+        return r.stdout
+
+    def test_index_search_and_follow_files(self):
+        stats = json.loads(self.cli("index"))
+        self.assertEqual(stats["entries"], {"memory": 1, "worklog": 2})
+        self.assertIn("timer.md", self.cli("search", "thoi", "gian"))          # accent-insensitive
+        self.assertIn("LMS-52", self.cli("search", "--ticket", "LMS-52"))
+        self.assertNotIn("LMS-41", self.cli("search", "--since", "2026-12-01"))
+        db = (self.root / ".claude/.cache/keel/memory.db").read_bytes()
+        self.assertNotIn(b"abcdef123456", db)                                  # redacted before indexing
+        (self.root / ".claude/plans/2026-12-05_0900-report.md").write_text("# Báo cáo điểm\nLMS-60\n")
+        self.assertIn("LMS-60", self.cli("search", "bao", "cao"))              # new file picked up on next call
+        (self.root / ".claude/memories/2026-11-02_1000-timer.md").unlink()
+        self.assertEqual(self.cli("search", "timezone").strip(), "No matching history.")
+
+    def test_mcp_protocol(self):
+        msgs = [
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+            {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+             "params": {"name": "memory_search", "arguments": {"query": "quiz"}}},
+            {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "memory_get", "arguments": {"id": 999}}},
+            {"jsonrpc": "2.0", "id": 5, "method": "nope"},
+        ]
+        r = subprocess.run([sys.executable, str(MEMDB), "--project", str(self.root), "serve"],
+                           input="\n".join(json.dumps(m) for m in msgs) + "\n", capture_output=True, text=True)
+        out = {d["id"]: d for d in map(json.loads, r.stdout.splitlines())}
+        self.assertEqual(set(out), {1, 2, 3, 4, 5})                             # no reply to the notification
+        self.assertEqual(out[1]["result"]["serverInfo"]["name"], "keel-memory")
+        self.assertEqual([t["name"] for t in out[2]["result"]["tools"]], ["memory_search", "memory_get", "memory_stats"])
+        self.assertIn("quiz timer", out[3]["result"]["content"][0]["text"])
+        self.assertTrue(out[4]["result"]["isError"])
+        self.assertEqual(out[5]["error"]["code"], -32601)
+
+    def test_setup_wires_memdb(self):
+        ctl(self.root, "answer", "--phase", "language", stdin='{"answers":{"Q1":"English"}}')
+        ctl(self.root, "autofill")
+        out = self.tmp / "stg"
+        ctl(self.root, "plan", "--out", str(out))
+        mcp = json.loads((out / "files/.mcp.json").read_text())
+        self.assertIn("keel-memory", mcp["mcpServers"])
+        self.assertTrue((out / "files/.claude/memdb/keel_memdb.py").is_file())
+        self.assertIn("mcp__keel-memory__memory_search", (out / "files/.claude/settings.json").read_text())
+        self.assertIn("memory_search", (out / "files/.claude/rules/workflow.md").read_text())
+        # opting out removes all of it
+        ctl(self.root, "phase-reset", "--phase", "workflow")
+        ctl(self.root, "answer", "--phase", "workflow", stdin='{"answers":{"Q30":"Yes","Q31":"Yes"}}')
+        ctl(self.root, "answer", "--phase", "workflow", stdin='{"answers":{"Q31b":"Files only"}}')
+        ctl(self.root, "autofill")
+        out2 = self.tmp / "stg2"
+        ctl(self.root, "plan", "--out", str(out2))
+        self.assertFalse((out2 / "files/.claude/memdb/keel_memdb.py").exists())
+        self.assertFalse((out2 / "files/.mcp.json").exists())
+
+
 if __name__ == "__main__":
     unittest.main()
