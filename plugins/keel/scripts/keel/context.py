@@ -24,6 +24,36 @@ PLUGIN_IDS = {
 }
 
 
+BRANCH_TOKEN = r"[A-Za-z][\w./-]*"
+
+
+def parse_strategy(text, detected=None):
+    """Turn a custom strategy ('master + staging (merge: squash)', 'master + staging như source hiện tại',
+    'develop only') into {main, base, merge}. Falls back to what the scan detected, then to main."""
+    t = str(text or "")
+    st = {}
+    m = re.search(rf"\b({BRANCH_TOKEN})\s*(?:\+|->|→|&|,|and|và)\s*({BRANCH_TOKEN})", t)
+    if m:
+        st = {"main": m.group(1), "base": m.group(2)}
+    else:
+        m = re.search(rf"\b({BRANCH_TOKEN})\s+only\b", t)
+        if m:
+            st = {"main": m.group(1), "base": m.group(1)}
+    det = (detected or {}).get("strategy") or {}
+    if det:  # "như source code hiện tại" / "as in the repo", or the same branches as detected
+        d = parse_strategy(det.get("value"))
+        if not st:
+            st = d
+        elif (st["main"], st["base"]) == (d["main"], d["base"]):
+            st["merge"] = d["merge"]
+    if re.search(r"merge:\s*merge|merge commit|--no-ff", t, re.I):
+        st["merge"] = "merge --no-ff"
+    elif re.search(r"rebase", t, re.I):
+        st["merge"] = "rebase"
+    return {"main": st.get("main", "main"), "base": st.get("base", st.get("main", "main")),
+            "merge": st.get("merge", "squash")}
+
+
 def parse_kv(text, seps=r"[;,\n]"):
     out = {}
     for part in re.split(seps, text or ""):
@@ -108,7 +138,7 @@ def build_context(scan, answers):
         }))
 
     strategy = vals.get("git.strategy", "master_testing")
-    st = STRATEGIES.get(strategy, {"main": "main", "base": "main", "merge": "squash"})
+    st = STRATEGIES.get(strategy) or parse_strategy(strategy, scan.get("git_detected"))
     models = dict(DEFAULT_MODELS)
     if vals.get("agents.mode") == "custom":
         for k, v in parse_kv(vals.get("agents.models")).items():
@@ -172,6 +202,9 @@ def build_context(scan, answers):
             "main": st["main"],
             "base": st["base"],
             "merge": st["merge"],
+            "has_base": st["base"] != st["main"],
+            "strategy_note": None if strategy in STRATEGIES or re.fullmatch(
+                rf"{BRANCH_TOKEN}( \+ {BRANCH_TOKEN}| only) \(merge: [\w -]+\)", str(strategy)) else strategy,
             "branch_naming": vals.get("git.branch_naming", "feature/<ticket>-<slug>"),
             "commit_style": vals.get("git.commit_style", "conventional_ticket"),
             "autocommit": vals.get("git.autocommit") == "yes",

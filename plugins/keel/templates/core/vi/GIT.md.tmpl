@@ -17,7 +17,14 @@
 - GitHub flow: `main` luôn deploy được. Branch tạo từ `main` → PR → review → squash merge.
 {{/if}}
 {{#if git.strategy_custom}}
-- Chiến lược riêng: {{git.strategy_custom}}
+- Theo quy trình hiện có của dự án: production `{{git.main}}`{{#if git.has_base}}, tích hợp `{{git.base}}`{{/if}}.
+- Branch mới **luôn tạo từ `{{git.base}}`** (sau khi `git pull`), làm xong merge vào `{{git.base}}` qua MR/PR ({{git.merge}}).
+{{#if git.has_base}}
+- `{{git.base}}` → `{{git.main}}` khi release; không commit hay merge thẳng vào `{{git.main}}`.
+{{/if}}
+{{#if git.strategy_note}}
+- Ghi chú: {{git.strategy_note}}
+{{/if}}
 {{/if}}
 - Quy tắc đặt tên: `{{git.branch_naming}}` (chữ thường, gạch ngang; `<slug>` ngắn gọn).
 {{#if security.no_ai}}
@@ -40,6 +47,7 @@ Câu ngắn ở thể mệnh lệnh, tối đa 72 ký tự ở dòng đầu.
 {{#if git.commit_custom}}
 {{git.commit_custom}}
 {{/if}}
+- Dòng đầu (subject) tối đa 72 ký tự.
 - Ngôn ngữ commit message: {{repo_lang_name}}.
 {{#if security.no_ai}}
 - **Không** thêm `Co-Authored-By`, footer "Generated with…" hay bất kỳ dấu vết AI nào.

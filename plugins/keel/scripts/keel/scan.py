@@ -9,6 +9,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from . import gitdetect
 from .util import TEMPLATES, read_json, read_text, slug_id
 
 SKIP_DIRS = {"node_modules", ".git", "vendor", "dist", "build", ".venv", "venv", "__pycache__", "target",
@@ -195,6 +196,7 @@ def scan_repo(root, path, stacks, kind):
         "git_user_local": bool(_git(path, "config", "--local", "user.email")),
         "has_readme": any((path / n).exists() for n in ("README.md", "README", "readme.md", "README.rst")),
         "submodules": _submodules(path),
+        "git_conventions": gitdetect.detect_repo(_git, path),
     }
 
 
@@ -336,6 +338,7 @@ def scan(root):
         "ci": _ci(root, [r["path"] for r in repos]),
         "env_files": _env_files(root),
         "remote_kinds": remote_kinds,
+        "git_detected": gitdetect.aggregate({r["id"]: r.get("git_conventions") or {} for r in repos}),
         "existing": _existing(root),
         "tools": {t: bool(shutil.which(t)) for t in TOOLS},
         "platform": platform.system(),

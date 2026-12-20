@@ -182,7 +182,35 @@ def build_options(q, ctx, lang):
         opts = _plugin_options(ctx, lang)
     else:
         opts = [o for o in q.get("options", []) if eval_when(ctx, o.get("when"))]
+    det = _detected(q, ctx)
+    if det:
+        opts = _with_detected(opts, det)
     return opts
+
+
+DETECTED_PREFIX = {"vi": "Phát hiện từ source: ", "en": "Detected in the source: "}
+
+
+def _detected(q, ctx):
+    """Convention inferred from the existing repos (scan.git_detected), if this question has one."""
+    key = q.get("detect")
+    return (ctx["scan"].get("git_detected") or {}).get(key) if key else None
+
+
+def _with_detected(opts, det):
+    """Put what the source already does first; reuse a matching option, else add it as a new one."""
+    ev = det["evidence"]
+    for o in opts:
+        if o["value"] == det["value"]:
+            desc = o.get("desc") or {}
+            o = dict(o, desc={lg: DETECTED_PREFIX[lg] + ev[lg] + (f" · {L(desc, lg)}" if desc else "")
+                              for lg in ("vi", "en")})
+            return [o] + [x for x in opts if x["value"] != det["value"]]
+    label = det.get("label") or det["value"]
+    label = re.sub(r"\s*\(merge: squash\)$", "", label)
+    new = {"value": det["value"], "label": {"vi": label, "en": label},
+           "desc": {lg: DETECTED_PREFIX[lg] + ev[lg] for lg in ("vi", "en")}}
+    return ([new] + opts)[:OPT_MAX]
 
 
 def resolve_default(q, ctx, opts):
@@ -194,6 +222,9 @@ def resolve_default(q, ctx, opts):
         return opts[0]["value"] if opts else None
     if q.get("options_from") == "plugins":
         return [o["value"] for o in opts if o["value"] in ("superpowers", "lsp")]
+    det = _detected(q, ctx)
+    if det:  # what the team already does beats any generic recommendation
+        return det["value"]
     df = q.get("default_from")
     if df:
         if df.get("provider") == "ticket_default":

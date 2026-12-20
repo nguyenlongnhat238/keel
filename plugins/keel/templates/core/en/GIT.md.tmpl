@@ -17,7 +17,14 @@
 - GitHub flow: `main` is always deployable. Branch from `main` → PR → review → squash merge.
 {{/if}}
 {{#if git.strategy_custom}}
-- Custom strategy: {{git.strategy_custom}}
+- Following the project's existing flow: production `{{git.main}}`{{#if git.has_base}}, integration `{{git.base}}`{{/if}}.
+- New branches **always start from `{{git.base}}`** (after `git pull`) and go back into `{{git.base}}` via MR/PR ({{git.merge}}).
+{{#if git.has_base}}
+- `{{git.base}}` → `{{git.main}}` on release; never commit or merge straight into `{{git.main}}`.
+{{/if}}
+{{#if git.strategy_note}}
+- Note: {{git.strategy_note}}
+{{/if}}
 {{/if}}
 - Naming: `{{git.branch_naming}}` (lowercase, hyphen-separated; keep `<slug>` short).
 {{#if security.no_ai}}
@@ -40,6 +47,7 @@ Short imperative sentence, at most 72 characters on the first line.
 {{#if git.commit_custom}}
 {{git.commit_custom}}
 {{/if}}
+- Subject line at most 72 characters.
 - Commit message language: {{repo_lang_name}}.
 {{#if security.no_ai}}
 - **Do not** add `Co-Authored-By`, a "Generated with…" footer, or any other trace of AI.

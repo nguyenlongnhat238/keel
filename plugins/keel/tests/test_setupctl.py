@@ -334,5 +334,62 @@ class EmptyAndScaffoldTest(unittest.TestCase):
         self.assertIsNone(ctl(other, "next-phase")["phase"])
 
 
+class GitDetectTest(unittest.TestCase):
+    """Existing source decides the git recommendations before any generic default."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.root = self.tmp / "lms"
+        api = self.root / "api"
+        api.mkdir(parents=True)
+        sh(*GIT, "init", "-q", cwd=api)
+        (api / "package.json").write_text('{"name":"api","scripts":{"test":"jest"}}')
+        sh(*GIT, "add", ".", cwd=api)
+        sh(*GIT, "commit", "-qm", "chore: init", cwd=api)
+        sh("git", "switch", "-qc", "staging", cwd=api)
+        for i in range(6):
+            (api / f"f{i}").write_text(str(i))
+            sh(*GIT, "add", ".", cwd=api)
+            sh(*GIT, "commit", "-qm", f"feat(api): thing {i} [LMS-{i}]", cwd=api)
+        for b in ("feature/LMS-1-login", "feature/LMS-2-quiz"):
+            sh("git", "branch", b, cwd=api)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def _git_batch(self):
+        ctl(self.root, "answer", "--phase", "language", stdin='{"answers":{"Q1":"Tiếng Việt"}}')
+        ctl(self.root, "autofill", "--phase", "language", "context", "repos", "security")
+        return {b["id"]: b for b in ctl(self.root, "questions", "--phase", "git")["batch"]}
+
+    def test_detected_conventions_come_first(self):
+        det = ctl(self.root, "scan")["git_detected"]
+        self.assertEqual(det["strategy"]["value"], "master + staging (merge: squash)")
+        self.assertEqual(det["branch_naming"]["value"], "feature/<ticket>-<slug>")
+        self.assertEqual(det["commit_style"]["value"], "conventional_ticket")
+        q = self._git_batch()
+        first = q["Q14"]["ask"]["options"][0]
+        self.assertTrue(first["label"].startswith("master + staging"))
+        self.assertIn("Khuyến nghị", first["label"])
+        self.assertIn("staging", first["description"])
+        self.assertLessEqual(len(q["Q14"]["ask"]["options"]), 4)
+        self.assertTrue(q["Q14b"]["ask"]["options"][0]["label"].startswith("feature/<ticket>-<slug>"))
+        self.assertTrue(q["Q15"]["ask"]["options"][0]["label"].startswith("Conventional + ticket"))
+
+    def test_free_text_strategy_is_understood(self):
+        self._git_batch()
+        ctl(self.root, "answer", "--phase", "git",
+            stdin=json.dumps({"answers": {"Q14": "master + staging như source code hiện tại"}}))
+        ctl(self.root, "autofill")
+        out = self.tmp / "stg"
+        ctl(self.root, "plan", "--out", str(out))
+        git_md = (out / "files/.claude/GIT.md").read_text()
+        self.assertIn("**luôn tạo từ `staging`**", git_md)
+        self.assertIn("`staging` → `master`", git_md)
+        self.assertNotIn("testing", git_md)
+        start = (out / "files/.claude/skills/start-task/SKILL.md").read_text()
+        self.assertIn("switch staging", start)
+
+
 if __name__ == "__main__":
     unittest.main()
