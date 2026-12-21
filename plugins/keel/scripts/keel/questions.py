@@ -279,7 +279,7 @@ def build_ask(q, ctx, lang, bank):
     default = resolve_default(q, ctx, opts)
     defaults = default if isinstance(default, list) else [default]
     opts.sort(key=lambda o: 0 if o["value"] in defaults else 1)
-    suffix = L(bank["recommended_suffix"], lang)
+    suffix = L(bank["recommended_suffix"], "en" if q.get("bilingual") else lang)
     ask_opts = []
     for o in opts[:OPT_MAX]:
         label = L(o["label"], lang_q).format_map(fmt)
@@ -395,6 +395,8 @@ def next_batch(root, scan, pid, lang=None):
             entry["solo"] = True
         if q.get("needs_text"):
             entry["needs_text"] = q["needs_text"]
+        if q.get("explain"):
+            entry["explain"] = L(q["explain"], lang)
         batch.append(entry)
     remaining_ready = len(batch)
     return {

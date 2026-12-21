@@ -1,5 +1,18 @@
 # Rule làm việc
 
+{{#if workflow.db}}
+## Lịch sử dự án (database)
+- Plan, memory và worklog được lưu trong `.claude/data/history.db` qua MCP `keel-memory`, không lưu thành file. Không tạo `.claude/memories/`, `.claude/plans/` hay `.claude/WORKLOG.md`.
+{{#if workflow.plans}}
+- Mọi plan sau khi người dùng duyệt **bắt buộc** lưu bằng `memory_save` (kind `plan`, tiêu đề, ticket, body theo `.claude/templates/plan.md`). Làm xong thì đánh dấu done và điền kết quả bằng `memory_update` (id `db:<n>`).
+{{/if}}
+{{#if workflow.memories}}
+- Khi hoàn thành một task hoặc một thay đổi đáng kể, lưu memory bằng `memory_save` (kind `memory`, body theo `.claude/templates/memory.md`): đã làm gì, vì sao, kết quả, việc còn lại. Khác với auto-memory của Claude Code.
+{{/if}}
+- Sau mỗi task, lưu một entry worklog bằng `memory_save` (kind `worklog`, title = tóm tắt một dòng, ticket, 1–5 dòng chi tiết).
+- Thiếu MCP thì dùng CLI: `{{python}} .claude/memdb/keel_memdb.py save --kind memory --title "…" --tickets "…" <<'EOF' … EOF`.
+- Database chỉ nằm ở máy local và đã gitignore. Muốn chia sẻ hoặc review lịch sử thì chạy `{{python}} .claude/memdb/keel_memdb.py export` (ra markdown trong `.claude/export/<timestamp>/`).
+{{else}}
 {{#if workflow.plans}}
 ## Plan
 - Mọi plan (sau khi người dùng duyệt) **bắt buộc** lưu ở `.claude/plans/YYYY-MM-DD_HHmm-<slug>.md` theo template `.claude/templates/plan.md`.
@@ -15,6 +28,7 @@
 
 ## Worklog
 - Sau mỗi task, thêm một mục vào cuối `.claude/WORKLOG.md`: `## YYYY-MM-DD HH:mm, <ticket>, <tóm tắt>` kèm 1–5 dòng chi tiết.
+{{/if}}
 {{#if docs.used}}
 ## Nguồn tin cậy
 - Về nghiệp vụ, yêu cầu, phạm vi: ưu tiên **tài liệu gốc của source** (`.claude/DOCS.md` và các file được liệt kê ở đó) → lịch sử dự án (memory, plan, worklog) → suy luận từ code. Khi chúng mâu thuẫn, nêu rõ và hỏi người dùng.
@@ -27,7 +41,11 @@
 
 ## Tìm lại lịch sử (keel-memory)
 - Trước khi bắt đầu task, khi gặp lỗi lạ hoặc khi cần biết "trước đây đã làm/quyết định gì": gọi `memory_search` (MCP `keel-memory`) theo ticket, từ khoá hoặc khoảng ngày; đọc chi tiết bằng `memory_get`. Chỉ đọc vài kết quả liên quan, không đọc tràn lan.
+{{#if workflow.db}}
+- Chỉ thêm lịch sử qua `memory_save` / `memory_update` như trên; index tìm kiếm (`.claude/.cache/keel/`) tự cập nhật.
+{{else}}
 - File vẫn là nguồn gốc: muốn thêm lịch sử thì **ghi file** (memories, plans, WORKLOG) như trên; index SQLite (`.claude/.cache/keel/memory.db`, gitignored) tự cập nhật, không ghi trực tiếp vào DB.
+{{/if}}
 - Thiếu MCP thì dùng CLI: `{{python}} .claude/memdb/keel_memdb.py search <từ khoá> [--ticket X] [--since YYYY-MM-DD]`.
 {{/if}}
 {{#if vendor.domain}}

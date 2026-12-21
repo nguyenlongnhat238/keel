@@ -23,20 +23,21 @@ Run it with Bash as `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" --root 
 - Never modify user-level files (`~/.claude/*`, global git config, shell rc). Git identity is only set with `git -C <repo> config --local`, after confirmation.
 - Never read `.env` values (key names only: `sed 's/=.*//' <file>`). Never ask for tokens or passwords in chat; credentials go into files the user fills in, or into CLI credential stores.
 - Ask with **AskUserQuestion**, passing the `ask` objects from `questions` **unchanged** (they already respect 1–4 questions, 2–4 options, 12-char headers, Recommended first). Never invent extra options.
-- After Q1 (language) use the chosen language for everything you say and write.
+- **Language comes first.** Until Q1 is answered, write in English (short). After Q1 use the chosen language for everything you say and write.
 - Keep the user oriented: one short line before each group ("Phase 4/11: Repository").
 
 ## 1. Start
 1. `version`, then `scan` (keep the JSON in mind: repos, stacks, docker, env files, existing config).
 2. Arguments:
-   - `--from <file> --yes` (non-interactive): `load-preset <file> --mode from`, `autofill`, then go to step 4 and apply with default decisions (`{}`); print the summary. No questions.
+   - `--from <file> --yes` (non-interactive): `load-preset <file> --mode from`, `autofill`, then go to the plan step and apply with default decisions (`{}`); print the summary. No questions.
    - `--preset <file>`: `load-preset <file> --mode preset` (values become the recommended answers), then continue normally.
-3. **Existing `.claude/` not made by keel** (`scan.pre_backup.suggested`): before anything else, ask (AskUserQuestion, header "Backup", in the user's language), mentioning the file count and any `existing_backups`:
+3. **Language first** (skip with `--from`): `questions --phase language`. If the batch holds Q1 (fresh run, or the language was reset), ask **only Q1**, before anything else and before showing the scan summary. Pass its `ask` unchanged: it is in English on purpose, so anyone can choose. Record it at once with `answer --phase language` (Q1 only). From here on, use that language for every message, including the backup and resume questions below. If the user typed another language under Other, talk in it; generated docs then use English. If Q1 was answered in an earlier run, use the saved language (`status`/answers `lang`). Q2/Q3 come later in the normal phase loop.
+4. **Existing `.claude/` not made by keel** (`scan.pre_backup.suggested`): before anything else, ask (AskUserQuestion, header "Backup", in the user's language), mentioning the file count and any `existing_backups`:
    - **Back up first** (Recommended): copies `.claude/` and root `CLAUDE.md`/`.mcp.json` into `.claude.bk-<timestamp>/`.
    - **No backup**: setup still never overwrites silently, and every file it modifies is backed up to `.claude/.backup/`.
 
    On yes, run `pre-backup --yes` and report the folder name. `settings.local.json` is not copied (secrets stay only in the original), and on a git root the copy is excluded via `.git/info/exclude`. The legacy phase will then offer to compare with this copy.
-4. If `scan.setup_exists`: run `status` and ask (AskUserQuestion, header "Setup"):
+5. If `scan.setup_exists`: run `status` and ask (AskUserQuestion, header "Setup"):
    - **Continue** (Recommended when any phase is pending/partial/deferred): only unfinished phases.
    - **Edit part**: ask which phases (multiSelect; split the 11 phases over up to 3 questions in one call: `language, legacy, context, repos` / `security, git, tickets, docker` / `architecture, agents, workflow`), then `phase-reset --phase <ids…>`; previous answers become the recommendations.
    - **Start over**: follow the `/keel:setup-reset` flow (dry run → confirm → `reset --yes`), then start fresh.
@@ -50,7 +51,7 @@ Trust order for every draft: the source's own documents (context phase, `docs`) 
 When an option's description starts with "Detected in the source" / "Phát hiện từ source", the helper read it from the repos: mention that evidence in your one-line intro.
 Pick the next one with `next-phase` (`--include-deferred` when continuing; for a deferred phase run `phase-reset --phase <id> --only-deferred` first). For each phase:
 1. If `${CLAUDE_SKILL_DIR}/phases/<phase>.md` exists, Read it once: it says what to prepare (drafts, analyses, printed lists) **before** asking.
-2. `questions --phase <id>` → if `batch` is not empty: prepare what the phase guide asks for, then call AskUserQuestion with the list of `batch[*].ask`.
+2. `questions --phase <id>` → if `batch` is not empty: prepare what the phase guide asks for, then call AskUserQuestion with the list of `batch[*].ask`. If a batch entry has `explain` (e.g. the history storage choice), print it in full (it is markdown) right before the question, so the user can compare the options.
 3. Map the result back: for each batch entry, take the chosen label(s) or the user's free text, and any note the user added. Send
    ```
    … answer --phase <id> <<'JSON'

@@ -55,6 +55,12 @@ def context(cfg, project):
             h = first_heading(os.path.join(mdir, nm))
             out.append("- %s%s" % (os.path.join(ss["memories_dir"], nm), ": " + h if h else ""))
     h = last_h2(os.path.join(project, ss["worklog"]))
+    if ss.get("history_db"):  # db mode: recent memories and the last worklog line live in the history database
+        mems, wl = lib.db_recent(os.path.join(project, ss["history_db"]), int(ss.get("max_memories", 3)))
+        if mems:
+            out.append(lib.t(cfg, "ss_memories"))
+            out += ["- db:%s %s: %s" % m for m in mems]
+        h = ("## " + wl) if wl else h
     if h:
         out.append(lib.t(cfg, "ss_worklog", h=h))
     return out[:40]

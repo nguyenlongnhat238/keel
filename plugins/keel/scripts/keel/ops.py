@@ -182,6 +182,8 @@ def build_settings(scan, ctx):
     if ctx["workflow"]["memdb"]:  # read-only tools over the project's own history
         allow += ["mcp__keel-memory__memory_search", "mcp__keel-memory__memory_get", "mcp__keel-memory__memory_stats",
                   f'Bash({ctx["python"]} .claude/memdb/keel_memdb.py *)']
+        if ctx["workflow"]["db"]:  # db mode: saving history writes only to the local .claude/data/history.db
+            allow += ["mcp__keel-memory__memory_save", "mcp__keel-memory__memory_update"]
     if "permissions" in ctx["legacy"]["carry"]:  # deny > ask > allow, so keel's ask/deny still win over old allows
         l_allow, l_ask, l_deny = legacy.legacy_permissions(scan.get("root"), (scan.get("legacy") or {}).get("sources", []))
         allow += [r for r in l_allow if not re.search(r"\.env|settings\.local|sudo|git push", r)]
@@ -267,11 +269,13 @@ def build_mcp(scan, ctx):
     if ctx["workflow"]["memdb"]:
         py = ctx["python"].split()
         servers["keel-memory"] = {"type": "stdio", "command": py[0],
-                                  "args": py[1:] + ["${CLAUDE_PROJECT_DIR:-.}/.claude/memdb/keel_memdb.py", "serve"]}
+                                  "args": py[1:] + ["${CLAUDE_PROJECT_DIR:-.}/.claude/memdb/keel_memdb.py", "serve"]
+                                  + (["--store", "db"] if ctx["workflow"]["db"] else [])}
     return {"mcpServers": servers} if servers else None
 
 
 def build_hooks_config(scan, ctx):
+    hdb = ".claude/data/history.db" if ctx["workflow"]["db"] else ""
     repos = [r["path"] for r in scan.get("repos", [])] or ["."]
     allowed = [] if ctx["security"]["env_strict"] else [".env.example", ".env.sample", ".env.template",
                                                          ".env.*.example", ".env.dist"]
@@ -283,9 +287,9 @@ def build_hooks_config(scan, ctx):
         "extra_protected_paths": [".claude/settings.local.json"],
         "secret_scan": {"enabled": True, "use_gitleaks": "auto"},
         "session_start": {"enabled": ctx["workflow"]["session_start"], "memories_dir": ".claude/memories",
-                          "worklog": ".claude/WORKLOG.md", "max_memories": 3},
+                          "worklog": ".claude/WORKLOG.md", "max_memories": 3, "history_db": hdb},
         "stop_reminder": {"enabled": ctx["workflow"]["stop_reminder"], "worklog": ".claude/WORKLOG.md",
-                          "memories_dir": ".claude/memories"},
+                          "memories_dir": ".claude/memories", "history_db": hdb},
         "ticket_context": {"enabled": ctx["workflow"]["ticket_context"], "prefixes": _ticket_prefixes(scan, ctx)},
     }
 
@@ -340,6 +344,8 @@ def build_ignore(root, scan, ctx):
                 out.append((os.path.relpath(p, root), lines))
         else:
             lines = [".claude/settings.local.json", ".claude/.backup/", ".claude/.cache/"]
+            if ctx["workflow"]["memdb"]:
+                lines += [".claude/data/", ".claude/export/"]
             if docs == "claude-docs":
                 lines.append("claude-docs/")
             out.append((".gitignore", lines))
@@ -735,6 +741,17 @@ def post_actions(root, scan, ctx):
                      "info": ("Move the original docs into .claude/docs/source/" if mode == "move" else
                               "Delete the original docs folder") + " (backed up to .claude/.backup/docs-<ts>/ first)",
                      "commands": ['python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" --root "${CLAUDE_PROJECT_DIR}" docs-cleanup --mode %s --dir %s --yes' % (mode, " ".join(ctx["docs"]["outside"]))]})
+    has_files = any((root / ".claude" / d).is_dir() and any((root / ".claude" / d).glob("*.md")) for d in ("memories", "plans"))
+    has_db = (root / ".claude/data/history.db").is_file()
+    if ctx["workflow"]["db"] and has_files:
+        acts.append({"kind": "history_store", "info": "Existing .claude/memories and .claude/plans files are kept and stay "
+                     "searchable; new history goes to .claude/data/history.db. Nothing is moved or deleted."})
+    if not ctx["workflow"]["db"] and has_db:
+        acts.append({"kind": "history_store", "confirm": True,
+                     "info": "History was stored in .claude/data/history.db. Export it to markdown so it is not lost from "
+                             "view (the database itself is kept)", "commands": [f'{ctx["python"]} "{root}/.claude/memdb/keel_memdb.py" export'
+                             if (root / ".claude/memdb/keel_memdb.py").is_file() else
+                             f'{ctx["python"]} "${{CLAUDE_PLUGIN_ROOT}}/templates/memdb/keel_memdb.py" --project "{root}" export']})
     if ctx["workflow"]["memdb"]:
         acts.append({"kind": "memdb", "confirm": True, "info": "Build the history index now (also refreshed automatically on every search)",
                      "commands": [f'{ctx["python"]} .claude/memdb/keel_memdb.py index']})

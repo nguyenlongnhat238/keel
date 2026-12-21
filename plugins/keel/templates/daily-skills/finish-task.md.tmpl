@@ -21,6 +21,16 @@ Reply to the user in {{lang_name}}. Follow `.claude/GIT.md` and `.claude/rules/s
 {{/if}}
 6. **Push & MR/PR**: ask the user first. Then push and create the MR/PR targeting `{{git.base}}` ({{git.merge}} merge){{#if git.has_gitlab}} with `glab mr create`{{/if}}{{#if git.has_github}} with `gh pr create`{{/if}}. Title/description in {{repo_lang_name}}.
 7. **Record**:
+{{#if workflow.db}}
+   - Save a worklog entry with `memory_save` (kind `worklog`, title = summary, ticket, body = key points and MR/PR link).
+{{#if workflow.memories}}
+   - Save a memory with `memory_save` (kind `memory`, body following `.claude/templates/memory.md`).
+{{/if}}
+{{#if workflow.plans}}
+   - Find the ticket's plan with `memory_search` (kind `plan`), then `memory_update` it: status done and its "Kết quả/Result" section.
+{{/if}}
+   You may have the `doc-writer` agent draft the text; you save it (it has no database access).
+{{else}}
    - Append to `.claude/WORKLOG.md`: `## YYYY-MM-DD HH:mm, <ticket>, <summary>` + key points and MR/PR link.
 {{#if workflow.memories}}
    - Write `.claude/memories/$(date +%Y-%m-%d_%H%M)-<slug>.md` using `.claude/templates/memory.md`.
@@ -29,3 +39,4 @@ Reply to the user in {{lang_name}}. Follow `.claude/GIT.md` and `.claude/rules/s
    - Mark the related plan in `.claude/plans/` as done and fill its "Kết quả/Result" section.
 {{/if}}
    You may delegate these writes to the `doc-writer` agent.
+{{/if}}

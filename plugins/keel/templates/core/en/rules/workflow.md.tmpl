@@ -1,5 +1,18 @@
 # Working rules
 
+{{#if workflow.db}}
+## Project history (database)
+- Plans, memories and worklog entries are stored in `.claude/data/history.db` through the MCP server `keel-memory`, not as files. Do not create `.claude/memories/`, `.claude/plans/` or `.claude/WORKLOG.md`.
+{{#if workflow.plans}}
+- Every plan, once approved by the user, **must** be saved with `memory_save` (kind `plan`, title, ticket, body following `.claude/templates/plan.md`). When the work is done, mark it done and fill its result with `memory_update` (id `db:<n>`).
+{{/if}}
+{{#if workflow.memories}}
+- When a task or a significant change is completed, save a memory with `memory_save` (kind `memory`, body following `.claude/templates/memory.md`): what was done, why, the result, remaining work. This differs from Claude Code's auto-memory.
+{{/if}}
+- After each task, save a worklog entry with `memory_save` (kind `worklog`, title = one-line summary, ticket, 1–5 lines of detail).
+- Without MCP, use the CLI: `{{python}} .claude/memdb/keel_memdb.py save --kind memory --title "…" --tickets "…" <<'EOF' … EOF`.
+- The database is local and gitignored. To share or review history, run `{{python}} .claude/memdb/keel_memdb.py export` (markdown in `.claude/export/<timestamp>/`).
+{{else}}
 {{#if workflow.plans}}
 ## Plan
 - Every plan (once approved by the user) **must** be saved at `.claude/plans/YYYY-MM-DD_HHmm-<slug>.md` using the template `.claude/templates/plan.md`.
@@ -15,6 +28,7 @@
 
 ## Worklog
 - After each task, append an entry to the end of `.claude/WORKLOG.md`: `## YYYY-MM-DD HH:mm, <ticket>, <summary>` followed by 1–5 lines of detail.
+{{/if}}
 {{#if docs.used}}
 ## Sources of truth
 - For business rules, requirements and scope: prefer the **source's own documents** (`.claude/DOCS.md` and the files it lists) → project history (memories, plans, worklog) → inference from code. When they disagree, say so and ask the user.
@@ -27,7 +41,11 @@
 
 ## Searching history (keel-memory)
 - Before starting a task, on an unfamiliar error, or to learn "what did we do/decide before": call `memory_search` (MCP `keel-memory`) by ticket, keywords or date range; read details with `memory_get`. Read only the few relevant hits.
+{{#if workflow.db}}
+- Add history only through `memory_save` / `memory_update` as above; the search index (`.claude/.cache/keel/`) refreshes itself.
+{{else}}
 - Files remain the source: add history by **writing files** (memories, plans, WORKLOG) as above; the SQLite index (`.claude/.cache/keel/memory.db`, gitignored) refreshes itself; never write to the DB directly.
+{{/if}}
 - Without MCP, use the CLI: `{{python}} .claude/memdb/keel_memdb.py search <words> [--ticket X] [--since YYYY-MM-DD]`.
 {{/if}}
 {{#if vendor.domain}}

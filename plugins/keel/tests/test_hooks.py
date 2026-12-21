@@ -295,6 +295,45 @@ class SessionTest(Base):
         self.assertIn("block", self.stop().stdout)
 
 
+class SessionDbTest(Base):
+    """db storage mode: history lives in .claude/data/history.db, written by keel_memdb."""
+    MEMDB = os.path.normpath(os.path.join(HOOKS, "..", "memdb", "keel_memdb.py"))
+    payload, stop, commit_change = SessionTest.payload, SessionTest.stop, SessionTest.commit_change
+
+    def setUp(self):
+        super().setUp()
+        init_repo(self.tmp)
+        cfg = {"session_start": {"history_db": ".claude/data/history.db"},
+               "stop_reminder": {"history_db": ".claude/data/history.db"}}
+        write(os.path.join(self.tmp, ".claude/hooks/keel-hooks.json"), json.dumps(cfg))
+
+    def save(self, kind, title, body="x"):
+        subprocess.run([sys.executable, self.MEMDB, "--project", self.tmp, "save", "--kind", kind, "--title", title,
+                        "--tickets", "LMS-9"], input=body, text=True, check=True, capture_output=True)
+
+    def test_db_session_start_lists_db_history(self):
+        self.save("memory", "Quiz timer fix")
+        self.save("worklog", "did y")
+        r = run_hook("session_start.py", self.payload(), self.tmp)
+        self.assertIn("db:1", r.stdout)
+        self.assertIn("Quiz timer fix", r.stdout)
+        self.assertIn("LMS-9, did y", r.stdout)
+
+    def test_db_stop_blocks_until_saved(self):
+        run_hook("session_start.py", self.payload(), self.tmp)
+        self.commit_change()
+        out = json.loads(self.stop().stdout)
+        self.assertIn("memory_save", out["reason"])
+        self.assertNotIn("WORKLOG.md", out["reason"])
+
+    def test_db_stop_quiet_after_save(self):
+        self.save("memory", "older")                         # an existing db must not count as "saved this session"
+        run_hook("session_start.py", self.payload(), self.tmp)
+        self.commit_change()
+        self.save("worklog", "done")
+        self.assertEqual(self.stop().stdout, "")
+
+
 class EnvKeysTest(Base):
     SH = os.path.join(HOOKS, "env-keys.sh")
 

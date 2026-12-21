@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """keel-memory: SQLite (FTS5) search index over the project's work history, served as a local MCP server (stdio).
 
-Files stay the source of truth - .claude/memories, .claude/plans, .claude/decisions and .claude/WORKLOG.md
-(one entry per "## " heading). The index lives in .claude/.cache/keel/memory.db (gitignored, rebuildable) and is
-refreshed incrementally on every call, so nothing has to remember to "save to the database".
+Two storage modes (chosen at setup):
+  files  - .claude/memories, .claude/plans, .claude/decisions and .claude/WORKLOG.md (one entry per "## " heading)
+           are the source of truth; nothing has to remember to "save to the database".
+  db     - entries are saved with memory_save / `save` into .claude/data/history.db (the store, gitignored, never
+           rebuilt); `export` writes them back out as markdown. Files that exist are still indexed.
+Either way the search index lives in .claude/.cache/keel/memory.db (gitignored, rebuildable) and is refreshed
+incrementally on every call.
 
 Usage:
   keel_memdb.py serve                     MCP server on stdin/stdout (used by .mcp.json)
@@ -11,6 +15,9 @@ Usage:
   keel_memdb.py search <words> [--kind K] [--ticket T] [--since YYYY-MM-DD] [--limit N]
   keel_memdb.py get <id>
   keel_memdb.py stats
+  keel_memdb.py save --kind memory|plan|worklog --title T [--tickets "A-1 B-2"] [--date "YYYY-MM-DD HH:mm"] < body
+  keel_memdb.py update <id> [--title T] [--append] < body
+  keel_memdb.py export [--out DIR]        write db entries as markdown (default .claude/export/<timestamp>/)
 Python 3.8+ stdlib only. Secrets that look like tokens/keys are redacted before indexing.
 """
 import argparse
@@ -21,11 +28,14 @@ import sqlite3
 import sys
 from pathlib import Path
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 # FTS5 strips accents but "đ" is its own letter, so "diem" would never find "điểm": fold it ourselves
 FOLD = str.maketrans("đĐ", "dD")
 SOURCES = [("memory", "memories"), ("plan", "plans"), ("decision", "decisions")]
 KINDS = ["memory", "plan", "decision", "worklog"]
+SAVE_KINDS = ["memory", "plan", "worklog"]  # decisions (ADRs) stay files: they are reviewed like code
+STORE_REL = ".claude/data/history.db"
+MAX_SAVE = 200_000
 MAX_BODY = 20_000_000  # WORKLOG grows forever; entries are split, so size is fine
 DATE_RE = re.compile(r"(20\d\d)[-_.]?(\d\d)[-_.]?(\d\d)")
 TICKET_RE = re.compile(r"\b[A-Z][A-Z0-9]{1,9}-\d+\b")
@@ -48,6 +58,95 @@ def redact(text):
     for r in SECRET_RES:
         text = r.sub("[REDACTED]", text)
     return text
+
+
+class Store:
+    """The persistent history database used in 'db' mode. Unlike the index it is never rebuilt or deleted."""
+
+    def __init__(self, root, create=False):
+        self.path = Path(root) / STORE_REL
+        self.c = None
+        if self.path.is_file() or create:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.c = sqlite3.connect(str(self.path), timeout=10)
+            self.c.row_factory = sqlite3.Row
+            self.c.execute("CREATE TABLE IF NOT EXISTS entries(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL,"
+                           " title TEXT NOT NULL, date TEXT, tickets TEXT, body TEXT, created_at REAL, updated_at REAL)")
+            self.c.commit()
+
+    def rows(self):
+        return list(self.c.execute("SELECT * FROM entries ORDER BY id")) if self.c else []
+
+    def row(self, entry_id):
+        return self.c.execute("SELECT * FROM entries WHERE id=?", (int(entry_id),)).fetchone() if self.c else None
+
+    @staticmethod
+    def _stamp(date):
+        import datetime as dt
+        now = dt.datetime.now()
+        if date and re.match(r"^\d{4}-\d\d-\d\d( \d\d:\d\d)?$", date.strip()):
+            return date.strip() if " " in date.strip() else date.strip() + now.strftime(" %H:%M")
+        return now.strftime("%Y-%m-%d %H:%M")
+
+    def save(self, kind, title, body, tickets="", date=None):
+        import time
+        if kind not in SAVE_KINDS:
+            raise ValueError(f"kind must be one of {SAVE_KINDS} (decisions/ADRs stay files)")
+        title, body = redact((title or "").strip()), redact(body or "")
+        if not title:
+            raise ValueError("title is required")
+        if len(body) > MAX_SAVE:
+            raise ValueError(f"body too long ({len(body)} chars, max {MAX_SAVE})")
+        found = TICKET_RE.findall((tickets or "").upper()) + TICKET_RE.findall(f"{title} {body[:2000]}")
+        tickets = " ".join(dict.fromkeys(found))
+        stamp = self._stamp(date)
+        if kind == "worklog":  # same shape as a WORKLOG.md heading
+            title = f"{stamp}, {tickets.split()[0] if tickets else '—'}, {title}"
+        now = time.time()
+        cur = self.c.execute("INSERT INTO entries(kind,title,date,tickets,body,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+                             (kind, title, stamp[:10], tickets, body, now, now))
+        self.c.commit()
+        return cur.lastrowid
+
+    def update(self, entry_id, body=None, title=None, append=False):
+        import time
+        r = self.row(entry_id)
+        if not r:
+            raise ValueError(f"no stored entry {entry_id}")
+        new_body = r["body"] or ""
+        if body is not None:
+            new_body = (new_body.rstrip() + "\n\n" + redact(body)) if append else redact(body)
+        if len(new_body) > MAX_SAVE:
+            raise ValueError("body too long")
+        self.c.execute("UPDATE entries SET body=?, title=?, updated_at=? WHERE id=?",
+                       (new_body, redact(title.strip()) if title else r["title"], time.time(), int(entry_id)))
+        self.c.commit()
+
+    def export(self, root, out=None):
+        import datetime as dt
+        root = Path(root)
+        out = Path(out) if out else root / ".claude" / "export" / dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+        written, worklog = [], []
+        for r in self.rows():
+            if r["kind"] == "worklog":
+                worklog.append(f"## {r['title']}\n{(r['body'] or '').strip()}\n")
+                continue
+            slug = re.sub(r"[^a-z0-9]+", "-", r["title"].lower().translate(FOLD)).strip("-")[:48] or f"entry-{r['id']}"
+            sub = {"memory": "memories", "plan": "plans"}.get(r["kind"], r["kind"] + "s")
+            f = out / sub / f"{(r['date'] or 'undated')}_{r['id']:04d}-{slug}.md"
+            f.parent.mkdir(parents=True, exist_ok=True)
+            text = r["body"] or ""
+            f.write_text(text if text.lstrip().startswith("#") else f"# {r['title']}\n\n{text}", encoding="utf-8")
+            written.append(str(f.relative_to(root)))
+        if worklog:
+            out.mkdir(parents=True, exist_ok=True)
+            (out / "WORKLOG.md").write_text("# Worklog\n\n" + "\n".join(worklog), encoding="utf-8")
+            written.append(str((out / "WORKLOG.md").relative_to(root)))
+        try:
+            shown = str(out.resolve().relative_to(root.resolve()))
+        except ValueError:
+            shown = str(out)
+        return {"out": shown, "files": written}
 
 
 class Index:
@@ -114,12 +213,30 @@ class Index:
             title = t.group(2).strip() if t else title
         yield rel, 0, title, self._date(path.name, text[:400]), text
 
+    def _add(self, kind, rel, anchor, title, date, body, extra_tickets=""):
+        tickets = " ".join(dict.fromkeys(extra_tickets.split() + TICKET_RE.findall(title + "\n" + body)))
+        cur = self.c.execute("INSERT INTO docs(kind,path,anchor,title,date,tickets,body) VALUES(?,?,?,?,?,?,?)",
+                             (kind, rel, anchor, title, date, tickets, body))
+        if self.fts:
+            self.c.execute("INSERT INTO docs_fts(rowid,title,body,tickets,fold) VALUES(?,?,?,?,?)",
+                           (cur.lastrowid, title, body, tickets, (title + "\n" + body).translate(FOLD)))
+
     def refresh(self, rebuild=False):
         if rebuild:
             self.c.executescript("DELETE FROM files; DELETE FROM docs;" + (" DELETE FROM docs_fts;" if self.fts else ""))
         wanted = self._wanted()
         known = {r["path"]: (r["mtime"], r["size"]) for r in self.c.execute("SELECT * FROM files")}
         seen, changed = set(), 0
+        for r in Store(self.root).rows():  # db mode: stored entries are indexed like files, as db:<id>
+            rel = f"db:{r['id']}"
+            seen.add(rel)
+            stamp = (r["updated_at"], len(r["body"] or ""))
+            if known.get(rel) == stamp:
+                continue
+            self._drop(rel)
+            self._add(r["kind"], rel, 0, r["title"], r["date"], (r["body"] or ""), r["tickets"] or "")
+            self.c.execute("INSERT OR REPLACE INTO files VALUES(?,?,?)", (rel, *stamp))
+            changed += 1
         for p, kind in wanted.items():
             rel = p.relative_to(self.root).as_posix()
             seen.add(rel)
@@ -129,12 +246,7 @@ class Index:
             self._drop(rel)
             text = redact(p.read_text(encoding="utf-8", errors="replace"))
             for rel_, anchor, title, date, body in self._entries(p, kind, text):
-                tickets = " ".join(dict.fromkeys(TICKET_RE.findall(title + "\n" + body)))
-                cur = self.c.execute("INSERT INTO docs(kind,path,anchor,title,date,tickets,body) VALUES(?,?,?,?,?,?,?)",
-                                     (kind, rel_, anchor, title, date, tickets, body))
-                if self.fts:
-                    self.c.execute("INSERT INTO docs_fts(rowid,title,body,tickets,fold) VALUES(?,?,?,?,?)",
-                                   (cur.lastrowid, title, body, tickets, (title + "\n" + body).translate(FOLD)))
+                self._add(kind, rel_, anchor, title, date, body)
             self.c.execute("INSERT OR REPLACE INTO files VALUES(?,?,?)", (rel, st.st_mtime, st.st_size))
             changed += 1
         for rel in set(known) - seen:
@@ -203,8 +315,10 @@ class Index:
         self.refresh()
         kinds = {r[0]: r[1] for r in self.c.execute("SELECT kind, count(*) FROM docs GROUP BY kind")}
         rng = self.c.execute("SELECT min(date), max(date) FROM docs").fetchone()
+        store = Store(self.root)
         return {"db": str(self.db_path.relative_to(self.root)), "fts5": self.fts, "entries": kinds,
-                "from": rng[0], "to": rng[1]}
+                "from": rng[0], "to": rng[1], "store": STORE_REL if store.c else None,
+                "stored_entries": len(store.rows())}
 
 
 # ---------------------------------------------------------------------- MCP (stdio, JSON-RPC 2.0)
@@ -225,8 +339,38 @@ TOOLS = [
     {"name": "memory_stats", "description": "Size and date range of the indexed work history.",
      "inputSchema": {"type": "object", "properties": {}}},
 ]
+WRITE_TOOLS = [
+    {"name": "memory_save",
+     "description": "Save a new history entry in the project's history database: a memory (what was done, why, result, "
+                    "what remains) when a task or significant change is done, an approved plan, or a worklog line. "
+                    "Follow .claude/templates/memory.md / plan.md for the body. Secrets are redacted. Returns the id.",
+     "inputSchema": {"type": "object", "properties": {
+         "kind": {"type": "string", "enum": SAVE_KINDS},
+         "title": {"type": "string", "description": "Short title (worklog: the one-line summary)"},
+         "body": {"type": "string", "description": "Markdown body"},
+         "tickets": {"type": "string", "description": "Ticket ids, space separated, e.g. LMS-41"},
+         "date": {"type": "string", "description": "YYYY-MM-DD HH:mm, default now"}},
+         "required": ["kind", "title", "body"]}},
+    {"name": "memory_update",
+     "description": "Change a saved entry (id from memory_search/memory_save), e.g. mark a plan done and fill its result. "
+                    "append=true adds the body at the end instead of replacing it.",
+     "inputSchema": {"type": "object", "properties": {
+         "id": {"type": "string", "description": "db:<n>, as memory_save returned it or as the path in memory_search results (not the [n] hit number)"},
+         "body": {"type": "string"}, "title": {"type": "string"}, "append": {"type": "boolean"}},
+         "required": ["id"]}},
+]
 INSTRUCTIONS = ("Read-only search over this project's .claude history files. To add history, write the files "
                 "(.claude/memories, .claude/plans, .claude/WORKLOG.md) as the project rules say; they are indexed automatically.")
+INSTRUCTIONS_DB = ("This project's work history (memories, plans, worklog) lives in a local SQLite database. Search it with "
+                   "memory_search/memory_get; record new history with memory_save and change entries with memory_update. "
+                   "Do not create .claude/memories or .claude/plans files. Architecture decisions (ADRs) stay files.")
+
+
+def _store_id(ref):
+    m = re.match(r"^db:(\d+)$", str(ref).strip())
+    if not m:
+        raise ValueError("id must be db:<n> (as shown in search results); file entries are edited as files")
+    return int(m.group(1))
 
 
 def _fmt_hits(hits):
@@ -236,7 +380,7 @@ def _fmt_hits(hits):
                      f"{h['path']}\n  {h['title']}\n  {h['snippet']}" for h in hits)
 
 
-def call_tool(idx, name, args):
+def call_tool(idx, name, args, store_mode="files"):
     if name == "memory_search":
         return _fmt_hits(idx.search(args.get("query", ""), args.get("kind"), args.get("ticket"),
                                     args.get("since"), args.get("until"), args.get("limit", 8)))
@@ -247,10 +391,18 @@ def call_tool(idx, name, args):
         return f"{d['path']} ({d['kind']}, {d['date'] or '?'}{', ' + d['tickets'] if d['tickets'] else ''})\n\n{d['body']}"
     if name == "memory_stats":
         return json.dumps(idx.stats(), ensure_ascii=False)
+    if name == "memory_save" and store_mode == "db":
+        new = Store(idx.root, create=True).save(args.get("kind"), args.get("title"), args.get("body"),
+                                                args.get("tickets", ""), args.get("date"))
+        return f"saved db:{new}"
+    if name == "memory_update" and store_mode == "db":
+        sid = _store_id(args.get("id"))
+        Store(idx.root, create=True).update(sid, args.get("body"), args.get("title"), bool(args.get("append")))
+        return f"updated db:{sid}"
     raise ValueError(f"unknown tool {name}")
 
 
-def serve(root):
+def serve(root, store_mode="files"):
     idx = None
     out = sys.stdout
 
@@ -275,15 +427,15 @@ def serve(root):
                 result = {"protocolVersion": params.get("protocolVersion", "2025-06-18"),
                           "capabilities": {"tools": {}},
                           "serverInfo": {"name": "keel-memory", "version": VERSION},
-                          "instructions": INSTRUCTIONS}
+                          "instructions": INSTRUCTIONS_DB if store_mode == "db" else INSTRUCTIONS}
             elif method == "ping":
                 result = {}
             elif method == "tools/list":
-                result = {"tools": TOOLS}
+                result = {"tools": TOOLS + (WRITE_TOOLS if store_mode == "db" else [])}
             elif method == "tools/call":
                 idx = idx or Index(root)
                 try:
-                    text = call_tool(idx, params.get("name"), params.get("arguments") or {})
+                    text = call_tool(idx, params.get("name"), params.get("arguments") or {}, store_mode)
                     result = {"content": [{"type": "text", "text": text}], "isError": False}
                 except (ValueError, KeyError, sqlite3.Error) as e:
                     result = {"content": [{"type": "text", "text": f"error: {e}"}], "isError": True}
@@ -299,7 +451,8 @@ def main(argv=None):
     p = argparse.ArgumentParser(prog="keel_memdb")
     p.add_argument("--project")
     sub = p.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("serve")
+    sp = sub.add_parser("serve")
+    sp.add_argument("--store", choices=["files", "db"], default="files")
     sp = sub.add_parser("index")
     sp.add_argument("--rebuild", action="store_true")
     sp = sub.add_parser("search")
@@ -312,10 +465,37 @@ def main(argv=None):
     sp = sub.add_parser("get")
     sp.add_argument("id", type=int)
     sub.add_parser("stats")
+    sp = sub.add_parser("save")
+    sp.add_argument("--kind", choices=SAVE_KINDS, required=True)
+    sp.add_argument("--title", required=True)
+    sp.add_argument("--tickets", default="")
+    sp.add_argument("--date")
+    sp = sub.add_parser("update")
+    sp.add_argument("id")
+    sp.add_argument("--title")
+    sp.add_argument("--append", action="store_true")
+    sp = sub.add_parser("export")
+    sp.add_argument("--out")
     a = p.parse_args(argv)
     root = Path(a.project) if a.project else project_root()
     if a.cmd == "serve":
-        return serve(root)
+        return serve(root, a.store)
+    if a.cmd == "save":
+        print(f"saved db:{Store(root, create=True).save(a.kind, a.title, sys.stdin.read(), a.tickets, a.date)}")
+        return 0
+    if a.cmd == "update":
+        body = None if sys.stdin.isatty() else sys.stdin.read()
+        sid = _store_id(a.id)
+        Store(root, create=True).update(sid, body if body else None, a.title, a.append)
+        print(f"updated db:{sid}")
+        return 0
+    if a.cmd == "export":
+        st = Store(root)
+        if not st.c:
+            print(json.dumps({"out": None, "files": [], "note": f"no {STORE_REL}"}))
+            return 0
+        print(json.dumps(st.export(root, a.out), ensure_ascii=False, indent=2))
+        return 0
     idx = Index(root)
     if a.cmd == "index":
         print(json.dumps({"changed": idx.refresh(rebuild=a.rebuild), **idx.stats()}, ensure_ascii=False))

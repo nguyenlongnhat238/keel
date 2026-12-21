@@ -528,6 +528,80 @@ class MemDbTest(unittest.TestCase):
         self.assertTrue(out[4]["result"]["isError"])
         self.assertEqual(out[5]["error"]["code"], -32601)
 
+    def test_db_store_cli_and_mcp(self):
+        def save(*a, body=""):
+            return subprocess.run([sys.executable, str(MEMDB), "--project", str(self.root), "save", *a],
+                                  input=body, capture_output=True, text=True, check=True).stdout.strip()
+        self.assertEqual(save("--kind", "memory", "--title", "Đổi múi giờ quiz", "--tickets", "lms-70",
+                              body="Lý do: lệch giờ\npassword=hunter2xyz\n"), "saved db:1")
+        save("--kind", "worklog", "--title", "fix timezone", "--tickets", "LMS-70", body="- done")
+        self.assertIn("db:1", self.cli("search", "doi", "mui", "gio"))          # db entries are searchable
+        self.assertIn("LMS-70", self.cli("search", "--ticket", "LMS-70"))
+        store = (self.root / ".claude/data/history.db").read_bytes()
+        self.assertNotIn(b"hunter2xyz", store)                                   # redacted before saving
+        msgs = [{"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+                {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "memory_save", "arguments": {
+                    "kind": "plan", "title": "Plan LMS-71", "body": "# Plan\nStatus: draft"}}},
+                {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "memory_update", "arguments": {
+                    "id": "db:3", "body": "Status: done", "append": True}}},
+                {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "memory_update", "arguments": {
+                    "id": "3", "body": "x"}}},
+                {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "memory_save", "arguments": {
+                    "kind": "decision", "title": "ADR", "body": "x"}}}]
+
+        def serve(*extra):
+            r = subprocess.run([sys.executable, str(MEMDB), "--project", str(self.root), "serve", *extra],
+                               input="\n".join(json.dumps(m) for m in msgs) + "\n", capture_output=True, text=True)
+            return {d["id"]: d for d in map(json.loads, r.stdout.splitlines())}
+        ro = serve()                                                              # files mode: read-only
+        self.assertNotIn("memory_save", [t["name"] for t in ro[1]["result"]["tools"]])
+        self.assertTrue(ro[2]["result"]["isError"])
+        out = serve("--store", "db")
+        self.assertIn("memory_save", [t["name"] for t in out[1]["result"]["tools"]])
+        self.assertEqual(out[2]["result"]["content"][0]["text"], "saved db:3")
+        self.assertFalse(out[3]["result"]["isError"])
+        self.assertTrue(out[4]["result"]["isError"])                             # bare hit numbers are refused
+        self.assertTrue(out[5]["result"]["isError"])                             # ADRs stay files
+        self.assertIn("Status: done", self.cli("get", self.cli("search", "Plan", "LMS-71").split("]")[0].strip("[")))
+        exp = json.loads(subprocess.run([sys.executable, str(MEMDB), "--project", str(self.root), "export"],
+                                        capture_output=True, text=True, check=True).stdout)
+        names = sorted(Path(f).name for f in exp["files"])
+        self.assertEqual(len(names), 3)
+        self.assertIn("WORKLOG.md", names)
+        wl = next(f for f in exp["files"] if f.endswith("WORKLOG.md"))
+        self.assertIn("LMS-70, fix timezone", (self.root / wl).read_text())
+        self.assertNotIn("export", self.cli("search", "Plan", "LMS-71"))         # exports are not indexed twice
+
+    def test_setup_db_mode(self):
+        ctl(self.root, "answer", "--phase", "language", stdin='{"answers":{"Q1":"English"}}')
+        ctl(self.root, "autofill", "--phase", "language")
+        for ph in ("legacy", "context", "repos", "security", "git", "tickets", "docker", "architecture", "agents"):
+            ctl(self.root, "autofill", "--phase", ph)
+        ctl(self.root, "answer", "--phase", "workflow", stdin='{"answers":{"Q30":"Yes","Q31":"Yes"}}')
+        q = ctl(self.root, "questions", "--phase", "workflow")
+        entry = next(b for b in q["batch"] if b["id"] == "Q31b")
+        self.assertIn("| Limits |", entry["explain"])                            # comparison printed before asking
+        self.assertEqual([o["label"] for o in entry["ask"]["options"]][1], "SQLite database")
+        ctl(self.root, "answer", "--phase", "workflow", stdin='{"answers":{"Q31b":"SQLite database"}}')
+        ctl(self.root, "autofill")
+        out = self.tmp / "stg"
+        plan = ctl(self.root, "plan", "--out", str(out))
+        f = out / "files"
+        mcp = json.loads((f / ".mcp.json").read_text())
+        self.assertEqual(mcp["mcpServers"]["keel-memory"]["args"][-2:], ["--store", "db"])
+        self.assertIn("mcp__keel-memory__memory_save", (f / ".claude/settings.json").read_text())
+        rules = (f / ".claude/rules/workflow.md").read_text()
+        self.assertIn("memory_save", rules)
+        self.assertNotIn(".claude/memories/YYYY", rules)
+        self.assertIn("memory_update", (f / ".claude/skills/finish-task/SKILL.md").read_text())
+        self.assertEqual(json.loads((f / ".claude/hooks/keel-hooks.json").read_text())["stop_reminder"]["history_db"],
+                         ".claude/data/history.db")
+        dests = {c["dest"] for c in plan["changes"]}
+        self.assertNotIn(".claude/WORKLOG.md", dests)
+        self.assertNotIn(".claude/plans/.gitkeep", dests)
+        # existing files from the files mode are kept and announced, never moved
+        self.assertTrue(any(a["kind"] == "history_store" for a in plan["post_actions"]))
+
     def test_setup_wires_memdb(self):
         ctl(self.root, "answer", "--phase", "language", stdin='{"answers":{"Q1":"English"}}')
         ctl(self.root, "autofill")
@@ -632,6 +706,38 @@ def make_docx(path, paras):
     body = "".join(f"<w:p><w:r><w:t>{p}</w:t></w:r></w:p>" for p in paras)
     with zipfile.ZipFile(path, "w") as z:
         z.writestr("word/document.xml", f'<w:document xmlns:w="x"><w:body>{body}</w:body></w:document>')
+
+
+class LanguageFirstTest(unittest.TestCase):
+    """Q1 is asked alone, in English, with the default taken from the user's locale."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.root = self.tmp / "p"
+        self.root.mkdir()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def first(self, lang_env):
+        env = dict(os.environ, LANG=lang_env, LC_ALL="", LC_MESSAGES="")
+        r = subprocess.run([sys.executable, str(SETUPCTL), "--root", str(self.root), "questions", "--phase", "language"],
+                           capture_output=True, text=True, env=env, check=True)
+        return json.loads(r.stdout)["batch"]
+
+    def test_language_first_in_english(self):
+        b = self.first("en_US.UTF-8")
+        self.assertEqual([x["id"] for x in b], ["Q1"])
+        ask = b[0]["ask"]
+        self.assertTrue(ask["question"].startswith("Which language"))
+        self.assertEqual(ask["options"][0]["label"], "English (Recommended)")
+        b = self.first("vi_VN.UTF-8")
+        self.assertEqual(b[0]["ask"]["options"][0]["label"], "Tiếng Việt (Recommended)")
+        ctl(self.root, "answer", "--phase", "language", stdin='{"answers":{"Q1":"Tiếng Việt (Recommended)"}}')
+        nxt = ctl(self.root, "questions", "--phase", "language")
+        self.assertEqual(nxt["lang"], "vi")
+        self.assertEqual([x["id"] for x in nxt["batch"]], ["Q2", "Q3"])
+        self.assertIn("Khuyến nghị", json.dumps(nxt["batch"], ensure_ascii=False))
 
 
 class DocsVendorBackupTest(unittest.TestCase):

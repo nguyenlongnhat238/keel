@@ -34,9 +34,12 @@ def main():
             if n in old.get("repos", {}))
         worklog_same = old.get("worklog_mtime") == new["worklog_mtime"]
         new_mem = set(new["memories"]) - set(old.get("memories", []))
-        if code_changed and worklog_same and not new_mem:
+        db_mode = bool(sr.get("history_db"))
+        db_same = old.get("history_db") == new.get("history_db")
+        if code_changed and worklog_same and not new_mem and (db_same or not db_mode):
             open(flag, "w").close()
-            msg = lib.t(cfg, "stop_block", worklog=sr["worklog"], memories=sr["memories_dir"])
+            msg = (lib.t(cfg, "stop_block_db") if db_mode else
+                   lib.t(cfg, "stop_block", worklog=sr["worklog"], memories=sr["memories_dir"]))
             print(json.dumps({"decision": "block", "reason": msg}, ensure_ascii=False))
     except Exception:
         pass

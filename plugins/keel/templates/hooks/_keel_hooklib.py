@@ -21,9 +21,9 @@ DEFAULTS = {
     "extra_protected_paths": [".claude/settings.local.json"],
     "secret_scan": {"enabled": True, "use_gitleaks": "auto"},
     "session_start": {"enabled": True, "memories_dir": ".claude/memories",
-                      "worklog": ".claude/WORKLOG.md", "max_memories": 3},
+                      "worklog": ".claude/WORKLOG.md", "max_memories": 3, "history_db": ""},
     "stop_reminder": {"enabled": True, "worklog": ".claude/WORKLOG.md",
-                      "memories_dir": ".claude/memories"},
+                      "memories_dir": ".claude/memories", "history_db": ""},
     "ticket_context": {"enabled": True, "prefixes": [], "max_hits": 5,
                        "start_task": ".claude/skills/start-task/SKILL.md",
                        "history_dirs": [".claude/memories", ".claude/plans", ".claude/decisions"],
@@ -77,6 +77,14 @@ MESSAGES = {
                "`## YYYY-MM-DD HH:mm, <ticket>, <summary>` và tạo memory file "
                "`{memories}/YYYY-MM-DD_HHmm-<slug>.md` theo template, hoặc nói ngắn gọn với "
                "user lý do không làm."),
+    },
+    "stop_block_db": {
+        "en": ("Code changed during this session, but nothing was saved to the project history. Save a worklog "
+               "entry and a memory with the keel-memory tool memory_save (kind \"worklog\" and \"memory\", body "
+               "following .claude/templates/memory.md), or briefly tell the user why you are not doing so."),
+        "vi": ("Code đã thay đổi trong session này nhưng chưa lưu gì vào lịch sử dự án. Hãy lưu một entry worklog "
+               "và một memory bằng tool memory_save của keel-memory (kind \"worklog\" và \"memory\", body theo "
+               ".claude/templates/memory.md), hoặc nói ngắn gọn với user lý do không làm."),
     },
     "tc_head": {"en": "[keel] Ticket in this prompt: {tickets}", "vi": "[keel] Prompt có ticket: {tickets}"},
     "tc_hits": {"en": "Related project history (keel-memory, read with memory_get <id> if relevant):",
@@ -210,6 +218,45 @@ def _memfiles(d):
         return []
 
 
+def _ro_uri(path):
+    from pathlib import Path
+    return Path(os.path.abspath(path)).as_uri() + "?mode=ro"
+
+
+def db_stamp(path):
+    """(entries, last change) of the history database, or None when there is none."""
+    if not path or not os.path.isfile(path):
+        return None
+    try:
+        import sqlite3
+        c = sqlite3.connect(_ro_uri(path), uri=True, timeout=2)
+        try:
+            row = c.execute("SELECT count(*), max(updated_at) FROM entries").fetchone()
+        finally:
+            c.close()
+        return [row[0], row[1]]
+    except Exception:
+        return None
+
+
+def db_recent(path, n):
+    """Recent memories [(id, date, title)] and the last worklog title from the history database."""
+    if not path or not os.path.isfile(path):
+        return [], None
+    try:
+        import sqlite3
+        c = sqlite3.connect(_ro_uri(path), uri=True, timeout=2)
+        try:
+            mems = [tuple(r) for r in c.execute(
+                "SELECT id, date, title FROM entries WHERE kind='memory' ORDER BY created_at DESC LIMIT ?", (n,))]
+            wl = c.execute("SELECT title FROM entries WHERE kind='worklog' ORDER BY created_at DESC LIMIT 1").fetchone()
+        finally:
+            c.close()
+        return mems, (wl[0] if wl else None)
+    except Exception:
+        return [], None
+
+
 def take_snapshot(cfg, project, section):
     s = cfg[section]
     repos = {}
@@ -220,5 +267,6 @@ def take_snapshot(cfg, project, section):
         "repos": repos,
         "worklog_mtime": _mtime(os.path.join(project, s["worklog"])),
         "memories": _memfiles(os.path.join(project, s["memories_dir"])),
+        "history_db": db_stamp(os.path.join(project, s["history_db"])) if s.get("history_db") else None,
         "timestamp": time.time(),
     }

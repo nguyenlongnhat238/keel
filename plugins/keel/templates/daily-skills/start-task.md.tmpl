@@ -32,9 +32,17 @@ Steps 1–4 are **read-only**: no edits, no branch, no commands that change anyt
    - Present it with `ExitPlanMode`, which is the user's approval step. If they ask for changes, revise and present again. Do not continue until approved.
 6. **After approval**:
 {{#if workflow.plans}}
+{{#if workflow.db}}
+   - Save the approved plan with `memory_save` (kind `plan`, ticket id, body following `.claude/templates/plan.md`) and keep the returned `db:<n>`.
+{{else}}
    - Save the approved plan as `.claude/plans/$(date +%Y-%m-%d_%H%M)-<slug>.md` using `.claude/templates/plan.md`, with the ticket id in it.
+{{/if}}
 {{/if}}
    - Branch (per affected repo): show the commands, then run them after the user confirms:
      `git -C <repo> switch {{git.base}} && git -C <repo> pull --ff-only`, then `git -C <repo> switch -c <branch>`.
+{{#if workflow.db}}
+   - Save a worklog entry with `memory_save` (kind `worklog`, title `start: <title>`, ticket).
+{{else}}
    - Add a WORKLOG entry: `## YYYY-MM-DD HH:mm, <ticket>, start: <title>`.
+{{/if}}
 7. Then implement following the plan: delegate edits to `coder`, verify, and finish with `/finish-task`.

@@ -322,6 +322,16 @@ def python_cmd():
     return "python3"
 
 
+def _locale_lang():
+    """Two-letter language of the user's locale (only used to pre-select the setup language)."""
+    for k in ("LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"):
+        v = os.environ.get(k, "")
+        m = re.match(r"^([a-z]{2})(?:[_.@:-]|$)", v.lower())
+        if m and v not in ("C", "POSIX"):
+            return m.group(1)
+    return "en"
+
+
 def scan(root):
     root = Path(root).resolve()
     stacks = load_stacks()
@@ -344,6 +354,7 @@ def scan(root):
         "root": str(root),
         "root_name": root.name,
         "root_is_git": (root / ".git").exists(),
+        "locale_lang": _locale_lang(),
         "empty": len([e for e in entries if e not in ("docs", "CLAUDE.md")]) == 0,
         "has_code": has_code,
         "has_readme": any((root / n).exists() for n in ("README.md", "README")) or any(r["has_readme"] for r in repos),

@@ -13,4 +13,8 @@ Reply in {{lang_name}}; documents in `.claude/` are written in {{lang_name}}.
 2. Launch `explorer` agents (one per repo or area, in parallel) asking: what changed vs. these documents (new modules, services, dependencies, endpoints, data flow, commands, conventions)? Use `git log --since` from the documents' "updated" date when available.
 3. Propose concrete edits as a diff per file. Keep root `CLAUDE.md` under ~150 lines; put detail in `.claude/` files.
 4. Ask the user to approve before writing. Files carrying a `generated-by: keel` header can be edited freely; note that `/keel:setup` will detect the edit and offer keep/merge next time.
+{{#if workflow.db}}
+5. Save a worklog entry with `memory_save` (kind `worklog`, title `sync-context: <summary>`).
+{{else}}
 5. Add a WORKLOG entry: `## YYYY-MM-DD HH:mm, —, sync-context: <summary>`.
+{{/if}}

@@ -15,8 +15,12 @@ Language:
 {{/if}}
 
 Formats:
+{{#if workflow.db}}
+- Project history lives in a database you cannot access: for worklog entries and memories, **return the text** (title, ticket, body following `.claude/templates/memory.md`) and do not create files; the main session saves it.
+{{else}}
 - WORKLOG entry (append at the end of `.claude/WORKLOG.md`): `## YYYY-MM-DD HH:mm, <ticket>, <summary>` + 1–5 bullet lines.
 - Memory file: `.claude/memories/YYYY-MM-DD_HHmm-<slug>.md` following `.claude/templates/memory.md`.
+{{/if}}
 - Commit message: follow `.claude/GIT.md`.
 
 Get the current time with `date '+%Y-%m-%d %H:%M'`. Report back the paths you wrote.

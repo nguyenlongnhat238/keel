@@ -67,6 +67,9 @@ Session chính tổng hợp kết quả, quyết định và báo cáo cho ngư�
 
 {{/if}}
 ## Ghi chép
+{{#if workflow.db}}
+- Lịch sử lưu trong database local `.claude/data/history.db` (MCP `keel-memory`): lưu plan, memory, worklog bằng `memory_save`, sửa bằng `memory_update`, tìm bằng `memory_search`. Không tạo file trong `.claude/memories`/`.claude/plans`.
+{{else}}
 {{#if workflow.plans}}
 - Plan: `.claude/plans/YYYY-MM-DD_HHmm-<slug>.md` (template `.claude/templates/plan.md`)
 {{/if}}
@@ -74,6 +77,7 @@ Session chính tổng hợp kết quả, quyết định và báo cáo cho ngư�
 - Memory (lịch sử thay đổi): `.claude/memories/YYYY-MM-DD_HHmm-<slug>.md` (template `.claude/templates/memory.md`)
 {{/if}}
 - Worklog: `.claude/WORKLOG.md`, mỗi mục `## YYYY-MM-DD HH:mm, <ticket>, <tóm tắt>`
+{{/if}}
 {{#if workflow.any_daily}}
 - Lệnh hằng ngày:{{#if workflow.start_task}} `/start-task <ticket>`{{/if}}{{#if workflow.finish_task}} · `/finish-task`{{/if}}{{#if workflow.sync_context}} · `/sync-context`{{/if}}
 {{/if}}

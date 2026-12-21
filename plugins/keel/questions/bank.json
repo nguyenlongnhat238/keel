@@ -22,21 +22,10 @@
             "en": "Language"
           },
           "question": {
-            "vi": "Claude trả lời bạn bằng ngôn ngữ nào? (cũng dùng cho plan, memory và doc trong .claude/) / Which language should Claude use with you (also for plans, memories and docs in .claude/)?",
-            "en": "Claude trả lời bạn bằng ngôn ngữ nào? (cũng dùng cho plan, memory và doc trong .claude/) / Which language should Claude use with you (also for plans, memories and docs in .claude/)?"
+            "vi": "Which language should setup use with you? It is also the language of Claude's replies and of the plans, memories and docs in .claude/. (Other: type any language; Claude will talk in it and generated docs use English.)",
+            "en": "Which language should setup use with you? It is also the language of Claude's replies and of the plans, memories and docs in .claude/. (Other: type any language; Claude will talk in it and generated docs use English.)"
           },
           "options": [
-            {
-              "value": "vi",
-              "label": {
-                "vi": "Tiếng Việt",
-                "en": "Tiếng Việt"
-              },
-              "desc": {
-                "vi": "Trả lời và viết doc .claude/ bằng tiếng Việt, thuật ngữ kỹ thuật giữ tiếng Anh",
-                "en": "Vietnamese, technical terms kept in English"
-              }
-            },
             {
               "value": "en",
               "label": {
@@ -44,12 +33,29 @@
                 "en": "English"
               },
               "desc": {
-                "vi": "Reply and write .claude/ docs in English",
-                "en": "Reply and write .claude/ docs in English"
+                "vi": "Replies and .claude/ docs in English",
+                "en": "Replies and .claude/ docs in English"
+              }
+            },
+            {
+              "value": "vi",
+              "label": {
+                "vi": "Tiếng Việt",
+                "en": "Tiếng Việt"
+              },
+              "desc": {
+                "vi": "Vietnamese: replies and .claude/ docs in Vietnamese, technical terms in English",
+                "en": "Vietnamese: replies and .claude/ docs in Vietnamese, technical terms in English"
               }
             }
           ],
-          "default": "vi"
+          "default_from": {
+            "path": "scan.locale_lang",
+            "map": {
+              "vi": "vi"
+            },
+            "else": "en"
+          }
         },
         {
           "id": "Q2",
@@ -2657,12 +2663,12 @@
           "id": "Q31b",
           "key": "workflow.memory_store",
           "header": {
-            "vi": "Tìm lịch sử",
-            "en": "History DB"
+            "vi": "Lưu lịch sử",
+            "en": "History"
           },
           "question": {
-            "vi": "Lưu và tìm lại memory/plan/WORKLOG thế nào khi dữ liệu lớn dần?",
-            "en": "How should memories/plans/WORKLOG be stored and searched as they grow?"
+            "vi": "Lưu memory/plan/worklog theo kiểu nào? (xem bảng so sánh ở trên)",
+            "en": "How should memories/plans/worklog be stored? (see the comparison above)"
           },
           "options": [
             {
@@ -2672,8 +2678,19 @@
                 "en": "Files + SQLite index"
               },
               "desc": {
-                "vi": "File vẫn là gốc; index SQLite FTS5 local (gitignored) + MCP keel-memory để Claude tìm theo từ khoá/ticket/ngày",
-                "en": "Files stay the source; local SQLite FTS5 index (gitignored) + keel-memory MCP to search by keyword/ticket/date"
+                "vi": "File .md là gốc (review/diff/chia sẻ qua git) + index SQLite để Claude tìm nhanh theo từ khoá/ticket/ngày",
+                "en": "Markdown files are the source (review/diff/share via git) + a SQLite index so Claude finds history fast by keyword/ticket/date"
+              }
+            },
+            {
+              "value": "db",
+              "label": {
+                "vi": "Database SQLite",
+                "en": "SQLite database"
+              },
+              "desc": {
+                "vi": "Lưu thẳng vào .claude/data/history.db qua MCP; gọn, không sinh file; chỉ ở máy bạn, xuất ra .md khi cần chia sẻ",
+                "en": "Saved straight into .claude/data/history.db via MCP; tidy, no files; stays on your machine, export to .md to share"
               }
             },
             {
@@ -2683,8 +2700,8 @@
                 "en": "Files only"
               },
               "desc": {
-                "vi": "Claude tìm bằng Grep; đủ dùng khi còn ít",
-                "en": "Claude searches with Grep; fine while small"
+                "vi": "Đơn giản nhất, không cần MCP; Claude tìm bằng Grep, đủ dùng khi lịch sử còn ít",
+                "en": "Simplest, no MCP; Claude searches with Grep, fine while the history is small"
               }
             }
           ],
@@ -2704,7 +2721,11 @@
                 ]
               ]
             }
-          ]
+          ],
+          "explain": {
+            "vi": "**Chọn cách lưu lịch sử làm việc (memory, plan, worklog)**\n\n| | File + index SQLite (khuyến nghị) | Database SQLite | Chỉ file |\n|---|---|---|---|\n| Lưu ở đâu | `.claude/memories/`, `.claude/plans/`, `WORKLOG.md` + index `.claude/.cache/` | `.claude/data/history.db` (một file database) | `.claude/memories/`, `.claude/plans/`, `WORKLOG.md` |\n| Claude ghi bằng | viết file `.md` | tool MCP `memory_save` / `memory_update` | viết file `.md` |\n| Claude tìm bằng | `memory_search`: theo từ khoá không dấu, ticket, khoảng ngày, xếp theo độ liên quan | giống bên trái | Grep: phải đọc nhiều file, không xếp hạng |\n| Được gì | Mở/sửa tay, review trong MR, `git diff`, chia sẻ cho team qua git; tìm nhanh khi lịch sử lớn | `.claude/` gọn, không sinh hàng trăm file; dữ liệu có cấu trúc; ghi/sửa một bước | Không cần MCP, không cần duyệt server, dễ hiểu nhất |\n| Tối ưu | Ít token: chỉ đọc vài kết quả liên quan thay vì cả thư mục; index tự cập nhật, xoá đi dựng lại được | Ít token như bên trái; không lo trùng tên file hay file rác | Không có phần phụ nào để hỏng |\n| Hạn chế | Số file tăng dần; cần duyệt MCP `keel-memory` một lần | Chỉ nằm trên máy bạn (gitignored, file nhị phân không merge được), team không thấy nếu không `export`; không sửa tay hay review trong MR được; mất file `.db` là mất lịch sử nên cần backup | Lịch sử càng lớn càng tốn token và chậm; không tìm không dấu |\n| Hợp với | Hầu hết dự án, nhất là làm theo team | Làm một mình, muốn `.claude/` gọn, lịch sử nhiều | Dự án nhỏ/ngắn hạn |\n\nĐổi kiểu sau này: chạy lại `/keel:setup` → Sửa một phần → workflow. File cũ vẫn tìm được; từ database có thể `keel_memdb.py export` ra `.md`. ADR (`decisions/`) luôn là file.",
+            "en": "**Choose how work history (memories, plans, worklog) is stored**\n\n| | Files + SQLite index (recommended) | SQLite database | Files only |\n|---|---|---|---|\n| Where | `.claude/memories/`, `.claude/plans/`, `WORKLOG.md` + index in `.claude/.cache/` | `.claude/data/history.db` (one database file) | `.claude/memories/`, `.claude/plans/`, `WORKLOG.md` |\n| Claude writes with | markdown files | MCP tools `memory_save` / `memory_update` | markdown files |\n| Claude searches with | `memory_search`: keywords (accents optional), ticket, date range, ranked by relevance | same as left | Grep: reads many files, no ranking |\n| You get | Open/edit by hand, review in MRs, `git diff`, share with the team through git; fast search as history grows | A tidy `.claude/` without hundreds of files; structured data; save/update in one step | No MCP, no server approval, easiest to understand |\n| Optimises | Fewer tokens: reads a few relevant hits instead of whole folders; the index refreshes itself and can be rebuilt | Same token savings; no file-name clashes or clutter | Nothing extra that can break |\n| Limits | File count keeps growing; approve the `keel-memory` MCP server once | Stays on your machine (gitignored; a binary file cannot be merged), so the team sees nothing unless you `export`; no hand edits or MR review; losing the `.db` file loses the history, so back it up | Gets slower and costlier in tokens as history grows; no accent-insensitive search |\n| Best for | Most projects, especially teams | Solo work, a tidy `.claude/`, lots of history | Small or short projects |\n\nSwitch later: re-run `/keel:setup` → Edit part → workflow. Old files stay searchable; a database can be exported with `keel_memdb.py export`. ADRs (`decisions/`) are always files."
+          }
         },
         {
           "id": "Q32",

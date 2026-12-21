@@ -227,6 +227,8 @@ def build_context(scan, answers):
                 "api": vals.get(f"scaffold.{role}.api"),
                 "auth": vals.get(f"scaffold.{role}.auth"),
             })
+    history = vals.get("workflow.memories", "yes") == "yes" or vals.get("workflow.plans", "yes") == "yes"
+    store = vals.get("workflow.memory_store", "sqlite")
     ctx = {
         "_flat": flat,
         "a": unflatten(vals),
@@ -306,8 +308,9 @@ def build_context(scan, answers):
         "workflow": {
             "memories": vals.get("workflow.memories", "yes") == "yes",
             "plans": vals.get("workflow.plans", "yes") == "yes",
-            "memdb": vals.get("workflow.memory_store", "sqlite") == "sqlite" and (
-                vals.get("workflow.memories", "yes") == "yes" or vals.get("workflow.plans", "yes") == "yes"),
+            "store": store,
+            "memdb": store in ("sqlite", "db") and history,
+            "db": store == "db" and history,
             "start_task": "start-task" in daily,
             "finish_task": "finish-task" in daily,
             "sync_context": "sync-context" in daily,

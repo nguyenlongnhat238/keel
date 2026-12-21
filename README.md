@@ -43,7 +43,17 @@ Generated (depending on your answers):
 - **Optional clean-up of loose docs.** If a `docs/`-style folder sits at the root outside every git repo and has been synthesised, setup offers to **move** it into `.claude/docs/source/` (default), keep it, or delete it. This runs as a separate post-apply step with a dry run first and a backup in `.claude/.backup/docs-<ts>/`. Folders inside a repo are never touched.
 - **Backs up a hand-made `.claude/` first.** If the project already has a `.claude/` that keel did not create, setup first offers a full copy to `.claude.bk-<timestamp>/` (secrets such as `settings.local.json` are not copied). On a git root it is hidden via `.git/info/exclude`. A `.claude/` that keel manages is never asked about again.
 - **Learns from what exists.** Git questions recommend the branching, naming and commit style the repos already use, with evidence. A previous setup is compared with the new one, and its useful agents, skills, rules, memories, worklog and permissions are carried over. A previous setup can be an old `.claude.bk`, an unmanaged `.claude/`, `AGENTS.md`, `.cursorrules` and so on, plus its git history. Stale parts are dropped, and the key notes and history land in `CONTEXT.md`.
-- **Searchable work history.** Memories, plans, decisions and WORKLOG stay plain files, so they can be reviewed and diffed. A local SQLite FTS5 index makes them searchable by keyword, ticket and date range; accents are optional, so `thoi gian` finds `thời gian`. Claude queries it through the bundled `keel-memory` MCP server (stdio, stdlib only, no network). The index refreshes itself on every query, lives in `.claude/.cache/` (gitignored, rebuildable) and has secrets redacted. CLI: `python3 .claude/memdb/keel_memdb.py search <words> [--ticket X] [--since YYYY-MM-DD]`.
+- **Searchable work history, stored the way you choose.** Setup prints a comparison table, then asks how memories, plans and the worklog are kept:
+
+  | | Files + SQLite index (default) | SQLite database | Files only |
+  |---|---|---|---|
+  | Stored in | `.claude/memories/`, `.claude/plans/`, `WORKLOG.md` | `.claude/data/history.db` (gitignored) | `.claude/memories/`, `.claude/plans/`, `WORKLOG.md` |
+  | Claude writes with | markdown files | MCP `memory_save` / `memory_update` | markdown files |
+  | Claude searches with | MCP `memory_search` (ranked, keyword/ticket/date) | MCP `memory_search` | Grep |
+  | Strength | Reviewable in MRs, `git diff`, shared through git, cheap to search | Tidy `.claude/`, no file clutter, structured | Nothing to install or approve |
+  | Limit | File count grows | Local only: the team sees it only via `export`; no hand edits; back the file up | Slower and costlier as history grows |
+
+  Search goes through the bundled `keel-memory` MCP server (stdio, stdlib only, no network), using a SQLite FTS5 index in `.claude/.cache/` that refreshes itself on every query. Accents are optional, so `thoi gian` finds `thời gian` and `diem` finds `điểm`. Secrets are redacted before anything is indexed or saved. Architecture decisions (`decisions/`) are always files. CLI: `python3 .claude/memdb/keel_memdb.py search <words> [--ticket X] [--since YYYY-MM-DD]`. Database mode adds `save`, `update` and `export` (markdown into `.claude/export/<timestamp>/`). Switching mode later never moves or deletes history.
 - **Ticket-aware without commands.** When a prompt mentions a ticket id or link (Jira, GitLab, GitHub, Linear), a `UserPromptSubmit` hook injects related history from `keel-memory`, plus a pointer to the start-task flow. This happens once per ticket per session. Ticket prefixes are learned from git history, so `UTF-8` is never taken for a ticket. `/start-task` explores read-only, plans in real **plan mode** (approval via `ExitPlanMode`) and creates the branch only after approval.
 - **Curated skills from [mattpocock/skills](https://github.com/mattpocock/skills) (MIT).** These are skills, not agents. They are copied into `.claude/skills/` in groups you choose, and the upstream commit is pinned in `THIRD-PARTY-NOTICES.md`:
   - *Debug & TDD* (default): `diagnosing-bugs`, `tdd`.
@@ -64,7 +74,7 @@ Generated (depending on your answers):
 - **Security enforced by hooks, not just words.** `.env` values can't be read (key names only, via `.claude/hooks/env-keys.sh`). Commits and pushes are scanned for secrets. `sudo`, push and MR/PR always ask.
 - **Optional "no AI footprint" mode.** It turns off attribution, adds a rule against mentioning AI anywhere in the repo, and hides `.claude/` via `.git/info/exclude` instead of `.gitignore`.
 - **Cost-aware subagents.** haiku explores, opus plans once, sonnet codes, and the main session decides.
-- **Bilingual.** Questions and generated docs are available in English and Vietnamese, and docs inside the repo can use a different language from the chat.
+- **Language first.** The very first question, in English so anyone can answer it, picks the language. It is pre-selected from your system locale. Every later question, message and generated doc uses that language. English and Vietnamese templates are built in. Any other language can be typed: Claude talks in it and the docs stay in English. Docs inside the repo can use a different language from the chat.
 
 ## Install
 
