@@ -494,6 +494,20 @@ class MemDbTest(unittest.TestCase):
         (self.root / ".claude/memories/2026-11-02_1000-timer.md").unlink()
         self.assertEqual(self.cli("search", "timezone").strip(), "No matching history.")
 
+    def test_d_stroke_and_old_index(self):
+        """FTS5 keeps "đ" as its own letter; the index folds it so plain-ASCII queries still match."""
+        (self.root / ".claude/plans/2026-12-05_0900-login.md").write_text("# Sửa lỗi đăng nhập Đà Nẵng\nĐiểm danh LMS-61\n")
+        import sqlite3
+        db = self.root / ".claude/.cache/keel/memory.db"
+        db.parent.mkdir(parents=True)
+        old = sqlite3.connect(str(db))                                          # an index built by keel-memory 1.0
+        old.executescript("CREATE TABLE files(path TEXT PRIMARY KEY, mtime REAL, size INTEGER);"
+                          "CREATE VIRTUAL TABLE docs_fts USING fts5(title, body, tickets);")
+        old.close()
+        for q in (("dang", "nhap"), ("Da", "Nang"), ("diem", "danh"), ("điểm",)):
+            self.assertIn("LMS-61", self.cli("search", *q), q)
+        self.assertIn("timer.md", self.cli("search", "thoi", "gian"))
+
     def test_mcp_protocol(self):
         msgs = [
             {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},

@@ -83,6 +83,16 @@ claude plugin install keel@keel
 
 To update: `/plugin marketplace update keel`, then run `/keel:setup` → **Upgrade** in each project.
 
+### Recommended model for setup: Opus, effort high
+
+Setup reads your source docs, compares a previous setup and drafts `CONTEXT.md`, `ARCHITECTURE.md` and conventions from the code. That is analysis work, so run it with **Opus at high effort**:
+
+```bash
+claude --model opus --effort high        # then: /keel:setup
+```
+
+Or switch inside an open session with `/model opus` and `/effort high` before running `/keel:setup`. Once setup is done, switch back to your everyday model; the generated subagents already route work to haiku/sonnet/opus.
+
 Non-interactive or team presets:
 ```
 /keel:setup --preset team.json                 # team answers become the recommendations

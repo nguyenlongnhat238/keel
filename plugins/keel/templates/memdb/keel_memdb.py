@@ -21,7 +21,9 @@ import sqlite3
 import sys
 from pathlib import Path
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
+# FTS5 strips accents but "đ" is its own letter, so "diem" would never find "điểm": fold it ourselves
+FOLD = str.maketrans("đĐ", "dD")
 SOURCES = [("memory", "memories"), ("plan", "plans"), ("decision", "decisions")]
 KINDS = ["memory", "plan", "decision", "worklog"]
 MAX_BODY = 20_000_000  # WORKLOG grows forever; entries are split, so size is fine
@@ -66,8 +68,11 @@ class Index:
             CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
         """)
         try:
+            cols = [r[1] for r in self.c.execute("PRAGMA table_info(docs_fts)")]
+            if cols and "fold" not in cols:  # index from keel-memory 1.0: rebuild with the folded column
+                self.c.executescript("DROP TABLE docs_fts; DELETE FROM files; DELETE FROM docs;")
             self.c.execute("CREATE VIRTUAL TABLE IF NOT EXISTS docs_fts USING fts5("
-                           "title, body, tickets, tokenize='unicode61 remove_diacritics 2')")
+                           "title, body, tickets, fold, tokenize='unicode61 remove_diacritics 2')")
             self.fts = True
         except sqlite3.OperationalError:  # sqlite built without FTS5: fall back to LIKE
             self.fts = False
@@ -128,8 +133,8 @@ class Index:
                 cur = self.c.execute("INSERT INTO docs(kind,path,anchor,title,date,tickets,body) VALUES(?,?,?,?,?,?,?)",
                                      (kind, rel_, anchor, title, date, tickets, body))
                 if self.fts:
-                    self.c.execute("INSERT INTO docs_fts(rowid,title,body,tickets) VALUES(?,?,?,?)",
-                                   (cur.lastrowid, title, body, tickets))
+                    self.c.execute("INSERT INTO docs_fts(rowid,title,body,tickets,fold) VALUES(?,?,?,?,?)",
+                                   (cur.lastrowid, title, body, tickets, (title + "\n" + body).translate(FOLD)))
             self.c.execute("INSERT OR REPLACE INTO files VALUES(?,?,?)", (rel, st.st_mtime, st.st_size))
             changed += 1
         for rel in set(known) - seen:
@@ -167,18 +172,19 @@ class Index:
         rows = []
         if words and self.fts:
             for joiner in (" AND ", " OR "):  # all words first, then any word
-                match = joiner.join('"' + w.replace('"', "") + '"' for w in words)
+                match = joiner.join('"' + w.replace('"', "").translate(FOLD) + '"' for w in words)
                 sql = ("SELECT d.*, snippet(docs_fts, 1, '«', '»', '…', 14) AS snip FROM docs_fts "
                        "JOIN docs d ON d.id = docs_fts.rowid WHERE docs_fts MATCH ?"
-                       + "".join(" AND " + w for w in where) + " ORDER BY bm25(docs_fts, 5.0, 1.0, 3.0), d.date DESC LIMIT ?")
+                       + "".join(" AND " + w for w in where) + " ORDER BY bm25(docs_fts, 5.0, 1.0, 3.0, 1.0), d.date DESC LIMIT ?")
                 rows = list(self.c.execute(sql, [match] + args + [limit]))
                 if rows:
                     break
         elif words:
-            like = " AND ".join("(d.title LIKE ? OR d.body LIKE ?)" for _ in words)
+            like = " AND ".join("(d.title LIKE ? OR d.body LIKE ? OR replace(replace(d.body,'đ','d'),'Đ','D') LIKE ?)"
+                                for _ in words)
             sql = ("SELECT d.*, substr(d.body, 1, 160) AS snip FROM docs d WHERE " + like
                    + "".join(" AND " + w for w in where) + " ORDER BY d.date DESC LIMIT ?")
-            rows = list(self.c.execute(sql, [x for w in words for x in (f"%{w}%", f"%{w}%")] + args + [limit]))
+            rows = list(self.c.execute(sql, [x for w in words for x in (f"%{w}%", f"%{w}%", f"%{w.translate(FOLD)}%")] + args + [limit]))
         else:
             sql = ("SELECT d.*, substr(d.body, 1, 160) AS snip FROM docs d"
                    + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY d.date DESC, d.id DESC LIMIT ?")
