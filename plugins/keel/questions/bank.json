@@ -382,6 +382,68 @@
       },
       "questions": [
         {
+          "id": "D1",
+          "key": "docs.mode",
+          "header": {
+            "vi": "Tài liệu",
+            "en": "Source docs"
+          },
+          "question": {
+            "vi": "Source có sẵn {docs_count} tài liệu ({docs_list}). Đọc và tổng hợp vào .claude, ưu tiên làm nguồn context?",
+            "en": "The source already has {docs_count} documents ({docs_list}). Read and synthesise them into .claude as the primary context?"
+          },
+          "options": [
+            {
+              "value": "synthesize",
+              "label": {
+                "vi": "Đọc & tổng hợp",
+                "en": "Read & synthesise"
+              },
+              "desc": {
+                "vi": "Claude đọc tài liệu (cả docx/pdf), tổng hợp vào .claude/DOCS.md và dùng làm nguồn chính cho CONTEXT/ARCHITECTURE/convention",
+                "en": "Claude reads the docs (docx/pdf too), synthesises .claude/DOCS.md and uses them as the main source for CONTEXT/ARCHITECTURE/conventions"
+              }
+            },
+            {
+              "value": "index",
+              "label": {
+                "vi": "Chỉ lập danh mục",
+                "en": "Index only"
+              },
+              "desc": {
+                "vi": "Chỉ tạo danh mục tài liệu (đường dẫn + 1 dòng mô tả) để Claude biết chỗ tra",
+                "en": "Only a catalogue (path + one line) so Claude knows where to look"
+              }
+            },
+            {
+              "value": "skip",
+              "label": {
+                "vi": "Bỏ qua",
+                "en": "Skip"
+              },
+              "desc": {
+                "vi": "Không dùng tài liệu có sẵn",
+                "en": "Ignore the existing docs"
+              }
+            }
+          ],
+          "default": "synthesize",
+          "needs_text": {
+            "on": [
+              "synthesize",
+              "index"
+            ],
+            "key": "docs.digest",
+            "guide": "docs.digest"
+          },
+          "when": [
+            [
+              "scan.docs_found",
+              "truthy"
+            ]
+          ]
+        },
+        {
           "id": "Q4",
           "key": "context.summary_mode",
           "header": {
@@ -406,8 +468,8 @@
                 "en": "Use my draft"
               },
               "desc": {
-                "vi": "Bản nháp tóm tắt từ README/code đã in ở trên; có thể ghi chú để sửa",
-                "en": "Draft summarised from README/code shown above; add notes to adjust"
+                "vi": "Bản nháp tóm tắt từ tài liệu gốc/README/code đã in ở trên; có thể ghi chú để sửa",
+                "en": "Draft summarised from the source docs/README/code shown above; add notes to adjust"
               }
             },
             {
@@ -541,6 +603,17 @@
                 "vi": "Dùng khi .claude nằm trong một repository; tự thêm vào ignore",
                 "en": "Use when .claude is inside a repository; auto-ignored"
               }
+            },
+            {
+              "value": ".claude/docs",
+              "label": {
+                "vi": ".claude/docs/",
+                "en": ".claude/docs/"
+              },
+              "desc": {
+                "vi": "Gộp chung với setup trong .claude (cùng chế độ ẩn/push với .claude)",
+                "en": "Together with the setup inside .claude (hidden/pushed like .claude)"
+              }
             }
           ],
           "default_from": {
@@ -549,7 +622,86 @@
               "true": "claude-docs"
             },
             "else": "docs"
-          }
+          },
+          "when": [
+            {
+              "any": [
+                [
+                  "scan.docs_outside",
+                  "falsy"
+                ],
+                [
+                  "a.docs.mode",
+                  "!=",
+                  "synthesize"
+                ],
+                [
+                  "a.docs.cleanup",
+                  "==",
+                  "keep"
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "id": "D2",
+          "key": "docs.cleanup",
+          "header": {
+            "vi": "Dọn docs",
+            "en": "Docs folder"
+          },
+          "question": {
+            "vi": "Thư mục {docs_outside} không nằm trong repository nào và đã được tổng hợp vào .claude. Xử lý bản gốc thế nào?",
+            "en": "{docs_outside} is not inside any repository and has been synthesised into .claude. What should happen to the originals?"
+          },
+          "options": [
+            {
+              "value": "move",
+              "label": {
+                "vi": "Chuyển vào .claude/docs",
+                "en": "Move into .claude/docs"
+              },
+              "desc": {
+                "vi": "Gom bản gốc vào .claude/docs/source/ (vẫn đọc được khi cần chi tiết), root gọn lại; có backup",
+                "en": "Keep the originals in .claude/docs/source/ (still readable for details), tidy root; backed up"
+              }
+            },
+            {
+              "value": "keep",
+              "label": {
+                "vi": "Giữ nguyên",
+                "en": "Keep as is"
+              },
+              "desc": {
+                "vi": "Không đụng tới thư mục docs",
+                "en": "Leave the docs folder alone"
+              }
+            },
+            {
+              "value": "delete",
+              "label": {
+                "vi": "Xoá (có backup)",
+                "en": "Delete (backed up)"
+              },
+              "desc": {
+                "vi": "Xoá bản gốc sau khi ghi setup; bản sao nằm trong .claude/.backup/ để khôi phục",
+                "en": "Delete the originals after writing; a copy stays in .claude/.backup/ for restore"
+              }
+            }
+          ],
+          "default": "move",
+          "when": [
+            [
+              "a.docs.mode",
+              "==",
+              "synthesize"
+            ],
+            [
+              "scan.docs_outside",
+              "truthy"
+            ]
+          ]
         },
         {
           "id": "Q7",
@@ -2301,6 +2453,66 @@
           },
           "options_from": "plugins",
           "custom_to": "plugins.other"
+        },
+        {
+          "id": "Q28b",
+          "key": "vendor.mattpocock",
+          "multiSelect": true,
+          "header": {
+            "vi": "Skill Pocock",
+            "en": "Pocock skills"
+          },
+          "question": {
+            "vi": "Chép bộ skill chọn lọc của Matt Pocock (MIT) vào .claude/skills (sửa được, đi theo dự án, không cần cài plugin)?",
+            "en": "Copy Matt Pocock's curated skills (MIT) into .claude/skills (editable, travel with the project, no plugin needed)?"
+          },
+          "options": [
+            {
+              "value": "debug_tdd",
+              "label": {
+                "vi": "Debug & TDD",
+                "en": "Debug & TDD"
+              },
+              "desc": {
+                "vi": "diagnosing-bugs (vòng lặp tái hiện → giả thuyết → fix + regression test), tdd (test qua seam công khai, vertical slice)",
+                "en": "diagnosing-bugs (repro loop → hypotheses → fix + regression test), tdd (test through public seams, vertical slices)"
+              }
+            },
+            {
+              "value": "design",
+              "label": {
+                "vi": "Thiết kế & domain",
+                "en": "Design & domain"
+              },
+              "desc": {
+                "vi": "grilling/grill-me (phỏng vấn chốt quyết định), domain-modeling (glossary + ADR), codebase-design, improve-codebase-architecture",
+                "en": "grilling/grill-me (decision interview), domain-modeling (glossary + ADR), codebase-design, improve-codebase-architecture"
+              }
+            },
+            {
+              "value": "delivery",
+              "label": {
+                "vi": "Handoff & research",
+                "en": "Handoff & research"
+              },
+              "desc": {
+                "vi": "handoff (bàn giao sang session khác), research (tra nguồn gốc), prototype (prototype bỏ đi), writing-for-agents (viết CLAUDE.md/skill)",
+                "en": "handoff (to another session), research (primary sources), prototype (throwaway), writing-for-agents (CLAUDE.md/skills)"
+              }
+            }
+          ],
+          "default": [
+            "debug_tdd",
+            "design"
+          ],
+          "custom_to": "vendor.mattpocock_other",
+          "when": [
+            [
+              "a.plugins.selected",
+              "not_contains",
+              "mattpocock-skills"
+            ]
+          ]
         },
         {
           "id": "Q29",

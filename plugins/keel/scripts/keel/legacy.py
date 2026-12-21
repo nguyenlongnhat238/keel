@@ -235,3 +235,52 @@ def legacy_permissions(root, sources):
             ask += st["ask"]
             deny += st["deny"]
     return allow, ask, deny
+
+
+PRE_SKIP = {".cache", ".backup", "settings.local.json", "__pycache__"}
+
+
+def pre_backup_info(root, setup_exists):
+    """An existing .claude/ that keel did not create: offer a full copy before setup touches anything."""
+    c = Path(root) / ".claude"
+    if setup_exists or not c.is_dir():
+        return {"suggested": False}
+    files = [p for p in c.rglob("*") if p.is_file() and not (set(p.relative_to(c).parts) & PRE_SKIP)]
+    if not files:
+        return {"suggested": False}
+    return {"suggested": True, "files": len(files),
+            "extra": [n for n in ("CLAUDE.md", ".mcp.json", "CLAUDE.local.md") if (Path(root) / n).is_file()],
+            "existing_backups": sorted(e.name for e in Path(root).iterdir() if e.is_dir() and BACKUP_RE.match(e.name)
+                                       and e.name not in NOT_BACKUP)}
+
+
+def pre_backup(root, dry_run=True, stamp=None):
+    """Copy .claude/ (+ root CLAUDE.md/.mcp.json) to .claude.bk-<stamp>/; settings.local.json stays in place only."""
+    import datetime
+    root = Path(root)
+    stamp = stamp or datetime.datetime.now().strftime("%Y%m%d-%H%M")
+    dest = root / f".claude.bk-{stamp}"
+    c = root / ".claude"
+    plan = [p for p in c.rglob("*") if p.is_file() and not (set(p.relative_to(c).parts) & PRE_SKIP)]
+    extra = [root / n for n in ("CLAUDE.md", ".mcp.json", "CLAUDE.local.md") if (root / n).is_file()]
+    res = {"dry_run": dry_run, "to": dest.name, "files": len(plan) + len(extra),
+           "not_copied": [".claude/settings.local.json (secrets stay only in the original)"]
+           if (c / "settings.local.json").exists() else []}
+    if dry_run:
+        return res
+    if dest.exists():
+        raise SystemExit(f"{dest.name} already exists")
+    for p in plan:
+        t = dest / p.relative_to(c)
+        t.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(p, t)
+    for p in extra:
+        shutil.copy2(p, dest / p.name)
+    if (root / ".git").exists():  # never let the copy be committed by accident (local-only exclude)
+        ex = root / ".git" / "info" / "exclude"
+        ex.parent.mkdir(parents=True, exist_ok=True)
+        cur = ex.read_text() if ex.exists() else ""
+        if "/.claude.bk-*/" not in cur:
+            ex.write_text(cur + ("" if cur.endswith("\n") or not cur else "\n") + "/.claude.bk-*/\n")
+            res["excluded_in"] = ".git/info/exclude"
+    return res

@@ -50,6 +50,9 @@ Summary: branch from `{{git.base}}`, merge style {{git.merge}}, naming `{{git.br
 {{#if arch.adr}}
 - Architecture decisions (ADR): `.claude/decisions/`
 {{/if}}
+{{#if docs.used}}
+- Project documentation (synthesised from the source's own docs, **preferred over inference from code**): `.claude/DOCS.md`
+{{/if}}
 - Docs outside the repo: `{{docs_dir}}/`
 
 {{#if agents.enabled}}

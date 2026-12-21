@@ -50,6 +50,9 @@ Tóm tắt: branch tạo từ `{{git.base}}`, merge kiểu {{git.merge}}, đặt
 {{#if arch.adr}}
 - Quyết định kiến trúc (ADR): `.claude/decisions/`
 {{/if}}
+{{#if docs.used}}
+- Tài liệu dự án (tổng hợp từ tài liệu gốc của source, **ưu tiên hơn suy luận từ code**): `.claude/DOCS.md`
+{{/if}}
 - Tài liệu ngoài repo: `{{docs_dir}}/`
 
 {{#if agents.enabled}}

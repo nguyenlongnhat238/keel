@@ -1,0 +1,33 @@
+{
+  "repo": "https://github.com/mattpocock/skills",
+  "commit": "6634aff3416b6cd9cc6ac825ab68349096ff35eb",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2026 Matt Pocock",
+  "groups": {
+    "debug_tdd": [
+      "diagnosing-bugs",
+      "tdd"
+    ],
+    "design": [
+      "grilling",
+      "grill-me",
+      "grill-with-docs",
+      "domain-modeling",
+      "codebase-design",
+      "improve-codebase-architecture"
+    ],
+    "delivery": [
+      "handoff",
+      "research",
+      "prototype",
+      "writing-for-agents"
+    ]
+  },
+  "excluded": {
+    "code-review": "name clashes with Claude Code's built-in /code-review; needs its tracker setup",
+    "to-spec, to-tickets, triage, wayfinder, implement-spec": "need setup-matt-pocock-skills (its own issue-tracker config); keel has its own ticket flow",
+    "pr": "keel's /finish-task writes MR/PR text under the project's no-AI rules",
+    "git-guardrails-claude-code": "keel already enforces git safety with hooks + permissions",
+    "in-progress/*": "marked in progress upstream"
+  }
+}

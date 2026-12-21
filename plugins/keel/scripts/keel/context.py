@@ -1,5 +1,6 @@
 """Build the template rendering context from scan + answers."""
 import re
+from pathlib import Path
 
 from .scan import fill, load_stacks
 from .util import now, plugin_version, unflatten
@@ -99,6 +100,36 @@ def plugin_list(scan, vals, stacks):
     return out
 
 
+def _vendor_ctx(vals):
+    from .util import TEMPLATES, read_json
+    meta = read_json(TEMPLATES / "vendor/mattpocock-skills/VENDOR.json") or {"groups": {}}
+    groups = vals.get("vendor.mattpocock")
+    if groups is None:
+        groups = ["debug_tdd", "design"]
+    if isinstance(groups, str):
+        groups = [groups]
+    sel = vals.get("plugins.selected") or []
+    if "mattpocock-skills" in (sel if isinstance(sel, list) else [sel]):
+        groups = []  # the plugin already provides them; never install both
+    skills = [s for g in groups for s in meta["groups"].get(g, [])]
+    return {"mattpocock": skills, "any": bool(skills), "commit": meta.get("commit", "")[:7],
+            "domain": bool({"domain-modeling", "grill-with-docs", "improve-codebase-architecture"} & set(skills))}
+
+
+def _docs_ctx(scan, vals, mode, cleanup, outside):
+    items = []
+    for it in (scan.get("docs") or {}).get("items", []):
+        path, top = it["path"], it["path"].split("/", 1)[0]
+        if cleanup == "move" and top in outside and it["repo"] is None:
+            from .docsrc import moved_path
+            path = moved_path(it["path"], outside)
+        items.append(dict(it, shown_path=path, gone=cleanup == "delete" and top in outside and it["repo"] is None,
+                          where=it["repo"] or ("root" if not it["in_git"] else ".")))
+    return {"mode": mode, "used": mode in ("synthesize", "index"), "synthesize": mode == "synthesize",
+            "digest": vals.get("docs.digest"), "items": items, "cleanup": cleanup, "outside": outside,
+            "cleanup_active": cleanup in ("move", "delete")}
+
+
 def _legacy_ctx(scan, vals):
     mode = vals.get("legacy.mode", "none")
     inherit = mode in ("inherit", "other_path")
@@ -167,7 +198,14 @@ def build_context(scan, answers):
     root_is_git = bool(scan.get("root_is_git"))
     hide_claude = root_is_git and (no_ai or vals.get("security.push_claude") == "no")
     docs_dir = vals.get("docs.dir") or ("claude-docs" if root_is_git else "docs")
-    if docs_dir not in ("docs", "claude-docs"):
+    docs_mode = vals.get("docs.mode", "skip") if scan.get("docs_found") else "skip"
+    docs_cleanup = vals.get("docs.cleanup", "keep") if docs_mode == "synthesize" and scan.get("docs_outside") else "keep"
+    outside = [o["dir"] for o in (scan.get("docs") or {}).get("outside_repo_dirs", [])]
+    if (docs_cleanup in ("move", "delete") and docs_dir in outside) or (
+            vals.get("docs.cleanup") in ("move", "delete") and not scan.get("docs_outside") and docs_dir == "docs"
+            and not (Path(scan.get("root", ".")) / "docs").is_dir()):
+        docs_dir = ".claude/docs"  # the root docs folder goes away; keel's own docs live with the setup
+    if docs_dir not in ("docs", "claude-docs", ".claude/docs"):
         docs_dir = re.sub(r"[^\w./-]", "", str(docs_dir)).strip("/") or "docs"
     scaffold_roles = vals.get("scaffold.roles") or []
     scaffold = []
@@ -207,6 +245,7 @@ def build_context(scan, answers):
         "repo_count": len(repos),
         "multi_repo": len(repos) > 1,
         "docs_dir": docs_dir,
+        "docs": _docs_ctx(scan, vals, docs_mode, docs_cleanup, outside),
         "git": {
             "strategy": strategy,
             "strategy_custom": None if strategy in STRATEGIES else strategy,
@@ -285,6 +324,7 @@ def build_context(scan, answers):
         "scaffold_enabled": bool(scaffold),
         "plugins": plugin_list(scan, vals, stacks),
         "legacy": _legacy_ctx(scan, vals),
+        "vendor": _vendor_ctx(vals),
         "python": scan.get("python_cmd", "python3"),
     }
     return ctx

@@ -155,6 +155,8 @@ def eval_clause(ctx, clause):
         return val not in (expected or [])
     if op == "contains":
         return isinstance(val, (list, tuple, str)) and expected in val
+    if op == "not_contains":
+        return not (isinstance(val, (list, tuple, str)) and expected in val)
     if op == "gt":
         try:
             return float(val or 0) > float(expected)

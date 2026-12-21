@@ -1,5 +1,5 @@
 {
-  "template_version": "0.4.0",
+  "template_version": "0.5.0",
   "_doc": "mode: file (rendered template, tracked by hash) | copy (raw file, tracked) | once (created if absent, never touched again; workdata) | claude_md (file if absent/ours, managed block if foreign) | generated (built in python: settings, mcp, hooks config, ignore blocks). each: iterate a context list, bound as `r`. rename_on_conflict: offer pk-<name> on name clash.",
   "files": [
     {"src": "core/{lang}/CLAUDE.md.tmpl", "dest": "CLAUDE.md", "mode": "claude_md", "section": "root", "phase": "context", "keys": ["lang.*", "context.summary", "repos.*", "docs.dir", "security.*", "git.*", "agents.*", "workflow.*"]},
@@ -20,6 +20,7 @@
     {"src": "core/{lang}/plan-template.md.tmpl", "dest": ".claude/templates/plan.md", "mode": "file", "section": "plan", "phase": "workflow", "keys": ["workflow.plans"], "when": [["workflow.plans", "truthy"]]},
     {"src": "core/empty.tmpl", "dest": ".claude/memories/.gitkeep", "mode": "once", "section": "memory", "phase": "workflow", "keys": [], "when": [["workflow.memories", "truthy"]]},
     {"src": "core/empty.tmpl", "dest": ".claude/plans/.gitkeep", "mode": "once", "section": "plan", "phase": "workflow", "keys": [], "when": [["workflow.plans", "truthy"]]},
+    {"src": "core/{lang}/DOCS.md.tmpl", "dest": ".claude/DOCS.md", "mode": "file", "section": "docs", "phase": "context", "keys": ["docs.mode", "docs.digest", "docs.cleanup"], "when": [["docs.used", "truthy"]]},
     {"src": "core/{lang}/docs-README.md.tmpl", "dest": "{{docs_dir}}/README.md", "mode": "once", "section": "docs", "phase": "context", "keys": ["docs.dir"]},
     {"src": "core/{lang}/scaffold-spec.md.tmpl", "dest": "{{docs_dir}}/scaffold-spec.md", "mode": "file", "section": "scaffold", "phase": "repos", "keys": ["scaffold.*"], "when": [["scaffold_enabled", "truthy"]]},
 

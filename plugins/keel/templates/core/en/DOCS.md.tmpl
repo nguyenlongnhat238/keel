@@ -1,0 +1,17 @@
+# Project documentation (synthesised from the source)
+
+_Updated: {{today}}. The most trusted source on the business domain is the **original documents** below; when docs and code disagree, tell the user instead of picking one._
+
+{{#if docs.digest}}
+## Synthesis
+{{docs.digest}}
+
+{{/if}}
+## Catalogue of original documents
+| Document | Type | Belongs to | Content |
+|---|---|---|---|
+{{#each docs.items as d}}
+| {{#if d.gone}}~~`{{d.path}}`~~ (deleted after synthesis, copy in `.claude/.backup/`){{else}}`{{d.shown_path}}`{{/if}} | {{d.type}}{{#if d.sensitive}} · sensitive{{/if}} | {{d.where}} | {{d.title}} |
+{{/each}}
+
+Reading docx/pptx/xlsx: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" doc-text <file>` when the keel plugin is installed, or another tool; read PDFs directly with Read.

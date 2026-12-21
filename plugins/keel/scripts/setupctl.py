@@ -37,6 +37,16 @@ def main(argv=None):
     sub.add_parser("validate")
     sub.add_parser("preinstall-check")
     sub.add_parser("legacy", help="inventory of a previous Claude/AI setup + git history of it")
+    sp = sub.add_parser("pre-backup", help="copy an existing non-keel .claude/ to .claude.bk-<ts>/ before setup")
+    sp.add_argument("--yes", action="store_true")
+    sub.add_parser("docs", help="inventory of the source's own documentation, most important first")
+    sp = sub.add_parser("doc-text", help="plain text of a doc (md/txt/rst/docx/pptx/xlsx)")
+    sp.add_argument("path")
+    sp.add_argument("--max", type=int, default=60000)
+    sp = sub.add_parser("docs-cleanup", help="move/delete a root docs folder that is outside every repo (backup first)")
+    sp.add_argument("--mode", choices=["move", "delete"], required=True)
+    sp.add_argument("--dir", nargs="+", required=True)
+    sp.add_argument("--yes", action="store_true")
     sub.add_parser("phases")
     sp = sub.add_parser("next-phase")
     sp.add_argument("--include-deferred", action="store_true")
@@ -80,7 +90,36 @@ def main(argv=None):
         out = dict(sc)
         out["setup_exists"] = state_exists(root)
         out["legacy"] = {k: v for k, v in sc["legacy"].items() if k != "sources"}  # details: `legacy`
+        out["docs"] = {k: v for k, v in sc["docs"].items() if k != "items"}  # details: `docs`
+        from keel import legacy as lg
+        out["pre_backup"] = lg.pre_backup_info(root, out["setup_exists"])
         return emit(out)
+    if a.cmd == "pre-backup":
+        from keel import legacy as lg
+        if not lg.pre_backup_info(root, state_exists(root))["suggested"]:
+            return emit({"skipped": "no existing .claude/ that keel did not create"})
+        return emit(lg.pre_backup(root, dry_run=not a.yes))
+    if a.cmd == "docs":
+        return emit({"items": sc["docs"]["items"], "outside_repo_dirs": sc["docs"]["outside_repo_dirs"],
+                     "sensitive": sc["docs"]["sensitive"],
+                     "note": "Read text/PDF with Read; office files with doc-text. Never copy personal data, prices or "
+                             "bank details from sensitive docs into .claude unless the user asks."})
+    if a.cmd == "doc-text":
+        from keel import docsrc
+        path = a.path if os.path.isabs(a.path) else os.path.join(root, a.path)
+        return emit(docsrc.extract_text(path, a.max))
+    if a.cmd == "docs-cleanup":
+        from keel import docsrc
+        allowed = {o["dir"] for o in sc["docs"]["outside_repo_dirs"]}
+        bad = [d for d in a.dir if d not in allowed]
+        if bad:
+            raise SystemExit(f"refused: {bad} is not a docs folder outside every repository")
+        st = load_state(root)
+        res = docsrc.cleanup(root, a.mode, a.dir, st, dry_run=not a.yes)
+        if a.yes:
+            from keel.state import save_state
+            save_state(root, st)
+        return emit(res)
     if a.cmd == "legacy":
         from keel import legacy as lg
         outs, ctx = ops.generate(root, sc)

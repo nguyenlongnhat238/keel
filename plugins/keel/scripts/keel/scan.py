@@ -9,7 +9,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from . import gitdetect, legacy
+from . import docsrc, gitdetect, legacy
 from .util import TEMPLATES, read_json, read_text, slug_id
 
 SKIP_DIRS = {"node_modules", ".git", "vendor", "dist", "build", ".venv", "venv", "__pycache__", "target",
@@ -310,6 +310,12 @@ def _legacy(root, repos):
     return {"legacy_found": sm["found"], "legacy": dict(sm, sources=sources)}
 
 
+def _docs(root, repos):
+    items = docsrc.inventory(root, repos)
+    sm = docsrc.summary(items, root)
+    return {"docs_found": sm["found"], "docs_outside": bool(sm["outside_repo_dirs"]), "docs": dict(sm, items=items)}
+
+
 def python_cmd():
     if platform.system() == "Windows" and shutil.which("py") and not shutil.which("python3"):
         return "py -3"
@@ -351,6 +357,7 @@ def scan(root):
         "git_detected": gitdetect.aggregate({r["id"]: r.get("git_conventions") or {} for r in repos}),
         "existing": _existing(root),
         **_legacy(root, repos),
+        **_docs(root, repos),
         "tools": {t: bool(shutil.which(t)) for t in TOOLS},
         "platform": platform.system(),
         "python_cmd": python_cmd(),

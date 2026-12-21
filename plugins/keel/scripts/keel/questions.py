@@ -96,11 +96,17 @@ def is_ready(q, ctx, answers):
     for k in _referenced_answer_keys(q.get("when")):
         if k not in answers["values"]:
             return False
+    rest = []
     for c in q.get("when") or []:
-        if isinstance(c, dict) and "any" in c and not eval_when(ctx, [c]):
-            if any(k not in answers["values"] for k in _referenced_answer_keys(c["any"])):
-                return False  # may still become true once those questions are answered
-    return eval_when(ctx, q.get("when"))
+        if isinstance(c, dict) and "any" in c:
+            # a clause on an unanswered question is unknown, not true/false:
+            # the block is ready once a known clause holds, or once nothing is unknown
+            known = [x for x in c["any"] if all(k in answers["values"] for k in _referenced_answer_keys([x]))]
+            if known and eval_when(ctx, [{"any": known}]):
+                continue
+            return False  # either false for good, or waiting on an unanswered question
+        rest.append(c)
+    return eval_when(ctx, rest)
 
 
 # ------------------------------------------------------------------ options
@@ -248,6 +254,9 @@ def _fmt_vars(scan, item):
         "docker_files": ", ".join(scan.get("docker", {}).get("files", [])[:6]) or "—",
         "root": scan.get("root_name", ""),
         "legacy_list": (scan.get("legacy") or {}).get("list") or "—",
+        "docs_count": (scan.get("docs") or {}).get("count", 0),
+        "docs_list": (scan.get("docs") or {}).get("list") or "—",
+        "docs_outside": (scan.get("docs") or {}).get("outside_list") or "docs/",
     }
     if item:
         d.update({

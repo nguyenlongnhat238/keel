@@ -1,0 +1,17 @@
+# Tài liệu dự án (tổng hợp từ source)
+
+_Cập nhật: {{today}}. Nguồn tin cậy nhất về nghiệp vụ là **tài liệu gốc** bên dưới; khi tài liệu và code mâu thuẫn, báo lại cho người dùng thay vì tự chọn._
+
+{{#if docs.digest}}
+## Tổng hợp
+{{docs.digest}}
+
+{{/if}}
+## Danh mục tài liệu gốc
+| Tài liệu | Loại | Thuộc | Nội dung |
+|---|---|---|---|
+{{#each docs.items as d}}
+| {{#if d.gone}}~~`{{d.path}}`~~ (đã xoá sau khi tổng hợp, bản sao trong `.claude/.backup/`){{else}}`{{d.shown_path}}`{{/if}} | {{d.type}}{{#if d.sensitive}} · nhạy cảm{{/if}} | {{d.where}} | {{d.title}} |
+{{/each}}
+
+Đọc docx/pptx/xlsx: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" doc-text <file>` khi có plugin keel, hoặc mở bằng công cụ khác; PDF đọc trực tiếp bằng Read.

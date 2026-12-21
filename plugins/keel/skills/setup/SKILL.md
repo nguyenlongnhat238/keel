@@ -31,7 +31,12 @@ Run it with Bash as `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" --root 
 2. Arguments:
    - `--from <file> --yes` (non-interactive): `load-preset <file> --mode from`, `autofill`, then go to step 4 and apply with default decisions (`{}`); print the summary. No questions.
    - `--preset <file>`: `load-preset <file> --mode preset` (values become the recommended answers), then continue normally.
-3. If `scan.setup_exists`: run `status` and ask (AskUserQuestion, header "Setup"):
+3. **Existing `.claude/` not made by keel** (`scan.pre_backup.suggested`): before anything else, ask (AskUserQuestion, header "Backup", in the user's language), mentioning the file count and any `existing_backups`:
+   - **Back up first** (Recommended): copies `.claude/` and root `CLAUDE.md`/`.mcp.json` into `.claude.bk-<timestamp>/`.
+   - **No backup**: setup still never overwrites silently, and every file it modifies is backed up to `.claude/.backup/`.
+
+   On yes, run `pre-backup --yes` and report the folder name. `settings.local.json` is not copied (secrets stay only in the original), and on a git root the copy is excluded via `.git/info/exclude`. The legacy phase will then offer to compare with this copy.
+4. If `scan.setup_exists`: run `status` and ask (AskUserQuestion, header "Setup"):
    - **Continue** (Recommended when any phase is pending/partial/deferred): only unfinished phases.
    - **Edit part**: ask which phases (multiSelect; split the 11 phases over up to 3 questions in one call: `language, legacy, context, repos` / `security, git, tickets, docker` / `architecture, agents, workflow`), then `phase-reset --phase <ids…>`; previous answers become the recommendations.
    - **Start over**: follow the `/keel:setup-reset` flow (dry run → confirm → `reset --yes`), then start fresh.
@@ -41,6 +46,7 @@ Run it with Bash as `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" --root 
 ## 2. Phase loop
 Phases in order: `language, legacy, context, repos, security, git, tickets, docker, architecture, agents, workflow`.
 The `legacy` phase compares any previous Claude/AI setup (e.g. `.claude.bk`, an unmanaged `.claude/`, `AGENTS.md`) and its history with the new one; when it was used, its comparison is the primary source for every later draft (see `phases/legacy.md`).
+Trust order for every draft: the source's own documents (context phase, `docs`) → the previous setup (`legacy`) → inference from code. Report contradictions instead of silently choosing.
 When an option's description starts with "Detected in the source" / "Phát hiện từ source", the helper read it from the repos: mention that evidence in your one-line intro.
 Pick the next one with `next-phase` (`--include-deferred` when continuing; for a deferred phase run `phase-reset --phase <id> --only-deferred` first). For each phase:
 1. If `${CLAUDE_SKILL_DIR}/phases/<phase>.md` exists, Read it once: it says what to prepare (drafts, analyses, printed lists) **before** asking.
@@ -78,6 +84,7 @@ After the scaffold questions: `scaffold-plan`. Show the steps (cwd + command) an
 1. `post_actions`: list them. Run the ones with `commands` only after the user confirms (one AskUserQuestion, multiSelect, ≤4 per question). Things only the user can do, print as instructions:
    - `plugins` (has `commands`): the plugins/skills chosen in the agents phase. Include them in the confirmation question as "Install the chosen plugins now (project scope)". On yes, run each `claude plugin install <id>@<marketplace> --scope project` with Bash, then `claude plugin list --json` to verify. Report failures honestly, e.g. a marketplace that is not added: suggest `claude plugin marketplace add anthropics/claude-plugins-official`. LSP plugins also need the language server binary on PATH; say which one. Restart is needed to load them;
    - `mcp`: run `/mcp` to sign in;
+   - `docs_cleanup` (has `commands`): ask separately and plainly, e.g. "Move docs/ (N files) into .claude/docs/source?" or "Delete docs/ (N files)? A copy goes to .claude/.backup/". Run it only after `apply` succeeded and on an explicit yes. First run the same command without `--yes` to show the dry run;
    - `cli_auth`: `! gh auth login` / `! glab auth login`;
    - `sudo`: explain the chosen mode (`user_runs`: run `! sudo …` yourself; `sudoers`: show a `visudo` snippet limited to the exact commands the user names, never `ALL`; `askpass`: they set `SUDO_ASKPASS` in `.claude/settings.local.json` to a GUI helper such as `ssh-askpass`/`zenity`; never store a password).
 2. `validate`; report problems and warnings honestly.

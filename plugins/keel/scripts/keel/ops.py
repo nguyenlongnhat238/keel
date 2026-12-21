@@ -109,8 +109,33 @@ def generate(root, scan):
             if entry["mode"] != "once":
                 content = add_header(content, dest, entry["section"])
             outs.append(dict(meta, dest=dest, mode=entry["mode"], content=content))
+    outs += _vendor_outputs(ctx)
     outs += _carry_outputs(root, scan, ctx, outs)
     return outs, ctx
+
+
+def _vendor_outputs(ctx):
+    """Curated third-party skills copied into the project (with their licence notice)."""
+    skills = ctx["vendor"]["mattpocock"]
+    if not skills:
+        return []
+    base = TEMPLATES / "vendor/mattpocock-skills"
+    meta = {"section": "vendor", "phase": "agents", "keys": ["vendor.mattpocock"], "rename_on_conflict": False}
+    outs = []
+    for name in skills:
+        for f in sorted((base / name).rglob("*")):
+            if f.is_file():
+                rel = f.relative_to(base).as_posix()
+                dest = f".claude/skills/{rel}"
+                text = read_text(f)
+                outs.append(dict(meta, dest=dest, mode="copy", exec=f.suffix == ".sh",
+                                 content=add_header(text, dest, "vendor") if f.suffix == ".md" else text))
+    v = read_json(base / "VENDOR.json")
+    notice = (f"# Third-party notices\n\nThe following skills in `.claude/skills/` come from {v['repo']} "
+              f"(commit {v['commit'][:12]}), {v['copyright']}, under the MIT License:\n\n"
+              + "".join(f"- `{s}`\n" for s in skills) + "\n```\n" + read_text(base / "LICENSE") + "```\n")
+    outs.append(dict(meta, dest=".claude/THIRD-PARTY-NOTICES.md", mode="file", exec=False, content=notice))
+    return outs
 
 
 def _carry_outputs(root, scan, ctx, outs):
@@ -704,6 +729,12 @@ def post_actions(root, scan, ctx):
         acts.append({"kind": "mcp", "info": "Restart Claude Code and approve the project MCP servers from .mcp.json when asked "
                                             "(or run /mcp)" + (" and sign in (OAuth) to the ticket servers" if ctx["tickets"]["mcp"] else "")
                                             + (". keel-memory is local (SQLite, no network)." if ctx["workflow"]["memdb"] else "")})
+    if ctx["docs"]["cleanup_active"]:
+        mode = ctx["docs"]["cleanup"]
+        acts.append({"kind": "docs_cleanup", "confirm": True, "mode": mode, "dirs": ctx["docs"]["outside"],
+                     "info": ("Move the original docs into .claude/docs/source/" if mode == "move" else
+                              "Delete the original docs folder") + " (backed up to .claude/.backup/docs-<ts>/ first)",
+                     "commands": ['python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" --root "${CLAUDE_PROJECT_DIR}" docs-cleanup --mode %s --dir %s --yes' % (mode, " ".join(ctx["docs"]["outside"]))]})
     if ctx["workflow"]["memdb"]:
         acts.append({"kind": "memdb", "confirm": True, "info": "Build the history index now (also refreshed automatically on every search)",
                      "commands": [f'{ctx["python"]} .claude/memdb/keel_memdb.py index']})

@@ -15,6 +15,10 @@
 
 ## Worklog
 - Sau mỗi task, thêm một mục vào cuối `.claude/WORKLOG.md`: `## YYYY-MM-DD HH:mm, <ticket>, <tóm tắt>` kèm 1–5 dòng chi tiết.
+{{#if docs.used}}
+## Nguồn tin cậy
+- Về nghiệp vụ, yêu cầu, phạm vi: ưu tiên **tài liệu gốc của source** (`.claude/DOCS.md` và các file được liệt kê ở đó) → lịch sử dự án (memory, plan, worklog) → suy luận từ code. Khi chúng mâu thuẫn, nêu rõ và hỏi người dùng.
+{{/if}}
 {{#if workflow.start_task}}
 ## Bắt đầu một ticket
 - Khi user muốn **làm** một ticket (nhắc mã/link ticket và yêu cầu triển khai), làm theo `.claude/skills/start-task/SKILL.md` kể cả khi user không gõ `/start-task`. Các bước: đọc ticket, xem lịch sử, khám phá chỉ đọc, lập plan trong plan mode, và tạo branch chỉ sau khi plan được duyệt. Nếu user chỉ hỏi thông tin thì chỉ trả lời.
@@ -25,6 +29,11 @@
 - Trước khi bắt đầu task, khi gặp lỗi lạ hoặc khi cần biết "trước đây đã làm/quyết định gì": gọi `memory_search` (MCP `keel-memory`) theo ticket, từ khoá hoặc khoảng ngày; đọc chi tiết bằng `memory_get`. Chỉ đọc vài kết quả liên quan, không đọc tràn lan.
 - File vẫn là nguồn gốc: muốn thêm lịch sử thì **ghi file** (memories, plans, WORKLOG) như trên; index SQLite (`.claude/.cache/keel/memory.db`, gitignored) tự cập nhật, không ghi trực tiếp vào DB.
 - Thiếu MCP thì dùng CLI: `{{python}} .claude/memdb/keel_memdb.py search <từ khoá> [--ticket X] [--since YYYY-MM-DD]`.
+{{/if}}
+{{#if vendor.domain}}
+
+## Glossary & ADR (cho các skill domain-modeling / grill-with-docs / improve-codebase-architecture)
+- Khi các skill này nhắc tới `GLOSSARY.md`, dùng **`.claude/GLOSSARY.md`**; khi nhắc tới `docs/adr/`, dùng **`.claude/decisions/`** (cùng định dạng `0001-slug.md`). Tạo file khi có nội dung đầu tiên.
 {{/if}}
 {{#if agents.enabled}}
 

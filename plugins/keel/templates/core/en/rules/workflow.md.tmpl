@@ -15,6 +15,10 @@
 
 ## Worklog
 - After each task, append an entry to the end of `.claude/WORKLOG.md`: `## YYYY-MM-DD HH:mm, <ticket>, <summary>` followed by 1–5 lines of detail.
+{{#if docs.used}}
+## Sources of truth
+- For business rules, requirements and scope: prefer the **source's own documents** (`.claude/DOCS.md` and the files it lists) → project history (memories, plans, worklog) → inference from code. When they disagree, say so and ask the user.
+{{/if}}
 {{#if workflow.start_task}}
 ## Starting a ticket
 - When the user wants to **work on** a ticket (mentions a ticket id/link and asks for an implementation), follow `.claude/skills/start-task/SKILL.md` even without `/start-task`. The steps: read the ticket, check history, explore read-only, plan in plan mode, and create the branch only after the plan is approved. If they only ask about it, just answer.
@@ -25,6 +29,11 @@
 - Before starting a task, on an unfamiliar error, or to learn "what did we do/decide before": call `memory_search` (MCP `keel-memory`) by ticket, keywords or date range; read details with `memory_get`. Read only the few relevant hits.
 - Files remain the source: add history by **writing files** (memories, plans, WORKLOG) as above; the SQLite index (`.claude/.cache/keel/memory.db`, gitignored) refreshes itself; never write to the DB directly.
 - Without MCP, use the CLI: `{{python}} .claude/memdb/keel_memdb.py search <words> [--ticket X] [--since YYYY-MM-DD]`.
+{{/if}}
+{{#if vendor.domain}}
+
+## Glossary & ADRs (for the domain-modeling / grill-with-docs / improve-codebase-architecture skills)
+- When these skills mention `GLOSSARY.md`, use **`.claude/GLOSSARY.md`**; when they mention `docs/adr/`, use **`.claude/decisions/`** (same `0001-slug.md` format). Create the files lazily.
 {{/if}}
 {{#if agents.enabled}}
 

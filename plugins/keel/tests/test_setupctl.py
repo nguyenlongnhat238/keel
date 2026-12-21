@@ -613,5 +613,107 @@ class TicketContextTest(unittest.TestCase):
         self.assertIn("start-task/SKILL.md", (out / "files/.claude/rules/workflow.md").read_text())
 
 
+def make_docx(path, paras):
+    import zipfile
+    body = "".join(f"<w:p><w:r><w:t>{p}</w:t></w:r></w:p>" for p in paras)
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("word/document.xml", f'<w:document xmlns:w="x"><w:body>{body}</w:body></w:document>')
+
+
+class DocsVendorBackupTest(unittest.TestCase):
+    """Source docs are inventoried, read and synthesised; root docs/ can be moved; Pocock skills; pre-setup backup."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        r = self.root = self.tmp / "lms"
+        (r / "docs").mkdir(parents=True)
+        (r / "docs/dac-ta.md").write_text("# Đặc tả LMS\nVai trò: Admin, Học viên\n")
+        make_docx(r / "docs/hopdong.docx", ["HỢP ĐỒNG", "Phạm vi: quiz"])
+        api = r / "api"
+        (api / "docs").mkdir(parents=True)
+        sh(*GIT, "init", "-q", cwd=api)
+        (api / "README.md").write_text("# LMS API\n")
+        (api / "package.json").write_text('{"name":"api"}')
+        sh(*GIT, "add", ".", cwd=api)
+        sh(*GIT, "commit", "-qm", "init", cwd=api)
+        (r / ".claude/agents").mkdir(parents=True)
+        (r / ".claude/agents/helper.md").write_text("---\nname: helper\ndescription: x\n---\nx\n")
+        (r / ".claude/settings.local.json").write_text('{"env":{"T":"SECRET42"}}')
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def test_pre_backup(self):
+        info = ctl(self.root, "scan")["pre_backup"]
+        self.assertTrue(info["suggested"])
+        self.assertTrue(ctl(self.root, "pre-backup")["dry_run"])
+        res = ctl(self.root, "pre-backup", "--yes")
+        bk = self.root / res["to"]
+        self.assertTrue((bk / "agents/helper.md").is_file())
+        self.assertFalse((bk / "settings.local.json").exists())          # secrets are not duplicated
+        self.assertTrue((self.root / ".claude/agents/helper.md").is_file())  # original untouched
+        full_setup(self.root)
+        self.assertFalse(ctl(self.root, "scan")["pre_backup"]["suggested"])  # keel-managed now: never asked again
+
+    def test_docs_flow_and_move(self):
+        d = ctl(self.root, "docs")
+        paths = [i["path"] for i in d["items"]]
+        self.assertEqual(paths[:2], ["docs/dac-ta.md", "docs/hopdong.docx"])
+        self.assertIn("api/README.md", paths)
+        self.assertEqual(d["sensitive"], ["docs/hopdong.docx"])
+        self.assertEqual(d["outside_repo_dirs"], [{"dir": "docs", "files": 2}])
+        self.assertIn("Phạm vi: quiz", ctl(self.root, "doc-text", "docs/hopdong.docx")["text"])
+        ctl(self.root, "answer", "--phase", "language", stdin='{"answers":{"Q1":"Tiếng Việt"}}')
+        ctl(self.root, "autofill", "--phase", "language", "legacy")
+        b = [x["id"] for x in ctl(self.root, "questions", "--phase", "context")["batch"]]
+        self.assertIn("D1", b)
+        self.assertNotIn("Q6", b)                                          # waits for the docs decision
+        ctl(self.root, "answer", "--phase", "context", stdin=json.dumps(
+            {"answers": {"D1": "Đọc & tổng hợp"}, "texts": {"docs.digest": "Vai trò: Admin (docs/dac-ta.md)"}}))
+        ctl(self.root, "answer", "--phase", "context", stdin='{"answers":{"D2":"Chuyển vào .claude/docs"}}')
+        ctl(self.root, "autofill")
+        out = self.tmp / "stg"
+        plan = ctl(self.root, "plan", "--out", str(out))
+        docs_md = (out / "files/.claude/DOCS.md").read_text()
+        self.assertIn("Vai trò: Admin", docs_md)
+        self.assertIn("`.claude/docs/source/hopdong.docx` | docx · nhạy cảm", docs_md)
+        self.assertIn(".claude/DOCS.md", (out / "files/CLAUDE.md").read_text())
+        self.assertFalse((out / "files/docs/README.md").exists())          # keel's docs live in .claude/docs
+        act = next(a for a in plan["post_actions"] if a["kind"] == "docs_cleanup")
+        self.assertEqual(act["dirs"], ["docs"])
+        ctl(self.root, "apply", "--staging", str(out), stdin="{}")
+        ctl(self.root, "docs-cleanup", "--mode", "move", "--dir", "docs", "--yes")
+        self.assertFalse((self.root / "docs").exists())
+        self.assertTrue((self.root / ".claude/docs/source/hopdong.docx").is_file())
+        self.assertTrue(any(p.name.startswith("docs-") for p in (self.root / ".claude/.backup").iterdir()))
+        with self.assertRaises(AssertionError):
+            ctl(self.root, "docs-cleanup", "--mode", "delete", "--dir", "api", "--yes")  # repos are never touched
+        again = ctl(self.root, "plan", "--out", str(self.tmp / "stg2"))
+        self.assertEqual(set(again["summary"]) - {"unchanged", "skip"}, set())        # stable after the move
+
+    def test_pocock_skills(self):
+        ctl(self.root, "answer", "--phase", "language", stdin='{"answers":{"Q1":"English"}}')
+        ctl(self.root, "autofill")
+        out = self.tmp / "stg"
+        ctl(self.root, "plan", "--out", str(out))
+        f = out / "files/.claude"
+        for s in ("diagnosing-bugs", "tdd", "grilling", "domain-modeling", "codebase-design"):
+            self.assertTrue((f / "skills" / s / "SKILL.md").is_file(), s)
+        self.assertFalse((f / "skills/handoff").exists())                  # 'delivery' group is opt-in
+        ch = {c["dest"]: c for c in json.loads((out / "changes.json").read_text())["changes"]}
+        self.assertTrue(ch[".claude/skills/diagnosing-bugs/scripts/hitl-loop.template.sh"]["exec"])
+        notice = (f / "THIRD-PARTY-NOTICES.md").read_text()
+        self.assertIn("MIT License", notice)
+        self.assertIn("Matt Pocock", notice)
+        self.assertIn(".claude/GLOSSARY.md", (f / "rules/workflow.md").read_text())
+        # choosing the upstream plugin instead removes the copies (never both)
+        ctl(self.root, "phase-reset", "--phase", "agents")
+        ctl(self.root, "answer", "--phase", "agents", stdin='{"answers":{"Q28":["mattpocock-skills"]}}')
+        ctl(self.root, "autofill")
+        out2 = self.tmp / "stg2"
+        ctl(self.root, "plan", "--out", str(out2))
+        self.assertFalse((out2 / "files/.claude/skills/tdd").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

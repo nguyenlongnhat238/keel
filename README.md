@@ -24,9 +24,12 @@ Generated (depending on your answers):
 ├── .claude/
 │   ├── settings.json          permissions allow/ask/deny, hooks, attribution, enabledPlugins
 │   ├── CONTEXT.md  GIT.md  WORKLOG.md  DOCKER.md  ARCHITECTURE.md
+│   ├── DOCS.md                synthesis + catalogue of the project's own documents (source of truth)
 │   ├── rules/                 security, language, no-ai-attribution, workflow, <repo>-conventions (path-scoped)
 │   ├── agents/                explorer (haiku), planner (opus), coder (sonnet), reviewer, doc-writer
 │   ├── skills/                /start-task (plan mode), /finish-task, /sync-context
+│   │                          + curated Matt Pocock skills: diagnosing-bugs, tdd, grilling, domain-modeling…
+│   ├── THIRD-PARTY-NOTICES.md MIT notice for the vendored skills
 │   ├── memdb/                 keel-memory: SQLite FTS5 index + MCP server over memories/plans/WORKLOG
 │   ├── hooks/                 .env guard, secret scan (gitleaks or built-in), SessionStart, ticket detection, Stop reminder
 │   ├── templates/ memories/ plans/ decisions/
@@ -36,9 +39,24 @@ Generated (depending on your answers):
 
 ## Principles
 
+- **Your documents come first.** Setup inventories the docs already in the project: README, CONTRIBUTING, ARCHITECTURE, `docs/`, `wiki/`, `adr/`, `specs/`, OpenAPI files, and `.docx/.pptx/.xlsx/.pdf` (Office text is extracted with the stdlib). Claude reads the most useful ones and writes `.claude/DOCS.md`: a synthesis that cites its sources, contradictions it found, and a catalogue of every document. `CONTEXT.md`, `ARCHITECTURE.md` and the drafts take facts from those docs before guessing from code. Files that look sensitive (contracts, quotes, payroll, IDs) are used only for scope, never for personal or financial details. Trust order: source docs → previous setup → code.
+- **Optional clean-up of loose docs.** If a `docs/`-style folder sits at the root outside every git repo and has been synthesised, setup offers to **move** it into `.claude/docs/source/` (default), keep it, or delete it. This runs as a separate post-apply step with a dry run first and a backup in `.claude/.backup/docs-<ts>/`. Folders inside a repo are never touched.
+- **Backs up a hand-made `.claude/` first.** If the project already has a `.claude/` that keel did not create, setup first offers a full copy to `.claude.bk-<timestamp>/` (secrets such as `settings.local.json` are not copied). On a git root it is hidden via `.git/info/exclude`. A `.claude/` that keel manages is never asked about again.
 - **Learns from what exists.** Git questions recommend the branching, naming and commit style the repos already use, with evidence. A previous setup is compared with the new one, and its useful agents, skills, rules, memories, worklog and permissions are carried over. A previous setup can be an old `.claude.bk`, an unmanaged `.claude/`, `AGENTS.md`, `.cursorrules` and so on, plus its git history. Stale parts are dropped, and the key notes and history land in `CONTEXT.md`.
 - **Searchable work history.** Memories, plans, decisions and WORKLOG stay plain files, so they can be reviewed and diffed. A local SQLite FTS5 index makes them searchable by keyword, ticket and date range; accents are optional, so `thoi gian` finds `thời gian`. Claude queries it through the bundled `keel-memory` MCP server (stdio, stdlib only, no network). The index refreshes itself on every query, lives in `.claude/.cache/` (gitignored, rebuildable) and has secrets redacted. CLI: `python3 .claude/memdb/keel_memdb.py search <words> [--ticket X] [--since YYYY-MM-DD]`.
 - **Ticket-aware without commands.** When a prompt mentions a ticket id or link (Jira, GitLab, GitHub, Linear), a `UserPromptSubmit` hook injects related history from `keel-memory`, plus a pointer to the start-task flow. This happens once per ticket per session. Ticket prefixes are learned from git history, so `UTF-8` is never taken for a ticket. `/start-task` explores read-only, plans in real **plan mode** (approval via `ExitPlanMode`) and creates the branch only after approval.
+- **Curated skills from [mattpocock/skills](https://github.com/mattpocock/skills) (MIT).** These are skills, not agents. They are copied into `.claude/skills/` in groups you choose, and the upstream commit is pinned in `THIRD-PARTY-NOTICES.md`:
+  - *Debug & TDD* (default): `diagnosing-bugs`, `tdd`.
+  - *Design & domain* (default): `grilling`, `grill-me`, `grill-with-docs`, `domain-modeling`, `codebase-design`, `improve-codebase-architecture`, `prototype`. Their glossary and ADRs map to `.claude/GLOSSARY.md` and `.claude/decisions/`.
+  - *Handoff & research*: `handoff`, `research`, `writing-for-agents`.
+
+  Skipped on purpose:
+  - `code-review` clashes with the built-in `/code-review`.
+  - `to-spec`, `to-tickets`, `triage`, `wayfinder` and `implement-spec` need Matt's own tracker setup.
+  - `pr` and `git-guardrails` overlap with keel's git flow and hooks.
+  - Unfinished skills are left out.
+
+  If you pick the `mattpocock-skills` plugin instead, nothing is copied.
 - **Installs what you pick.** Chosen plugins and skills (superpowers, LSPs…) are installed at project scope after one confirmation.
 - **Never overwrites silently.** Existing `settings.json` and `.mcp.json` are merged additively. An existing `CLAUDE.md` gets a managed block. Name clashes offer rename (`pk-<name>`), skip or replace. Every change is backed up to `.claude/.backup/<timestamp>/`.
 - **Respects your edits.** Files are tracked by hash. If you edited a generated file and the template changed, you choose *keep mine*, *use new* or a *3-way merge*.
