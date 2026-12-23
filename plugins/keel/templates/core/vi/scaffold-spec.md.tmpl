@@ -1,22 +1,41 @@
-# Spec scaffold source code
+# Spec setup source code
 
-_Sinh lúc {{now}} từ câu trả lời của `/keel:setup`._
+_Sinh lúc {{now}} từ câu trả lời của `/keel:setup`. Code khởi đầu và convention đều theo spec này._
 
 {{#each scaffold as s}}
 ## {{s.name}} ({{s.role_label}})
-- Stack: {{s.stack_name}}
+- Stack: {{s.stack_name}}{{#if s.version_label}} · {{s.version_label}}{{/if}}
+{{#if s.runtime}}
+- Runtime: {{s.runtime}}
+{{/if}}
 - Package manager / build: {{s.pm}}
-- Cấu trúc thư mục: {{s.structure}}
+- Cấu trúc: {{s.structure}}
 - Test: {{s.test}}
 - Lint/format: {{s.linter}}
 {{#if s.orm}}
-- ORM / DB: {{s.orm}}
+- ORM: {{s.orm}}
+{{/if}}
+{{#if s.db}}
+- Database: {{s.db}}
 {{/if}}
 {{#if s.api}}
-- API style: {{s.api}}
+- Kiểu API: {{s.api}}
 {{/if}}
 {{#if s.auth}}
-- Auth: {{s.auth}}
+- Xác thực: {{s.auth}}
 {{/if}}
+{{#if s.libs_label}}
+- Thư viện: {{s.libs_label}}
+{{/if}}
+{{#if s.libs_extra}}
+- Package thêm: {{#each s.libs_extra as x}}`{{x}}`{{#if @last}}{{else}}, {{/if}}{{/each}}
+{{/if}}
+- Docker: {{#if s.docker == "compose"}}Dockerfile + docker-compose.yml{{/if}}{{#if s.docker == "dockerfile"}}Dockerfile{{/if}}{{#if s.docker == "no"}}không{{/if}}
 
 {{/each}}
+## Code khởi đầu (Claude viết sau khi chạy generator)
+- Entry point và config đọc từ biến môi trường (chỉ `.env.example`, không bao giờ `.env`).
+- Một route/trang health hoặc home, và một module mẫu theo đúng cấu trúc đã chọn.
+- Một test chạy pass, lint cấu hình theo công cụ đã chọn.
+- Một đoạn README ngắn với lệnh install/dev/test/lint.
+- Convention của repo (`.claude/rules/<repo>-conventions.md`) được rút ra từ code này.

@@ -1,16 +1,22 @@
 # Source code scaffold spec
 
-_Generated at {{now}} from the answers to `/keel:setup`._
+_Generated at {{now}} from the answers to `/keel:setup`. The starter code and the conventions follow this spec._
 
 {{#each scaffold as s}}
 ## {{s.name}} ({{s.role_label}})
-- Stack: {{s.stack_name}}
+- Stack: {{s.stack_name}}{{#if s.version_label}} · {{s.version_label}}{{/if}}
+{{#if s.runtime}}
+- Runtime: {{s.runtime}}
+{{/if}}
 - Package manager / build: {{s.pm}}
-- Directory structure: {{s.structure}}
+- Structure: {{s.structure}}
 - Test: {{s.test}}
 - Lint/format: {{s.linter}}
 {{#if s.orm}}
-- ORM / DB: {{s.orm}}
+- ORM: {{s.orm}}
+{{/if}}
+{{#if s.db}}
+- Database: {{s.db}}
 {{/if}}
 {{#if s.api}}
 - API style: {{s.api}}
@@ -18,5 +24,18 @@ _Generated at {{now}} from the answers to `/keel:setup`._
 {{#if s.auth}}
 - Auth: {{s.auth}}
 {{/if}}
+{{#if s.libs_label}}
+- Libraries: {{s.libs_label}}
+{{/if}}
+{{#if s.libs_extra}}
+- Extra packages: {{#each s.libs_extra as x}}`{{x}}`{{#if @last}}{{else}}, {{/if}}{{/each}}
+{{/if}}
+- Docker: {{#if s.docker == "compose"}}Dockerfile + docker-compose.yml{{/if}}{{#if s.docker == "dockerfile"}}Dockerfile{{/if}}{{#if s.docker == "no"}}none{{/if}}
 
 {{/each}}
+## Starter code (written by Claude after the generators ran)
+- Entry point and config from environment variables (`.env.example` only, never `.env`).
+- One health/home route or page, and one example module in the chosen structure.
+- One passing test, and lint configured with the chosen tool.
+- A short README section with install/dev/test/lint commands.
+- The repo conventions (`.claude/rules/<repo>-conventions.md`) are derived from this code.

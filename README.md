@@ -42,6 +42,14 @@ Generated (depending on your answers):
 - **Your documents come first.** Setup inventories the docs already in the project: README, CONTRIBUTING, ARCHITECTURE, `docs/`, `wiki/`, `adr/`, `specs/`, OpenAPI files, and `.docx/.pptx/.xlsx/.pdf` (Office text is extracted with the stdlib). Claude reads the most useful ones and writes `.claude/DOCS.md`: a synthesis that cites its sources, contradictions it found, and a catalogue of every document. `CONTEXT.md`, `ARCHITECTURE.md` and the drafts take facts from those docs before guessing from code. Files that look sensitive (contracts, quotes, payroll, IDs) are used only for scope, never for personal or financial details. Trust order: source docs → previous setup → code.
 - **Optional clean-up of loose docs.** If a `docs/`-style folder sits at the root outside every git repo and has been synthesised, setup offers to **move** it into `.claude/docs/source/` (default), keep it, or delete it. This runs as a separate post-apply step with a dry run first and a backup in `.claude/.backup/docs-<ts>/`. Folders inside a repo are never touched.
 - **Backs up a hand-made `.claude/` first.** If the project already has a `.claude/` that keel did not create, setup first offers a full copy to `.claude.bk-<timestamp>/` (secrets such as `settings.local.json` are not copied). On a git root it is hidden via `.git/info/exclude`. A `.claude/` that keel manages is never asked about again.
+- **Plans the source code when there is none yet.** If no repo has code (an empty folder, or repos holding only a README), setup offers to plan the source first. For each part (backend, web, mobile, shared) it asks:
+  - language and framework (Django, FastAPI, Flask, NestJS, Express, Next.js, React, Vue…);
+  - package manager, and runtime and framework versions;
+  - folder structure, test framework and linter;
+  - ORM, database, API style and auth;
+  - extra libraries, and Docker.
+
+  The answers become concrete commands: the official generator, one install command per dependency group, and the structure folders. You confirm them before anything runs, and an existing empty repo is filled without overwriting its files. A Sonnet subagent then writes the starter code: config from env, a health route, an example module, a passing test and the lint setup. After that comes the first commit, then a rescan. The repo conventions are derived from that skeleton, and the choices are kept in `scaffold-spec.md`.
 - **Learns from what exists.** Git questions recommend the branching, naming and commit style the repos already use, with evidence. A previous setup is compared with the new one, and its useful agents, skills, rules, memories, worklog and permissions are carried over. A previous setup can be an old `.claude.bk`, an unmanaged `.claude/`, `AGENTS.md`, `.cursorrules` and so on, plus its git history. Stale parts are dropped, and the key notes and history land in `CONTEXT.md`.
 - **Searchable work history, stored the way you choose.** Setup prints a comparison table, then asks how memories, plans and the worklog are kept:
 
@@ -134,7 +142,7 @@ plugins/keel/
 └── tests/             unittest suites (setup lifecycle + hooks)
 ```
 
-Supported stack detection and scaffolding covers Node, NestJS, Next.js, React/Vue (Vite), Go, Python, FastAPI, Django, Spring Boot, Laravel, .NET and Flutter. Stacks are plain JSON files in `templates/stacks/`, so adding one is easy.
+Stack detection covers Django, FastAPI, Flask, NestJS, Express, Next.js, React and Vue (Vite), Spring Boot, .NET, Go, Laravel, Flutter and generic Node/Python. Each stack is a plain JSON file in `templates/stacks/` that lists its generators per package manager, runtime and framework versions, suggested libraries, the packages behind every choice, and the folders of each structure. Adding a stack needs no code.
 
 ## Development
 

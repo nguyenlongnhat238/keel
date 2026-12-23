@@ -34,15 +34,25 @@
   "package_managers": [
     {
       "id": "uv",
-      "lockfile": "uv.lock"
+      "lockfile": "uv.lock",
+      "add": "uv add",
+      "add_dev": "uv add --dev",
+      "run": "uv run"
     },
     {
       "id": "poetry",
-      "lockfile": "poetry.lock"
+      "lockfile": "poetry.lock",
+      "add": "poetry add",
+      "add_dev": "poetry add --group dev",
+      "run": "poetry run"
     },
     {
       "id": "pip",
-      "lockfile": "requirements.txt"
+      "lockfile": "requirements.txt",
+      "add": ".venv/bin/pip install",
+      "add_dev": ".venv/bin/pip install",
+      "run": ".venv/bin/",
+      "after_add": ".venv/bin/pip freeze > requirements.txt"
     }
   ],
   "commands": {
@@ -110,7 +120,8 @@
       "clean architecture"
     ],
     "test_frameworks": [
-      "pytest"
+      "pytest",
+      "pytest + pytest-asyncio"
     ],
     "linters": [
       "ruff",
@@ -125,14 +136,192 @@
       "REST",
       "GraphQL"
     ],
-    "requires": [
-      "uv"
+    "requires": [],
+    "post": [],
+    "notes": "Claude adds app/main.py, settings, a health route and a test.",
+    "generators": {
+      "uv": "uv init --app --python {{runtime}} {{name}}",
+      "poetry": "mkdir {{name}} && cd {{name}} && poetry init -n --python \"^{{runtime}}\"",
+      "pip": "mkdir {{name}} && cd {{name}} && python3 -m venv .venv && echo {{runtime}} > .python-version"
+    },
+    "framework_deps": [
+      "fastapi[standard]{{fw_spec}}"
     ],
-    "generator": "uv init {{name}}",
-    "post": [
-      "uv add \"fastapi[standard]\"",
-      "uv add --dev pytest httpx ruff"
+    "runtimes": [
+      {
+        "id": "3.13",
+        "label": "Python 3.13",
+        "desc": "Stable, widest library support"
+      },
+      {
+        "id": "3.14",
+        "label": "Python 3.14",
+        "desc": "Newest; check that every library supports it"
+      },
+      {
+        "id": "3.12",
+        "label": "Python 3.12",
+        "desc": "Older, longest support from libraries"
+      }
     ],
-    "notes": "Creates a bare uv project then adds FastAPI; you must add app/main.py."
+    "versions": [
+      {
+        "id": "latest",
+        "label": "Latest stable",
+        "vars": {
+          "fw_spec": ""
+        }
+      }
+    ],
+    "libraries": [
+      {
+        "id": "settings",
+        "label": "pydantic-settings",
+        "desc": "Typed settings from environment variables",
+        "deps": [
+          "pydantic-settings"
+        ],
+        "default": true
+      },
+      {
+        "id": "celery",
+        "label": "Celery + Redis",
+        "desc": "Background jobs",
+        "deps": [
+          "celery",
+          "redis"
+        ]
+      },
+      {
+        "id": "structlog",
+        "label": "structlog",
+        "desc": "Structured logging",
+        "deps": [
+          "structlog"
+        ]
+      },
+      {
+        "id": "sentry",
+        "label": "sentry-sdk",
+        "desc": "Error tracking",
+        "deps": [
+          "sentry-sdk[fastapi]"
+        ]
+      },
+      {
+        "id": "tenacity",
+        "label": "tenacity",
+        "desc": "Retries for outbound calls",
+        "deps": [
+          "tenacity"
+        ]
+      }
+    ],
+    "adds": {
+      "orm:sqlalchemy": {
+        "deps": [
+          "sqlalchemy",
+          "alembic"
+        ]
+      },
+      "orm:sqlmodel": {
+        "deps": [
+          "sqlmodel",
+          "alembic"
+        ]
+      },
+      "orm:tortoise-orm": {
+        "deps": [
+          "tortoise-orm",
+          "aerich"
+        ]
+      },
+      "test:pytest": {
+        "dev": [
+          "pytest",
+          "httpx"
+        ]
+      },
+      "test:pytest + pytest-asyncio": {
+        "dev": [
+          "pytest",
+          "pytest-asyncio",
+          "httpx"
+        ]
+      },
+      "linter:ruff": {
+        "dev": [
+          "ruff"
+        ]
+      },
+      "linter:ruff + mypy": {
+        "dev": [
+          "ruff",
+          "mypy"
+        ]
+      },
+      "api:GraphQL": {
+        "deps": [
+          "strawberry-graphql[fastapi]"
+        ]
+      },
+      "auth:jwt": {
+        "deps": [
+          "pyjwt",
+          "pwdlib[argon2]"
+        ]
+      },
+      "auth:oidc": {
+        "deps": [
+          "authlib",
+          "itsdangerous"
+        ]
+      },
+      "auth:session": {
+        "deps": [
+          "itsdangerous"
+        ]
+      },
+      "db:postgresql": {
+        "deps": [
+          "psycopg[binary]"
+        ]
+      },
+      "db:mysql": {
+        "deps": [
+          "pymysql"
+        ]
+      },
+      "db:sqlite": {},
+      "db:mongodb": {
+        "deps": [
+          "pymongo"
+        ]
+      }
+    },
+    "dirs": {
+      "routers + services": [
+        "app/api/routers",
+        "app/services",
+        "app/schemas",
+        "app/models",
+        "app/core",
+        "app/db",
+        "tests"
+      ],
+      "domain modules": [
+        "app/modules",
+        "app/core",
+        "app/db",
+        "tests"
+      ],
+      "clean architecture": [
+        "app/domain",
+        "app/application",
+        "app/infrastructure",
+        "app/presentation",
+        "tests"
+      ]
+    }
   }
 }

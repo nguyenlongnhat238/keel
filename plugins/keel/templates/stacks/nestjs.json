@@ -15,15 +15,21 @@
   "package_managers": [
     {
       "id": "pnpm",
-      "lockfile": "pnpm-lock.yaml"
+      "lockfile": "pnpm-lock.yaml",
+      "add": "pnpm add",
+      "add_dev": "pnpm add -D"
     },
     {
       "id": "npm",
-      "lockfile": "package-lock.json"
+      "lockfile": "package-lock.json",
+      "add": "npm install",
+      "add_dev": "npm install -D"
     },
     {
       "id": "yarn",
-      "lockfile": "yarn.lock"
+      "lockfile": "yarn.lock",
+      "add": "yarn add",
+      "add_dev": "yarn add -D"
     }
   ],
   "commands": {
@@ -85,11 +91,11 @@
       "clean architecture"
     ],
     "test_frameworks": [
-      "jest",
+      "jest (default)",
       "vitest"
     ],
     "linters": [
-      "eslint + prettier",
+      "eslint + prettier (default)",
       "biome"
     ],
     "orm": [
@@ -105,8 +111,198 @@
     "requires": [
       "node"
     ],
-    "generator": "npx -y @nestjs/cli@latest new {{name}} --package-manager {{pm}} --skip-git",
+    "generator": "npx -y @nestjs/cli@{{tag}} new {{name}} --package-manager {{pm}} --skip-git",
     "post": [],
-    "notes": "Interactive prompt is skipped by --package-manager; requires Node 20+."
+    "notes": "Interactive prompt is skipped by --package-manager; requires Node 20+.",
+    "vars": {
+      "tag": "latest"
+    },
+    "runtimes": [
+      {
+        "id": "24",
+        "label": "Node.js 24 LTS",
+        "desc": "Current LTS"
+      },
+      {
+        "id": "22",
+        "label": "Node.js 22 LTS",
+        "desc": "Previous LTS (maintenance)"
+      }
+    ],
+    "runtime_cmd": "echo {{runtime}} > .nvmrc",
+    "versions": [
+      {
+        "id": "latest",
+        "label": "Latest stable",
+        "vars": {
+          "tag": "latest"
+        }
+      }
+    ],
+    "libraries": [
+      {
+        "id": "config",
+        "label": "@nestjs/config",
+        "desc": "Typed config from environment variables",
+        "deps": [
+          "@nestjs/config"
+        ],
+        "default": true
+      },
+      {
+        "id": "validation",
+        "label": "class-validator",
+        "desc": "DTO validation (with class-transformer)",
+        "deps": [
+          "class-validator",
+          "class-transformer"
+        ],
+        "default": true
+      },
+      {
+        "id": "swagger",
+        "label": "@nestjs/swagger",
+        "desc": "OpenAPI docs",
+        "deps": [
+          "@nestjs/swagger"
+        ],
+        "default": true
+      },
+      {
+        "id": "throttler",
+        "label": "@nestjs/throttler",
+        "desc": "Rate limiting",
+        "deps": [
+          "@nestjs/throttler"
+        ]
+      },
+      {
+        "id": "queue",
+        "label": "BullMQ",
+        "desc": "Background jobs on Redis",
+        "deps": [
+          "@nestjs/bullmq",
+          "bullmq"
+        ]
+      }
+    ],
+    "adds": {
+      "orm:prisma": {
+        "deps": [
+          "@prisma/client"
+        ],
+        "dev": [
+          "prisma"
+        ]
+      },
+      "orm:typeorm": {
+        "deps": [
+          "@nestjs/typeorm",
+          "typeorm"
+        ]
+      },
+      "orm:drizzle": {
+        "deps": [
+          "drizzle-orm"
+        ],
+        "dev": [
+          "drizzle-kit"
+        ]
+      },
+      "orm:mikro-orm": {
+        "deps": [
+          "@mikro-orm/core",
+          "@mikro-orm/nestjs"
+        ]
+      },
+      "test:vitest": {
+        "dev": [
+          "vitest",
+          "unplugin-swc",
+          "@swc/core"
+        ]
+      },
+      "linter:biome": {
+        "dev": [
+          "@biomejs/biome"
+        ]
+      },
+      "api:GraphQL": {
+        "deps": [
+          "@nestjs/graphql",
+          "@nestjs/apollo",
+          "@apollo/server",
+          "graphql"
+        ]
+      },
+      "auth:jwt": {
+        "deps": [
+          "@nestjs/passport",
+          "passport",
+          "passport-jwt",
+          "@nestjs/jwt"
+        ],
+        "dev": [
+          "@types/passport-jwt"
+        ]
+      },
+      "auth:session": {
+        "deps": [
+          "express-session"
+        ],
+        "dev": [
+          "@types/express-session"
+        ]
+      },
+      "auth:oidc": {
+        "deps": [
+          "@nestjs/passport",
+          "passport",
+          "openid-client"
+        ]
+      },
+      "db:postgresql": {
+        "deps": [
+          "pg"
+        ],
+        "dev": [
+          "@types/pg"
+        ]
+      },
+      "db:mysql": {
+        "deps": [
+          "mysql2"
+        ]
+      },
+      "db:sqlite": {
+        "deps": [
+          "better-sqlite3"
+        ]
+      },
+      "db:mongodb": {
+        "deps": [
+          "mongoose"
+        ]
+      }
+    },
+    "dirs": {
+      "feature modules": [
+        "src/modules",
+        "src/common",
+        "src/config"
+      ],
+      "layered": [
+        "src/controllers",
+        "src/services",
+        "src/repositories",
+        "src/common"
+      ],
+      "clean architecture": [
+        "src/domain",
+        "src/application",
+        "src/infrastructure",
+        "src/presentation"
+      ]
+    }
   }
 }

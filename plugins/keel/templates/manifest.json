@@ -1,5 +1,5 @@
 {
-  "template_version": "0.6.0",
+  "template_version": "0.7.0",
   "_doc": "mode: file (rendered template, tracked by hash) | copy (raw file, tracked) | once (created if absent, never touched again; workdata) | claude_md (file if absent/ours, managed block if foreign) | generated (built in python: settings, mcp, hooks config, ignore blocks). each: iterate a context list, bound as `r`. rename_on_conflict: offer pk-<name> on name clash.",
   "files": [
     {"src": "core/{lang}/CLAUDE.md.tmpl", "dest": "CLAUDE.md", "mode": "claude_md", "section": "root", "phase": "context", "keys": ["lang.*", "context.summary", "repos.*", "docs.dir", "security.*", "git.*", "agents.*", "workflow.*"]},

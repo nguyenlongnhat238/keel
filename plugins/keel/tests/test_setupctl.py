@@ -298,28 +298,98 @@ class EmptyAndScaffoldTest(unittest.TestCase):
     def test_empty_defers_repo_phase(self):
         full_setup(self.root)
         phases = {p["id"]: p["status"] for p in ctl(self.root, "phases")}
-        self.assertEqual(phases["repos"], "deferred")
+        self.assertEqual(phases["repos"], "deferred")                            # autofill never plans a scaffold
         self.assertEqual(ctl(self.root, "next-phase", "--include-deferred")["phase"], "repos")
         self.assertIsNone(ctl(self.root, "next-phase")["phase"])
 
-    def test_scaffold_questions_and_plan(self):
+    def drive(self, answers, phase="repos"):
+        """Answer batches until the phase is done; unanswered questions take their defaults. Returns asked ids."""
+        seen = {}
+        for _ in range(20):
+            q = ctl(self.root, "questions", "--phase", phase)
+            if not q["batch"]:
+                return seen
+            for b in q["batch"]:
+                seen[b["id"]] = b
+            ids = [b["id"] for b in q["batch"]]
+            ctl(self.root, "answer", "--phase", phase, stdin=json.dumps(
+                {"answers": {k: answers[k] for k in ids if k in answers}, "skip": [k for k in ids if k not in answers]}))
+        raise AssertionError("phase did not finish")
+
+    def start(self):
         ctl(self.root, "answer", "--phase", "language", stdin=json.dumps({"answers": {"Q1": "English"}}))
-        ctl(self.root, "autofill", "--phase", "language", "context")
+        ctl(self.root, "autofill", "--phase", "language", "legacy", "context")
+
+    def test_scaffold_questions_and_plan(self):
+        self.start()
         q = ctl(self.root, "questions", "--phase", "repos")
         self.assertEqual([b["id"] for b in q["batch"]], ["Q10"])
-        q = ctl(self.root, "answer", "--phase", "repos", stdin=json.dumps({"answers": {"Q10": "Scaffold source first"}}))
-        self.assertTrue({"S1", "S2"} <= {b["id"] for b in q["batch"]})
-        q = ctl(self.root, "answer", "--phase", "repos", stdin=json.dumps({"answers": {"S1": "Multi-repo (Recommended)",
-                                                                                         "S2": "Backend API, Web frontend"}}))
-        self.assertTrue({"S3@backend", "S3@web"} <= {b["id"] for b in q["batch"]})
-        stacks = {b["id"]: [o["label"] for o in b["ask"]["options"]] for b in q["batch"]}
-        self.assertIn("NestJS", " ".join(stacks["S3@backend"]))
-        self.assertIn("Next.js", " ".join(stacks["S3@web"]))
-        ctl(self.root, "autofill", "--phase", "repos")
+        self.assertTrue(q["batch"][0]["ask"]["options"][0]["label"].startswith("Plan & set up source"))  # recommended
+        seen = self.drive({"Q10": "Plan & set up source", "S1": "Multi-repo", "S2": ["Backend API", "Web frontend"],
+                           "S3l@backend": "Node.js (TypeScript)", "S3@backend": "Express", "S3@web": "Next.js",
+                           "S5v@backend": "Express 4", "S11l@backend": ["zod", "pino"], "S12": "No"})
+        langs = [o["label"] for o in seen["S3l@backend"]["ask"]["options"]]
+        self.assertEqual(langs[:2], ["Python (Recommended)", "Node.js (TypeScript)"])
+        self.assertEqual({o["label"].replace(" (Recommended)", "") for o in seen["S3@backend"]["ask"]["options"]},
+                         {"NestJS", "Express"})                                   # filtered by the chosen language
+        self.assertNotIn("S5v@web" if False else "S9d@web", seen)                # database only for backends
         sp = ctl(self.root, "scaffold-plan")
-        cmds = [s["cmd"] for s in sp["steps"] if s.get("cmd")]
-        self.assertTrue(any("frontend" in c for c in cmds), cmds)
-        self.assertTrue(any("git init" in c for c in cmds))
+        cmds = [s["cmd"] for s in sp["steps"]]
+        self.assertTrue(any("create-next-app@latest frontend" in c for c in cmds), cmds)
+        add = next(c for c in cmds if c.startswith("pnpm add 'express@^4'"))
+        for pkg in ("zod", "pino-http", "pg", "@prisma/client", "jsonwebtoken"):           # libs + default ORM/DB/auth
+            self.assertIn(pkg, add.split())
+        self.assertTrue(any(c.startswith("pnpm add -D typescript tsx") for c in cmds))
+        self.assertIn("mkdir -p src/routes src/controllers src/services src/middlewares src/config tests", cmds)
+        self.assertEqual([f["cwd"] for f in sp["finish"]], ["backend", "frontend"])
+        self.assertTrue(all("git init" in f["cmd"] for f in sp["finish"]))
+        self.assertEqual(sp["starter"][0]["commands"]["test"], "pnpm test")
+
+    def test_fastapi_choices_become_commands(self):
+        self.start()
+        seen = self.drive({"Q10": "Plan & set up source", "S2": ["Backend API"], "S3l@backend": "Python",
+                           "S3@backend": "FastAPI", "S5r@backend": "Python 3.12", "S9@backend": "sqlmodel",
+                           "S9d@backend": "MySQL / MariaDB", "S11@backend": "Not yet",
+                           "S11l@backend": "pydantic-settings, httpx, rm -rf /", "S12": "No"})
+        self.assertNotIn("S5v@backend", seen)                                    # one version only: not asked
+        sp = ctl(self.root, "scaffold-plan")
+        cmds = [s["cmd"] for s in sp["steps"]]
+        self.assertEqual(cmds[0], "uv init --app --python 3.12 backend")
+        add = next(c for c in cmds if c.startswith("uv add ") and "--dev" not in c)
+        self.assertEqual(add, "uv add 'fastapi[standard]' sqlmodel alembic pymysql pydantic-settings httpx")
+        self.assertTrue(any("ignored package names" in p and "rm -rf /" in p for p in sp["problems"]))
+        out = self.tmp / "stg"
+        ctl(self.root, "autofill")
+        ctl(self.root, "plan", "--out", str(out))
+        spec = next(out.rglob("scaffold-spec.md")).read_text()
+        self.assertIn("sqlmodel", spec)
+        self.assertIn("pydantic-settings", spec)
+        self.assertIn("`httpx`", spec)
+
+    def test_typed_language_alias(self):
+        self.start()
+        seen = self.drive({"Q10": "Plan & set up source", "S2": ["Backend API"], "S3l@backend": "php", "S12": "No"})
+        self.assertEqual(ctl(self.root, "scaffold-plan")["starter"][0]["stack"], "Laravel")
+        self.assertIn("S3@backend", seen)
+
+    def test_empty_repo_gets_scaffold_and_merge(self):
+        repo = self.root / "api"
+        repo.mkdir()
+        sh(*GIT, "init", "-q", cwd=repo)
+        (repo / "README.md").write_text("# api\n")
+        scan = ctl(self.root, "scan")
+        self.assertEqual((scan["repo_count"], scan["code_repo_count"]), (1, 0))
+        self.start()
+        seen = self.drive({"Q10": "Plan & set up source", "S2": ["Backend API"], "S3l@backend": "Python",
+                           "S3@backend": "Flask", "S4@backend": "api", "S12": "No"})
+        self.assertNotIn("Q9", seen)                                             # nothing to analyse yet
+        self.assertEqual(seen["S4@backend"]["ask"]["options"][0]["label"], "api (Recommended)")
+        sp = ctl(self.root, "scaffold-plan")
+        cmds = [s["cmd"] for s in sp["steps"]]
+        self.assertTrue(cmds[0].startswith("mkdir -p .keel-scaffold && cd .keel-scaffold && uv init --app"))
+        self.assertEqual(cmds[-1], "cp -Rn .keel-scaffold/api/. api/ && rm -rf .keel-scaffold")
+        self.assertTrue(any(c.startswith("mkdir -p app/blueprints") for c in cmds))
+        self.assertEqual(sp["finish"][0]["cmd"], 'git add -A && git commit -m "chore: initial scaffold"')  # no re-init
 
     def test_preset_roundtrip(self):
         full_setup(self.root)

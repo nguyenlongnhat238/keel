@@ -19,7 +19,7 @@ CTL='python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" --root "${CLAUDE_PROJEC
 Run it with Bash as `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" --root "${CLAUDE_PROJECT_DIR}" <command>`. Every command prints JSON. Commands that take input read JSON from stdin; pass it with a quoted heredoc (`<<'JSON' … JSON`). If `${CLAUDE_PLUGIN_ROOT}` is not expanded, use `${CLAUDE_SKILL_DIR}/../../scripts/setupctl.py`. If `python3` is missing, stop and tell the user Python 3.8+ is required.
 
 ## Hard rules
-- **Never write project files yourself.** All output goes through `plan` → user confirmation → `apply` (backups are automatic). The only file you may edit is a staged merge file under the staging dir, to resolve conflict markers.
+- **Never write project files yourself.** All output goes through `plan` → user confirmation → `apply` (backups are automatic). The only file you may edit is a staged merge file under the staging dir, to resolve conflict markers. One exception: the **starter code** of section 3, written only inside the new part folders listed in `scaffold-plan.starter[*].path`, only as new files, after the user confirmed the scaffold.
 - Never modify user-level files (`~/.claude/*`, global git config, shell rc). Git identity is only set with `git -C <repo> config --local`, after confirmation.
 - Never read `.env` values (key names only: `sed 's/=.*//' <file>`). Never ask for tokens or passwords in chat; credentials go into files the user fills in, or into CLI credential stores.
 - Ask with **AskUserQuestion**, passing the `ask` objects from `questions` **unchanged** (they already respect 1–4 questions, 2–4 options, 12-char headers, Recommended first). Never invent extra options.
@@ -67,7 +67,18 @@ Pick the next one with `next-phase` (`--include-deferred` when continuing; for a
    Loop until `done: true`, then move to the next phase.
 
 ## 3. Scaffold (only when the repos phase answered Q10 = scaffold)
-After the scaffold questions: `scaffold-plan`. Show the steps (cwd + command) and any `problems` / missing tools. Ask: run all (Recommended) / step by step / skip. Run approved commands with Bash in the given cwd (they download packages: say so). Afterwards run `scan` again and continue the repos phase: the new repos now get role/command/convention questions.
+Q10 is offered when no repo has source code yet (no repo, or only README/docs). The repos phase then plans every part: language (backend), framework, folder name (an existing empty repo is offered first), package manager, runtime and framework versions, structure, tests, lint, ORM, database, API style, auth, extra libraries, then Docker. Questions with a single possible answer are skipped.
+
+1. `scaffold-plan`. Print the plan per part as a table (cwd → command → why), then `problems` and any `requires_missing` tools (tell the user how to install them; do not install system tools yourself). Ask: run all (Recommended) / step by step / skip. The commands download packages: say so.
+2. Run the approved `steps` with Bash, in order, each in its `cwd`. On a failure, show the error, suggest a fix, and ask before retrying or skipping. Never use sudo.
+3. **Starter code**: for each `starter` entry, launch a general-purpose subagent with `model: sonnet` (the project agents do not exist yet at this point), in parallel across parts, with the whole entry as its brief. It must:
+   - write only inside `path`, create new files only, and follow `structure`/`dirs` and the chosen libraries;
+   - add the entry point, config from environment variables (`.env.example` with key names only; never create `.env`), one health/home route or page, one example module in the chosen structure, one passing test, the linter config, and a short README section with the `commands`;
+   - if `docker` is `compose`/`dockerfile`: a Dockerfile per part, and for `compose` one root `docker-compose.yml` with the parts plus the chosen database (credentials only as `${VAR}` placeholders);
+   - run `commands.test` and `commands.lint` and fix until both pass (or report why not).
+   Then show the tree of created files and the test/lint results.
+4. `finish` (first commit per repo): show the commands and run them only after the user confirms. They use the user's git identity; offer to skip.
+5. `scan` again and continue the repos phase: the new repos now get role, command and convention questions. For Q9, recommend "analyse": conventions are derived from the code just written plus the spec (see `phases/repos.md`). The spec itself is written to `<docs>/scaffold-spec.md` with the other files at apply time.
 
 ## 4. Review & write
 1. `plan` (staging goes to a temp dir; the JSON has `tree`, `changes`, `needs_decision`, `post_actions`, `defaults_used`).

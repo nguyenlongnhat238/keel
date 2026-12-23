@@ -15,15 +15,27 @@
   "package_managers": [
     {
       "id": "pnpm",
-      "lockfile": "pnpm-lock.yaml"
+      "lockfile": "pnpm-lock.yaml",
+      "add": "pnpm add",
+      "add_dev": "pnpm add -D"
     },
     {
       "id": "npm",
-      "lockfile": "package-lock.json"
+      "lockfile": "package-lock.json",
+      "add": "npm install",
+      "add_dev": "npm install -D"
     },
     {
       "id": "yarn",
-      "lockfile": "yarn.lock"
+      "lockfile": "yarn.lock",
+      "add": "yarn add",
+      "add_dev": "yarn add -D"
+    },
+    {
+      "id": "bun",
+      "lockfile": "bun.lock",
+      "add": "bun add",
+      "add_dev": "bun add -d"
     }
   ],
   "commands": {
@@ -84,15 +96,16 @@
       "pages router"
     ],
     "test_frameworks": [
-      "vitest",
-      "jest",
-      "playwright"
+      "vitest + testing-library",
+      "playwright (e2e)",
+      "none for now"
     ],
     "linters": [
-      "eslint + prettier",
+      "eslint (default)",
       "biome"
     ],
     "orm": [
+      "none (API in another repo)",
       "prisma",
       "drizzle"
     ],
@@ -100,10 +113,154 @@
     "requires": [
       "node"
     ],
-    "generator": "npx -y create-next-app@latest {{name}} --ts --eslint --app --src-dir --import-alias \"@/*\" --use-{{pm}} --skip-install --yes",
+    "generator": "npx -y create-next-app@{{tag}} {{name}} --ts --eslint --app --src-dir --import-alias \"@/*\" --use-{{pm}} {{tailwind_flag}} --skip-install --yes",
     "post": [
       "{{pm}} install"
     ],
-    "notes": "Requires Node 20+; --yes uses saved/default preferences (Tailwind on)."
+    "notes": "Requires Node 20+; --yes uses saved/default preferences (Tailwind on).",
+    "vars": {
+      "tag": "latest",
+      "tailwind_flag": "--no-tailwind"
+    },
+    "runtimes": [
+      {
+        "id": "24",
+        "label": "Node.js 24 LTS",
+        "desc": "Current LTS"
+      },
+      {
+        "id": "22",
+        "label": "Node.js 22 LTS",
+        "desc": "Previous LTS (maintenance)"
+      }
+    ],
+    "runtime_cmd": "echo {{runtime}} > .nvmrc",
+    "versions": [
+      {
+        "id": "latest",
+        "label": "Latest stable",
+        "desc": "Newest Next.js",
+        "vars": {
+          "tag": "latest"
+        }
+      },
+      {
+        "id": "15",
+        "label": "Next.js 15",
+        "desc": "Previous major",
+        "vars": {
+          "tag": "15"
+        }
+      }
+    ],
+    "libraries": [
+      {
+        "id": "tailwind",
+        "label": "Tailwind CSS",
+        "desc": "Utility-first styling",
+        "vars": {
+          "tailwind_flag": "--tailwind"
+        },
+        "default": true
+      },
+      {
+        "id": "shadcn",
+        "label": "shadcn/ui",
+        "desc": "Copy-in UI components (needs Tailwind)",
+        "cmds": [
+          "{{pmx}} shadcn@latest init -d"
+        ]
+      },
+      {
+        "id": "query",
+        "label": "TanStack Query",
+        "desc": "Server state and caching",
+        "deps": [
+          "@tanstack/react-query"
+        ],
+        "default": true
+      },
+      {
+        "id": "forms",
+        "label": "React Hook Form + zod",
+        "desc": "Forms and validation",
+        "deps": [
+          "react-hook-form",
+          "zod",
+          "@hookform/resolvers"
+        ]
+      },
+      {
+        "id": "authjs",
+        "label": "Auth.js",
+        "desc": "Sign-in for Next.js",
+        "deps": [
+          "next-auth@beta"
+        ]
+      },
+      {
+        "id": "zustand",
+        "label": "Zustand",
+        "desc": "Client state",
+        "deps": [
+          "zustand"
+        ]
+      }
+    ],
+    "adds": {
+      "orm:prisma": {
+        "deps": [
+          "@prisma/client"
+        ],
+        "dev": [
+          "prisma"
+        ]
+      },
+      "orm:drizzle": {
+        "deps": [
+          "drizzle-orm"
+        ],
+        "dev": [
+          "drizzle-kit"
+        ]
+      },
+      "test:vitest + testing-library": {
+        "dev": [
+          "vitest",
+          "@vitejs/plugin-react",
+          "jsdom",
+          "@testing-library/react",
+          "@testing-library/dom"
+        ]
+      },
+      "test:playwright (e2e)": {
+        "dev": [
+          "@playwright/test"
+        ]
+      },
+      "linter:biome": {
+        "dev": [
+          "@biomejs/biome"
+        ]
+      }
+    },
+    "dirs": {
+      "app router + feature folders": [
+        "src/features",
+        "src/components/ui",
+        "src/lib",
+        "src/hooks"
+      ],
+      "app router + layered": [
+        "src/components",
+        "src/services",
+        "src/hooks",
+        "src/lib"
+      ],
+      "pages router": [
+        "src/components",
+        "src/lib"
+      ]
+    }
   }
 }

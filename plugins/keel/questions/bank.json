@@ -832,7 +832,7 @@
           },
           "when": [
             [
-              "scan.repo_count",
+              "scan.code_repo_count",
               "gt",
               0
             ]
@@ -876,7 +876,7 @@
           "default": "draft",
           "when": [
             [
-              "scan.repo_count",
+              "scan.code_repo_count",
               "gt",
               1
             ]
@@ -938,7 +938,7 @@
           "default": "analyze",
           "when": [
             [
-              "scan.repo_count",
+              "scan.code_repo_count",
               "gt",
               0
             ]
@@ -962,8 +962,8 @@
             "en": "No code yet"
           },
           "question": {
-            "vi": "Chưa có repository nào. Bạn muốn làm gì?",
-            "en": "No repository found. What would you like to do?"
+            "vi": "Chưa có source code (không có repo, hoặc repo còn trống). Lên kế hoạch và setup source code luôn không? Claude hỏi stack, version, thư viện, cấu trúc; chạy generator chính thức; viết code khởi đầu; rồi rút convention và cấu trúc dự án từ đó.",
+            "en": "No source code yet (no repository, or only empty ones). Plan and set up the source code now? Claude asks stack, versions, libraries and structure, runs the official generators, writes starter code, then derives the conventions and project structure from it."
           },
           "options": [
             {
@@ -980,12 +980,12 @@
             {
               "value": "scaffold",
               "label": {
-                "vi": "Setup source code trước",
-                "en": "Scaffold source first"
+                "vi": "Lên plan & setup source",
+                "en": "Plan & set up source"
               },
               "desc": {
-                "vi": "Hỏi stack chi tiết, chạy generator chính thức (hỏi trước), rồi sinh convention",
-                "en": "Ask the stack in detail, run official generators (with confirmation), then derive conventions"
+                "vi": "Hỏi chi tiết từng phần, chạy generator (hỏi trước), viết code khởi đầu, rồi sinh convention",
+                "en": "Detailed questions per part, generators (with confirmation), starter code, then conventions"
               }
             },
             {
@@ -1000,10 +1000,10 @@
               }
             }
           ],
-          "default": "later",
+          "default": "scaffold",
           "when": [
             [
-              "scan.repo_count",
+              "scan.code_repo_count",
               "==",
               0
             ]
@@ -1017,7 +1017,8 @@
           },
           "defer_on": [
             "later"
-          ]
+          ],
+          "autofill_default": "later"
         },
         {
           "id": "S1",
@@ -1134,6 +1135,32 @@
           ]
         },
         {
+          "id": "S3l",
+          "key": "scaffold.{id}.lang",
+          "per": "scaffold_role",
+          "header": {
+            "vi": "{short} ngôn ngữ",
+            "en": "{short} language"
+          },
+          "question": {
+            "vi": "Ngôn ngữ cho `{name}`? (Other: .NET, PHP…)",
+            "en": "Language for `{name}`? (Other: .NET, PHP…)"
+          },
+          "options_from": "stack_langs",
+          "when": [
+            [
+              "a.scaffold.mode",
+              "==",
+              "scaffold"
+            ],
+            [
+              "item.role",
+              "==",
+              "backend"
+            ]
+          ]
+        },
+        {
           "id": "S3",
           "key": "scaffold.{id}.stack",
           "per": "scaffold_role",
@@ -1142,8 +1169,8 @@
             "en": "{short} stack"
           },
           "question": {
-            "vi": "Ngôn ngữ/framework cho `{name}`? (Other để nhập stack khác)",
-            "en": "Language/framework for `{name}`? (Other for a different stack)"
+            "vi": "Framework cho `{name}`? (Other để nhập stack khác)",
+            "en": "Framework for `{name}`? (Other for a different stack)"
           },
           "options_from": "stacks_for_role",
           "when": [
@@ -1151,7 +1178,20 @@
               "a.scaffold.mode",
               "==",
               "scaffold"
-            ]
+            ],
+            {
+              "any": [
+                [
+                  "item.role",
+                  "!=",
+                  "backend"
+                ],
+                [
+                  "a.scaffold.{id}.lang",
+                  "truthy"
+                ]
+              ]
+            }
           ]
         },
         {
@@ -1195,6 +1235,48 @@
           ]
         },
         {
+          "id": "S5r",
+          "key": "scaffold.{id}.runtime",
+          "per": "scaffold_role",
+          "header": {
+            "vi": "{short} runtime",
+            "en": "{short} runtime"
+          },
+          "question": {
+            "vi": "Phiên bản runtime cho `{name}`? (Other: nhập phiên bản khác, vd 3.11)",
+            "en": "Runtime version for `{name}`? (Other: type another, e.g. 3.11)"
+          },
+          "options_from": "stack_field:scaffold.runtimes",
+          "min_options": 2,
+          "when": [
+            [
+              "a.scaffold.{id}.stack",
+              "truthy"
+            ]
+          ]
+        },
+        {
+          "id": "S5v",
+          "key": "scaffold.{id}.version",
+          "per": "scaffold_role",
+          "header": {
+            "vi": "{short} version",
+            "en": "{short} version"
+          },
+          "question": {
+            "vi": "Phiên bản framework cho `{name}`?",
+            "en": "Framework version for `{name}`?"
+          },
+          "options_from": "stack_field:scaffold.versions",
+          "min_options": 2,
+          "when": [
+            [
+              "a.scaffold.{id}.stack",
+              "truthy"
+            ]
+          ]
+        },
+        {
           "id": "S6",
           "key": "scaffold.{id}.structure",
           "per": "scaffold_role",
@@ -1212,7 +1294,8 @@
               "a.scaffold.{id}.stack",
               "truthy"
             ]
-          ]
+          ],
+          "min_options": 2
         },
         {
           "id": "S7",
@@ -1232,7 +1315,8 @@
               "a.scaffold.{id}.stack",
               "truthy"
             ]
-          ]
+          ],
+          "min_options": 2
         },
         {
           "id": "S8",
@@ -1252,7 +1336,8 @@
               "a.scaffold.{id}.stack",
               "truthy"
             ]
-          ]
+          ],
+          "min_options": 2
         },
         {
           "id": "S9",
@@ -1271,6 +1356,78 @@
             [
               "a.scaffold.{id}.stack",
               "truthy"
+            ]
+          ],
+          "min_options": 2
+        },
+        {
+          "id": "S9d",
+          "key": "scaffold.{id}.db",
+          "per": "scaffold_role",
+          "header": {
+            "vi": "{short} DB",
+            "en": "{short} DB"
+          },
+          "question": {
+            "vi": "Database cho `{name}`?",
+            "en": "Database for `{name}`?"
+          },
+          "options": [
+            {
+              "value": "postgresql",
+              "label": {
+                "vi": "PostgreSQL",
+                "en": "PostgreSQL"
+              },
+              "desc": {
+                "vi": "Mặc định cho hầu hết dự án",
+                "en": "Default for most projects"
+              }
+            },
+            {
+              "value": "mysql",
+              "label": {
+                "vi": "MySQL / MariaDB",
+                "en": "MySQL / MariaDB"
+              },
+              "desc": {
+                "vi": "Khi hạ tầng sẵn MySQL",
+                "en": "When the infrastructure already runs MySQL"
+              }
+            },
+            {
+              "value": "sqlite",
+              "label": {
+                "vi": "SQLite",
+                "en": "SQLite"
+              },
+              "desc": {
+                "vi": "Prototype, app nhỏ, test",
+                "en": "Prototypes, small apps, tests"
+              }
+            },
+            {
+              "value": "mongodb",
+              "label": {
+                "vi": "MongoDB",
+                "en": "MongoDB"
+              },
+              "desc": {
+                "vi": "Dữ liệu dạng document",
+                "en": "Document data"
+              }
+            }
+          ],
+          "default": "postgresql",
+          "when": [
+            [
+              "a.scaffold.{id}.stack",
+              "truthy"
+            ],
+            [
+              "item.role",
+              "==",
+              "backend"
             ]
           ]
         },
@@ -1292,7 +1449,8 @@
               "a.scaffold.{id}.stack",
               "truthy"
             ]
-          ]
+          ],
+          "min_options": 2
         },
         {
           "id": "S11",
@@ -1366,6 +1524,87 @@
           ]
         },
         {
+          "id": "S11l",
+          "key": "scaffold.{id}.libs",
+          "per": "scaffold_role",
+          "multiSelect": true,
+          "header": {
+            "vi": "{short} libs",
+            "en": "{short} libs"
+          },
+          "question": {
+            "vi": "Thư viện thêm cho `{name}`? (Other: gõ tên package khác, cách nhau bằng dấu phẩy)",
+            "en": "Extra libraries for `{name}`? (Other: type more package names, comma-separated)"
+          },
+          "options_from": "stack_field:scaffold.libraries",
+          "custom_to": "scaffold.{id}.libs_extra",
+          "when": [
+            [
+              "a.scaffold.{id}.stack",
+              "truthy"
+            ]
+          ]
+        },
+        {
+          "id": "S12",
+          "key": "scaffold.docker",
+          "header": {
+            "vi": "Docker",
+            "en": "Docker"
+          },
+          "question": {
+            "vi": "Tạo Docker cho source mới không?",
+            "en": "Add Docker for the new source?"
+          },
+          "options": [
+            {
+              "value": "compose",
+              "label": {
+                "vi": "Dockerfile + compose",
+                "en": "Dockerfile + compose"
+              },
+              "desc": {
+                "vi": "Dockerfile từng phần + docker-compose.yml (kèm DB đã chọn) để chạy local",
+                "en": "A Dockerfile per part + docker-compose.yml (with the chosen DB) for local runs"
+              }
+            },
+            {
+              "value": "dockerfile",
+              "label": {
+                "vi": "Chỉ Dockerfile",
+                "en": "Dockerfile only"
+              },
+              "desc": {
+                "vi": "Mỗi phần một Dockerfile",
+                "en": "One Dockerfile per part"
+              }
+            },
+            {
+              "value": "no",
+              "label": {
+                "vi": "Không",
+                "en": "No"
+              },
+              "desc": {
+                "vi": "Thêm sau",
+                "en": "Add later"
+              }
+            }
+          ],
+          "default": "compose",
+          "when": [
+            [
+              "a.scaffold.mode",
+              "==",
+              "scaffold"
+            ],
+            [
+              "a.scaffold.roles",
+              "truthy"
+            ]
+          ]
+        },
+        {
           "id": "Q11",
           "key": "repos.{id}.commands_mode",
           "per": "repo",
@@ -1405,7 +1644,7 @@
           "custom_to": "repos.{id}.commands_custom",
           "when": [
             [
-              "scan.repo_count",
+              "scan.code_repo_count",
               "gt",
               0
             ]

@@ -99,9 +99,7 @@
       "sqlmodel"
     ],
     "api_styles": [],
-    "requires": [
-      "uv"
-    ],
+    "requires": [],
     "generator": "uv init {{name}}",
     "post": [
       "uv add --dev pytest ruff"

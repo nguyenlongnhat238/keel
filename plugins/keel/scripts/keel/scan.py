@@ -160,6 +160,19 @@ def _remote(repo):
     return url
 
 
+NOT_CODE = re.compile(r"^(readme|license|licence|changelog|contributing|code_of_conduct|security|notice|authors)(\..*)?$"
+                      r"|^\.(git|gitignore|gitattributes|gitmodules|editorconfig|github|gitlab|gitlab-ci\.yml|vscode|idea"
+                      r"|claude|DS_Store|mcp\.json)$|^(docs?|\.claude(\.bk.*)?|CLAUDE(\.local)?\.md|AGENTS\.md)$", re.I)
+
+
+def has_code(path):
+    """False for a repo that holds only README/LICENSE/docs/CI files: there is nothing to derive conventions from."""
+    try:
+        return any(not NOT_CODE.match(e.name) for e in os.scandir(path))
+    except OSError:
+        return False
+
+
 def scan_repo(root, path, stacks, kind):
     rel = os.path.relpath(path, root)
     name = Path(path).name if rel != "." else Path(root).name
@@ -183,6 +196,7 @@ def scan_repo(root, path, stacks, kind):
         "language": primary.get("language") if primary else None,
         "role_hint": primary.get("role") if primary else None,
         "stacks_matched": [s["id"] for s in matched],
+        "has_code": bool(primary) or has_code(path),
         "package_manager": pm,
         "commands": repo_commands(path, primary, pm),
         "lint_configs": sorted(set(lint)),
@@ -360,6 +374,7 @@ def scan(root):
         "has_readme": any((root / n).exists() for n in ("README.md", "README")) or any(r["has_readme"] for r in repos),
         "repos": repos,
         "repo_count": len(repos),
+        "code_repo_count": sum(1 for r in repos if r.get("has_code")),
         "nested_repos": nested_info,
         "docker": _docker(root, [r["path"] for r in repos]),
         "ci": _ci(root, [r["path"] for r in repos]),

@@ -1,0 +1,332 @@
+{
+  "id": "node-express",
+  "name": "Express",
+  "language": "typescript",
+  "role": "backend",
+  "priority": 70,
+  "detect": {
+    "files_any": [
+      "package.json"
+    ],
+    "package_deps_any": [
+      "express"
+    ]
+  },
+  "package_managers": [
+    {
+      "id": "pnpm",
+      "lockfile": "pnpm-lock.yaml",
+      "add": "pnpm add",
+      "add_dev": "pnpm add -D"
+    },
+    {
+      "id": "npm",
+      "lockfile": "package-lock.json",
+      "add": "npm install",
+      "add_dev": "npm install -D"
+    },
+    {
+      "id": "yarn",
+      "lockfile": "yarn.lock",
+      "add": "yarn add",
+      "add_dev": "yarn add -D"
+    },
+    {
+      "id": "bun",
+      "lockfile": "bun.lock",
+      "add": "bun add",
+      "add_dev": "bun add -d"
+    }
+  ],
+  "commands": {
+    "install": "{{pm}} install",
+    "dev": "{{pm}} run dev",
+    "build": "{{pm}} run build",
+    "test": "{{pm}} test",
+    "lint": "{{pm}} run lint",
+    "format": "{{pm}} run format"
+  },
+  "permissions": {
+    "allow": [
+      "Bash(npx tsc --noEmit *)",
+      "Bash(npx vitest run *)",
+      "Bash(npx eslint *)",
+      "Bash(node --version)"
+    ],
+    "ask": [
+      "Bash(npm install *)",
+      "Bash(pnpm add *)",
+      "Bash(yarn add *)",
+      "Bash(bun add *)"
+    ]
+  },
+  "lint_configs": [
+    "eslint.config.*",
+    ".eslintrc*",
+    ".prettierrc*",
+    "biome.json",
+    "tsconfig.json"
+  ],
+  "convention_hints": [
+    "Check routes/controllers/services split",
+    "Check validation (zod) at the edges",
+    "Check error middleware and error format",
+    "Check config loading (dotenv, env schema)",
+    "Check logging (pino) and request ids",
+    "Find test placement (supertest)"
+  ],
+  "lsp_plugin": "typescript-lsp",
+  "docs_hint": "https://expressjs.com",
+  "scaffold": {
+    "structures": [
+      "layered: routes/controllers/services (Recommended)",
+      "feature folders",
+      "clean architecture"
+    ],
+    "test_frameworks": [
+      "vitest + supertest",
+      "jest + supertest"
+    ],
+    "linters": [
+      "eslint + prettier",
+      "biome"
+    ],
+    "orm": [
+      "prisma",
+      "drizzle",
+      "typeorm",
+      "none"
+    ],
+    "api_styles": [
+      "REST",
+      "GraphQL"
+    ],
+    "requires": [
+      "node"
+    ],
+    "generators": {
+      "pnpm": "mkdir {{name}} && cd {{name}} && pnpm init",
+      "npm": "mkdir {{name}} && cd {{name}} && npm init -y",
+      "yarn": "mkdir {{name}} && cd {{name}} && yarn init -y",
+      "bun": "mkdir {{name}} && cd {{name}} && bun init -y"
+    },
+    "post": [],
+    "framework_deps": [
+      "express{{fw_spec}}"
+    ],
+    "framework_dev": [
+      "typescript",
+      "tsx",
+      "@types/express",
+      "@types/node"
+    ],
+    "runtimes": [
+      {
+        "id": "24",
+        "label": "Node.js 24 LTS",
+        "desc": "Current LTS"
+      },
+      {
+        "id": "22",
+        "label": "Node.js 22 LTS",
+        "desc": "Previous LTS (maintenance)"
+      }
+    ],
+    "runtime_cmd": "echo {{runtime}} > .nvmrc",
+    "versions": [
+      {
+        "id": "5",
+        "label": "Express 5",
+        "desc": "Current major (async error handling built in)",
+        "vars": {
+          "fw_spec": "@^5"
+        }
+      },
+      {
+        "id": "4",
+        "label": "Express 4",
+        "desc": "Previous major, most tutorials",
+        "vars": {
+          "fw_spec": "@^4"
+        }
+      }
+    ],
+    "libraries": [
+      {
+        "id": "zod",
+        "label": "zod",
+        "desc": "Request validation and env schema",
+        "deps": [
+          "zod"
+        ],
+        "default": true
+      },
+      {
+        "id": "security",
+        "label": "helmet + cors",
+        "desc": "Security headers and CORS",
+        "deps": [
+          "helmet",
+          "cors"
+        ],
+        "dev": [
+          "@types/cors"
+        ],
+        "default": true
+      },
+      {
+        "id": "pino",
+        "label": "pino",
+        "desc": "Structured logging",
+        "deps": [
+          "pino",
+          "pino-http"
+        ],
+        "default": true
+      },
+      {
+        "id": "dotenv",
+        "label": "dotenv",
+        "desc": "Load .env in development",
+        "deps": [
+          "dotenv"
+        ]
+      },
+      {
+        "id": "queue",
+        "label": "BullMQ",
+        "desc": "Background jobs on Redis",
+        "deps": [
+          "bullmq"
+        ]
+      }
+    ],
+    "adds": {
+      "orm:prisma": {
+        "deps": [
+          "@prisma/client"
+        ],
+        "dev": [
+          "prisma"
+        ]
+      },
+      "orm:drizzle": {
+        "deps": [
+          "drizzle-orm"
+        ],
+        "dev": [
+          "drizzle-kit"
+        ]
+      },
+      "orm:typeorm": {
+        "deps": [
+          "typeorm",
+          "reflect-metadata"
+        ]
+      },
+      "test:vitest + supertest": {
+        "dev": [
+          "vitest",
+          "supertest",
+          "@types/supertest"
+        ]
+      },
+      "test:jest + supertest": {
+        "dev": [
+          "jest",
+          "ts-jest",
+          "@types/jest",
+          "supertest",
+          "@types/supertest"
+        ]
+      },
+      "linter:eslint + prettier": {
+        "dev": [
+          "eslint",
+          "@eslint/js",
+          "typescript-eslint",
+          "prettier"
+        ]
+      },
+      "linter:biome": {
+        "dev": [
+          "@biomejs/biome"
+        ]
+      },
+      "api:GraphQL": {
+        "deps": [
+          "@apollo/server",
+          "graphql"
+        ]
+      },
+      "auth:jwt": {
+        "deps": [
+          "jsonwebtoken"
+        ],
+        "dev": [
+          "@types/jsonwebtoken"
+        ]
+      },
+      "auth:session": {
+        "deps": [
+          "express-session"
+        ],
+        "dev": [
+          "@types/express-session"
+        ]
+      },
+      "auth:oidc": {
+        "deps": [
+          "openid-client"
+        ]
+      },
+      "db:postgresql": {
+        "deps": [
+          "pg"
+        ],
+        "dev": [
+          "@types/pg"
+        ]
+      },
+      "db:mysql": {
+        "deps": [
+          "mysql2"
+        ]
+      },
+      "db:sqlite": {
+        "deps": [
+          "better-sqlite3"
+        ]
+      },
+      "db:mongodb": {
+        "deps": [
+          "mongoose"
+        ]
+      }
+    },
+    "dirs": {
+      "layered: routes/controllers/services": [
+        "src/routes",
+        "src/controllers",
+        "src/services",
+        "src/middlewares",
+        "src/config",
+        "tests"
+      ],
+      "feature folders": [
+        "src/modules",
+        "src/shared",
+        "src/config",
+        "tests"
+      ],
+      "clean architecture": [
+        "src/domain",
+        "src/application",
+        "src/infrastructure",
+        "src/interfaces/http",
+        "tests"
+      ]
+    },
+    "notes": "Claude adds tsconfig, src/app.ts + server.ts, scripts (dev/build/test/lint), a health route and a test."
+  }
+}

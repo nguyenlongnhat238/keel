@@ -23,15 +23,27 @@
   "package_managers": [
     {
       "id": "pnpm",
-      "lockfile": "pnpm-lock.yaml"
+      "lockfile": "pnpm-lock.yaml",
+      "add": "pnpm add",
+      "add_dev": "pnpm add -D"
     },
     {
       "id": "npm",
-      "lockfile": "package-lock.json"
+      "lockfile": "package-lock.json",
+      "add": "npm install",
+      "add_dev": "npm install -D"
     },
     {
       "id": "yarn",
-      "lockfile": "yarn.lock"
+      "lockfile": "yarn.lock",
+      "add": "yarn add",
+      "add_dev": "yarn add -D"
+    },
+    {
+      "id": "bun",
+      "lockfile": "bun.lock",
+      "add": "bun add",
+      "add_dev": "bun add -d"
     }
   ],
   "commands": {
@@ -90,10 +102,12 @@
       "atomic design"
     ],
     "test_frameworks": [
-      "vitest",
-      "jest"
+      "vitest + testing-library",
+      "playwright (e2e)",
+      "none for now"
     ],
     "linters": [
+      "eslint (template default)",
       "eslint + prettier",
       "biome"
     ],
@@ -102,10 +116,145 @@
     "requires": [
       "node"
     ],
-    "generator": "npm create vite@latest {{name}} -- --template react-ts",
     "post": [
       "{{pm}} install"
     ],
-    "notes": "Generator always runs via npm create; {{pm}} install runs afterwards in post."
+    "notes": "Generator always runs via npm create; {{pm}} install runs afterwards in post.",
+    "generators": {
+      "npm": "npm create vite@{{tag}} {{name}} -- --template react-ts",
+      "pnpm": "pnpm create vite@{{tag}} {{name}} --template react-ts",
+      "yarn": "yarn create vite {{name}} --template react-ts",
+      "bun": "bun create vite {{name}} --template react-ts"
+    },
+    "vars": {
+      "tag": "latest"
+    },
+    "runtimes": [
+      {
+        "id": "24",
+        "label": "Node.js 24 LTS",
+        "desc": "Current LTS"
+      },
+      {
+        "id": "22",
+        "label": "Node.js 22 LTS",
+        "desc": "Previous LTS (maintenance)"
+      }
+    ],
+    "runtime_cmd": "echo {{runtime}} > .nvmrc",
+    "versions": [
+      {
+        "id": "latest",
+        "label": "Latest stable",
+        "vars": {
+          "tag": "latest"
+        }
+      }
+    ],
+    "libraries": [
+      {
+        "id": "router",
+        "label": "React Router",
+        "desc": "Routing",
+        "deps": [
+          "react-router"
+        ],
+        "default": true
+      },
+      {
+        "id": "query",
+        "label": "TanStack Query",
+        "desc": "Server state and caching",
+        "deps": [
+          "@tanstack/react-query"
+        ],
+        "default": true
+      },
+      {
+        "id": "tailwind",
+        "label": "Tailwind CSS",
+        "desc": "Utility-first styling",
+        "deps": [
+          "tailwindcss",
+          "@tailwindcss/vite"
+        ],
+        "default": true
+      },
+      {
+        "id": "zustand",
+        "label": "Zustand",
+        "desc": "Client state",
+        "deps": [
+          "zustand"
+        ]
+      },
+      {
+        "id": "forms",
+        "label": "React Hook Form + zod",
+        "desc": "Forms and validation",
+        "deps": [
+          "react-hook-form",
+          "zod",
+          "@hookform/resolvers"
+        ]
+      },
+      {
+        "id": "mui",
+        "label": "MUI",
+        "desc": "Material UI components",
+        "deps": [
+          "@mui/material",
+          "@emotion/react",
+          "@emotion/styled"
+        ]
+      }
+    ],
+    "adds": {
+      "test:vitest + testing-library": {
+        "dev": [
+          "vitest",
+          "jsdom",
+          "@testing-library/react",
+          "@testing-library/dom"
+        ]
+      },
+      "test:playwright (e2e)": {
+        "dev": [
+          "@playwright/test"
+        ]
+      },
+      "linter:eslint + prettier": {
+        "dev": [
+          "prettier",
+          "eslint-config-prettier"
+        ]
+      },
+      "linter:biome": {
+        "dev": [
+          "@biomejs/biome"
+        ]
+      }
+    },
+    "dirs": {
+      "feature folders": [
+        "src/features",
+        "src/components",
+        "src/lib",
+        "src/hooks"
+      ],
+      "layered": [
+        "src/components",
+        "src/pages",
+        "src/services",
+        "src/stores"
+      ],
+      "atomic design": [
+        "src/components/atoms",
+        "src/components/molecules",
+        "src/components/organisms",
+        "src/components/templates",
+        "src/pages"
+      ]
+    }
   }
 }

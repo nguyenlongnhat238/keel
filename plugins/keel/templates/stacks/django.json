@@ -20,15 +20,25 @@
   "package_managers": [
     {
       "id": "uv",
-      "lockfile": "uv.lock"
+      "lockfile": "uv.lock",
+      "add": "uv add",
+      "add_dev": "uv add --dev",
+      "run": "uv run"
     },
     {
       "id": "poetry",
-      "lockfile": "poetry.lock"
+      "lockfile": "poetry.lock",
+      "add": "poetry add",
+      "add_dev": "poetry add --group dev",
+      "run": "poetry run"
     },
     {
       "id": "pip",
-      "lockfile": "requirements.txt"
+      "lockfile": "requirements.txt",
+      "add": ".venv/bin/pip install",
+      "add_dev": ".venv/bin/pip install",
+      "run": ".venv/bin/",
+      "after_add": ".venv/bin/pip freeze > requirements.txt"
     }
   ],
   "commands": {
@@ -101,13 +111,12 @@
       "modular monolith"
     ],
     "test_frameworks": [
-      "pytest-django",
+      "pytest + pytest-django",
       "django test runner"
     ],
     "linters": [
       "ruff",
-      "ruff + mypy",
-      "black + flake8"
+      "ruff + mypy"
     ],
     "orm": [
       "django orm"
@@ -117,13 +126,177 @@
       "templates",
       "GraphQL"
     ],
-    "requires": [
-      "uv"
+    "requires": [],
+    "post": [],
+    "notes": "startproject creates config/; Claude adds the first app, settings split and a test.",
+    "generators": {
+      "uv": "mkdir {{name}} && cd {{name}} && uv init --bare --python {{runtime}} && uv add \"django{{fw_spec}}\" && uv run django-admin startproject config .",
+      "poetry": "mkdir {{name}} && cd {{name}} && poetry init -n --python \"^{{runtime}}\" && poetry add \"django{{fw_spec}}\" && poetry run django-admin startproject config .",
+      "pip": "mkdir {{name}} && cd {{name}} && python3 -m venv .venv && echo {{runtime}} > .python-version && .venv/bin/pip install \"django{{fw_spec}}\" && .venv/bin/django-admin startproject config ."
+    },
+    "runtimes": [
+      {
+        "id": "3.13",
+        "label": "Python 3.13",
+        "desc": "Stable, widest library support"
+      },
+      {
+        "id": "3.14",
+        "label": "Python 3.14",
+        "desc": "Newest; check that every library supports it"
+      },
+      {
+        "id": "3.12",
+        "label": "Python 3.12",
+        "desc": "Older, longest support from libraries"
+      }
     ],
-    "generator": "mkdir {{name}} && cd {{name}} && uv init --bare && uv add django && uv run django-admin startproject config .",
-    "post": [
-      "uv add --dev pytest-django ruff"
+    "versions": [
+      {
+        "id": "latest",
+        "label": "Latest stable",
+        "desc": "Newest Django release",
+        "vars": {
+          "fw_spec": ""
+        }
+      },
+      {
+        "id": "5.2-lts",
+        "label": "Django 5.2 LTS",
+        "desc": "Long-term support until April 2028",
+        "vars": {
+          "fw_spec": ">=5.2,<5.3"
+        }
+      }
     ],
-    "notes": "Uses uv-managed venv; project package is named config."
+    "libraries": [
+      {
+        "id": "environ",
+        "label": "django-environ",
+        "desc": "Settings from environment variables",
+        "deps": [
+          "django-environ"
+        ],
+        "default": true
+      },
+      {
+        "id": "cors",
+        "label": "django-cors-headers",
+        "desc": "CORS for a separate frontend",
+        "deps": [
+          "django-cors-headers"
+        ],
+        "default": true
+      },
+      {
+        "id": "celery",
+        "label": "Celery + Redis",
+        "desc": "Background jobs and scheduling",
+        "deps": [
+          "celery",
+          "redis"
+        ]
+      },
+      {
+        "id": "spectacular",
+        "label": "drf-spectacular",
+        "desc": "OpenAPI schema and Swagger UI for DRF",
+        "deps": [
+          "drf-spectacular"
+        ]
+      },
+      {
+        "id": "debug_toolbar",
+        "label": "django-debug-toolbar",
+        "desc": "Debug panel in development",
+        "dev": [
+          "django-debug-toolbar"
+        ]
+      },
+      {
+        "id": "filter",
+        "label": "django-filter",
+        "desc": "Query filtering for DRF lists",
+        "deps": [
+          "django-filter"
+        ]
+      }
+    ],
+    "adds": {
+      "test:pytest + pytest-django": {
+        "dev": [
+          "pytest",
+          "pytest-django"
+        ]
+      },
+      "linter:ruff": {
+        "dev": [
+          "ruff"
+        ]
+      },
+      "linter:ruff + mypy": {
+        "dev": [
+          "ruff",
+          "mypy",
+          "django-stubs"
+        ]
+      },
+      "api:REST (DRF)": {
+        "deps": [
+          "djangorestframework"
+        ]
+      },
+      "api:GraphQL": {
+        "deps": [
+          "strawberry-graphql-django"
+        ]
+      },
+      "auth:jwt": {
+        "deps": [
+          "djangorestframework-simplejwt"
+        ]
+      },
+      "auth:oidc": {
+        "deps": [
+          "mozilla-django-oidc"
+        ]
+      },
+      "db:postgresql": {
+        "deps": [
+          "psycopg[binary]"
+        ]
+      },
+      "db:mysql": {
+        "deps": [
+          "mysqlclient"
+        ]
+      },
+      "db:sqlite": {},
+      "db:mongodb": {
+        "deps": [
+          "pymongo"
+        ]
+      }
+    },
+    "dirs": {
+      "apps per domain": [
+        "apps",
+        "config/settings",
+        "tests"
+      ],
+      "layered services": [
+        "apps",
+        "services",
+        "selectors",
+        "config/settings",
+        "tests"
+      ],
+      "modular monolith": [
+        "modules",
+        "shared",
+        "config/settings",
+        "tests"
+      ]
+    }
   }
 }

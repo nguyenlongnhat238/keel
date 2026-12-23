@@ -23,15 +23,27 @@
   "package_managers": [
     {
       "id": "pnpm",
-      "lockfile": "pnpm-lock.yaml"
+      "lockfile": "pnpm-lock.yaml",
+      "add": "pnpm add",
+      "add_dev": "pnpm add -D"
     },
     {
       "id": "npm",
-      "lockfile": "package-lock.json"
+      "lockfile": "package-lock.json",
+      "add": "npm install",
+      "add_dev": "npm install -D"
     },
     {
       "id": "yarn",
-      "lockfile": "yarn.lock"
+      "lockfile": "yarn.lock",
+      "add": "yarn add",
+      "add_dev": "yarn add -D"
+    },
+    {
+      "id": "bun",
+      "lockfile": "bun.lock",
+      "add": "bun add",
+      "add_dev": "bun add -d"
     }
   ],
   "commands": {
@@ -90,10 +102,12 @@
       "atomic design"
     ],
     "test_frameworks": [
-      "vitest",
-      "jest"
+      "vitest + testing-library",
+      "playwright (e2e)",
+      "none for now"
     ],
     "linters": [
+      "eslint (template default)",
       "eslint + prettier",
       "biome"
     ],
@@ -102,10 +116,133 @@
     "requires": [
       "node"
     ],
-    "generator": "npm create vite@latest {{name}} -- --template vue-ts",
     "post": [
       "{{pm}} install"
     ],
-    "notes": "Generator always runs via npm create; {{pm}} install runs afterwards in post."
+    "notes": "Generator always runs via npm create; {{pm}} install runs afterwards in post.",
+    "generators": {
+      "npm": "npm create vite@{{tag}} {{name}} -- --template vue-ts",
+      "pnpm": "pnpm create vite@{{tag}} {{name}} --template vue-ts",
+      "yarn": "yarn create vite {{name}} --template vue-ts",
+      "bun": "bun create vite {{name}} --template vue-ts"
+    },
+    "vars": {
+      "tag": "latest"
+    },
+    "runtimes": [
+      {
+        "id": "24",
+        "label": "Node.js 24 LTS",
+        "desc": "Current LTS"
+      },
+      {
+        "id": "22",
+        "label": "Node.js 22 LTS",
+        "desc": "Previous LTS (maintenance)"
+      }
+    ],
+    "runtime_cmd": "echo {{runtime}} > .nvmrc",
+    "versions": [
+      {
+        "id": "latest",
+        "label": "Latest stable",
+        "vars": {
+          "tag": "latest"
+        }
+      }
+    ],
+    "libraries": [
+      {
+        "id": "router",
+        "label": "Vue Router",
+        "desc": "Routing",
+        "deps": [
+          "vue-router"
+        ],
+        "default": true
+      },
+      {
+        "id": "pinia",
+        "label": "Pinia",
+        "desc": "State management",
+        "deps": [
+          "pinia"
+        ],
+        "default": true
+      },
+      {
+        "id": "tailwind",
+        "label": "Tailwind CSS",
+        "desc": "Utility-first styling",
+        "deps": [
+          "tailwindcss",
+          "@tailwindcss/vite"
+        ],
+        "default": true
+      },
+      {
+        "id": "vueuse",
+        "label": "VueUse",
+        "desc": "Composition utilities",
+        "deps": [
+          "@vueuse/core"
+        ]
+      },
+      {
+        "id": "query",
+        "label": "TanStack Query",
+        "desc": "Server state",
+        "deps": [
+          "@tanstack/vue-query"
+        ]
+      }
+    ],
+    "adds": {
+      "test:vitest + testing-library": {
+        "dev": [
+          "vitest",
+          "jsdom",
+          "@testing-library/vue",
+          "@testing-library/dom"
+        ]
+      },
+      "test:playwright (e2e)": {
+        "dev": [
+          "@playwright/test"
+        ]
+      },
+      "linter:eslint + prettier": {
+        "dev": [
+          "prettier",
+          "eslint-config-prettier"
+        ]
+      },
+      "linter:biome": {
+        "dev": [
+          "@biomejs/biome"
+        ]
+      }
+    },
+    "dirs": {
+      "feature folders": [
+        "src/features",
+        "src/components",
+        "src/lib",
+        "src/composables"
+      ],
+      "layered": [
+        "src/components",
+        "src/views",
+        "src/services",
+        "src/stores"
+      ],
+      "atomic design": [
+        "src/components/atoms",
+        "src/components/molecules",
+        "src/components/organisms",
+        "src/components/templates",
+        "src/views"
+      ]
+    }
   }
 }

@@ -110,15 +110,42 @@ def is_ready(q, ctx, answers):
 
 
 # ------------------------------------------------------------------ options
-def _stack_options(ctx, item, lang):
+LANGS = [  # display order; the first four are shown, the rest are typed under Other
+    ("python", "Python", ["python", "py", "django", "fastapi", "flask"]),
+    ("typescript", "Node.js (TypeScript)", ["node", "nodejs", "node.js", "javascript", "js", "ts", "typescript", "express", "nestjs"]),
+    ("java", "Java / Kotlin", ["java", "kotlin", "spring", "spring boot"]),
+    ("go", "Go", ["go", "golang"]),
+    ("csharp", ".NET (C#)", [".net", "dotnet", "c#", "csharp", "asp.net"]),
+    ("php", "PHP", ["php", "laravel"]),
+    ("dart", "Dart", ["dart", "flutter"]),
+]
+
+
+def _role_pool(ctx, role):
     stacks = list(ctx["stacks"].values())
-    role = item.get("role")
     pool = [s for s in stacks if s.get("role") in (role, "any") and s.get("priority", 0) > 10]
     if role == "shared":
         pool = [s for s in stacks if s.get("role") == "any"]
-    pool.sort(key=lambda s: -s.get("priority", 0))
-    return [{"value": s["id"], "label": s["name"], "desc": f'{s["language"]} · ' + (s["scaffold"].get("notes") or "")}
-            for s in pool[:OPT_MAX]]
+    return sorted(pool, key=lambda s: -s.get("priority", 0))
+
+
+def _lang_options(ctx, item):
+    have = {s.get("language") for s in _role_pool(ctx, item.get("role"))}
+    out = []
+    for lid, label, aliases in LANGS:
+        if lid in have:
+            names = ", ".join(s["name"] for s in _role_pool(ctx, item.get("role")) if s.get("language") == lid)
+            out.append({"value": lid, "label": label, "desc": names, "aliases": aliases})
+    return out
+
+
+def _stack_options(ctx, item, lang):
+    pool = _role_pool(ctx, item.get("role"))
+    chosen = ctx["_flat"].get(f'scaffold.{item.get("id")}.lang')
+    if chosen and any(s.get("language") == chosen for s in pool):
+        pool = [s for s in pool if s.get("language") == chosen]
+    return [{"value": s["id"], "label": s["name"], "aliases": [s["id"], s["name"].lower()],
+             "desc": f'{s["language"]} · ' + (s["scaffold"].get("notes") or "")} for s in pool]
 
 
 def _stack_field(ctx, q, item, field):
@@ -130,9 +157,10 @@ def _stack_field(ctx, q, item, field):
     for part in field.split("."):
         cur = cur.get(part, []) if isinstance(cur, dict) else []
     opts = []
-    for v in cur[:OPT_MAX]:
+    for v in cur:
         if isinstance(v, dict):
-            opts.append({"value": v["id"], "label": v["id"], "desc": v.get("lockfile") or ""})
+            opts.append({"value": v["id"], "label": v.get("label") or v["id"], "desc": v.get("desc") or v.get("lockfile") or "",
+                         "default": bool(v.get("default"))})
         else:
             clean = re.sub(r"\s*\(Recommended\)\s*$", "", v)
             opts.append({"value": clean, "label": clean, "desc": ""})
@@ -181,9 +209,15 @@ def build_options(q, ctx, lang):
     src = q.get("options_from")
     if src == "stacks_for_role":
         opts = _stack_options(ctx, item, lang)
+    elif src == "stack_langs":
+        opts = _lang_options(ctx, item)
     elif src == "scaffold_name":
         base = ROLE_NAMES.get(item.get("role"), item.get("id"))
-        opts = [{"value": base, "label": base, "desc": {"vi": "Tên mặc định", "en": "Default name"}},
+        empty = [r for r in ctx["scan"].get("repos", []) if not r.get("has_code") and r.get("path") != "."]
+        opts = [{"value": r["path"], "label": r["path"][:40], "desc": {"vi": "Repo có sẵn nhưng chưa có code: sinh code vào đây",
+                                                                      "en": "Existing repo without code: generate into it"}}
+                for r in empty]
+        opts += [{"value": base, "label": base, "desc": {"vi": "Tên mặc định", "en": "Default name"}},
                 {"value": f'{ctx["scan"]["root_name"]}-{base}', "label": f'{ctx["scan"]["root_name"]}-{base}'[:40],
                  "desc": {"vi": "Có tiền tố tên dự án", "en": "Prefixed with project name"}}]
     elif src and src.startswith("stack_field:"):
@@ -228,7 +262,10 @@ def resolve_default(q, ctx, opts):
     vals = ctx["_flat"]
     if key in vals:  # previous answer / preset becomes the recommendation
         return vals[key]
-    if q.get("options_from", "").startswith("stack_field:") or q.get("options_from") in ("stacks_for_role", "scaffold_name"):
+    if q.get("multiSelect") and q.get("options_from", "").startswith("stack_field:"):
+        return [o["value"] for o in opts if o.get("default")]
+    if q.get("options_from", "").startswith("stack_field:") or q.get("options_from") in ("stacks_for_role", "scaffold_name",
+                                                                                          "stack_langs"):
         return opts[0]["value"] if opts else None
     if q.get("options_from") == "plugins":
         return [o["value"] for o in opts if o["value"] in ("superpowers", "lsp")]
@@ -274,8 +311,8 @@ def build_ask(q, ctx, lang, bank):
     lang_q = "vi" if q.get("bilingual") else lang
     fmt = _fmt_vars(ctx["scan"], item)
     opts = build_options(q, ctx, lang_q)
-    if not opts:
-        return None, None
+    if not opts or len(opts) < q.get("min_options", 1):
+        return None, None  # nothing to choose (e.g. a stack with a single supported version)
     default = resolve_default(q, ctx, opts)
     defaults = default if isinstance(default, list) else [default]
     opts.sort(key=lambda o: 0 if o["value"] in defaults else 1)
@@ -311,6 +348,8 @@ def map_answer(q, raw, ctx, lang, bank):
     opts = build_options(q, ctx, "vi" if q.get("bilingual") else lang)
     labels = {}
     for o in opts:
+        for alias in o.get("aliases", []):
+            labels[alias.lower()] = o["value"]
         for lg in ("vi", "en"):
             labels[L(o["label"], lg).strip().lower()] = o["value"]
     fmt = _fmt_vars(ctx["scan"], q.get("_item"))
@@ -457,7 +496,10 @@ def record_answers(root, scan, pid, payload):
             errors.append(f"unknown question {qid}")
             continue
         ctx = ctx_for(scan, answers, item)
-        value = resolve_default(q, ctx, build_options(q, ctx, lang))
+        if payload.get("auto") and "autofill_default" in q and q["key"] not in answers["values"]:
+            value = q["autofill_default"]  # non-interactive runs take the safe choice (e.g. never plan a scaffold)
+        else:
+            value = resolve_default(q, ctx, build_options(q, ctx, lang))
         answers["values"][q["key"]] = value
         answers["asked"][qid] = True
         answers["defaults_used"].append({"id": qid, "key": q["key"], "value": value})
@@ -512,7 +554,7 @@ def autofill(root, scan, pids=None):
             nb = next_batch(root, scan, pid)
             if not nb["batch"]:
                 break
-            record_answers(root, scan, pid, {"skip": [b["id"] for b in nb["batch"]]})
+            record_answers(root, scan, pid, {"skip": [b["id"] for b in nb["batch"]], "auto": True})
             filled += [b["id"] for b in nb["batch"]]
         nb = next_batch(root, scan, pid)
         if nb["pending_texts"]:

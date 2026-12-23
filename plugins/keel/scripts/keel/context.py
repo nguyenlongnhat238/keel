@@ -100,6 +100,73 @@ def plugin_list(scan, vals, stacks):
     return out
 
 
+PKG_RE = re.compile(r"^(@[\w.-]+/)?[A-Za-z0-9][\w.-]*(\[[\w,.-]+\])?([<>=!~^@][\w.,<>=!~^*-]*)?$")
+
+
+def _clean(v):
+    return re.sub(r"\s*\(Recommended\)\s*$", "", v) if isinstance(v, str) else v
+
+
+def _pick(entries, answer):
+    """Find a stack entry (str or {id,label}) by answered id/label; fall back to the first (the recommended one)."""
+    for e in entries or []:
+        eid = e.get("id") if isinstance(e, dict) else _clean(e)
+        label = e.get("label") if isinstance(e, dict) else eid
+        if answer is not None and str(answer).strip().lower() in (str(eid).lower(), str(label).lower()):
+            return e
+    return (entries or [None])[0] if answer is None else None
+
+
+def scaffold_part(stacks, vals, role, lang):
+    """One planned source part with every choice resolved (answers first, else the stack's recommended value)."""
+    g = lambda k: vals.get(f"scaffold.{role}.{k}")  # noqa: E731
+    sid = g("stack")
+    st = stacks.get(sid, {})
+    sc = st.get("scaffold", {})
+    pms = [p["id"] for p in st.get("package_managers", [])]
+    pm = g("pm") if g("pm") in pms else (pms[0] if pms else g("pm"))
+    rt_ans = g("runtime")
+    rt = _pick(sc.get("runtimes"), rt_ans)
+    runtime = rt["id"] if isinstance(rt, dict) else (rt_ans if rt_ans and re.match(r"^\d+(\.\d+)*$", str(rt_ans)) else None)
+    ver = _pick(sc.get("versions"), g("version")) or _pick(sc.get("versions"), None)
+    lib_ids = g("libs")
+    if lib_ids is None:
+        lib_ids = [x["id"] for x in sc.get("libraries", []) if x.get("default")]
+    libs = [x for x in sc.get("libraries", []) if x["id"] in (lib_ids or [])]
+    extra_raw = vals.get(f"scaffold.{role}.libs_extra") or ""
+    extra = [x.strip() for x in re.split(r"[,;\n]+", extra_raw) if x.strip()]  # one package per comma: spaces stay inside
+
+    def field(key, lst):
+        ans = g(key)
+        if ans is not None:
+            return _clean(ans)
+        return _clean(lst[0]) if lst else None
+    return {
+        "role": role,
+        "role_label": ROLE_LABELS[lang].get(role, role),
+        "name": g("name") or role,
+        "stack": sid,
+        "stack_name": st.get("name", sid),
+        "language": st.get("language"),
+        "pm": pm,
+        "runtime": runtime,
+        "version": ver.get("id") if isinstance(ver, dict) else None,
+        "version_label": ver.get("label") if isinstance(ver, dict) else None,
+        "structure": field("structure", sc.get("structures")),
+        "test": field("test", sc.get("test_frameworks")),
+        "linter": field("linter", sc.get("linters")),
+        "orm": field("orm", sc.get("orm")),
+        "db": g("db") or ("postgresql" if role == "backend" else None),
+        "api": field("api", sc.get("api_styles")),
+        "auth": g("auth") if role == "backend" else None,
+        "libs": [x["id"] for x in libs],
+        "libs_label": ", ".join(x.get("label", x["id"]) for x in libs),
+        "libs_extra": [x for x in extra if PKG_RE.match(x)],
+        "libs_rejected": [x for x in extra if not PKG_RE.match(x)],
+        "docker": vals.get("scaffold.docker", "compose"),
+    }
+
+
 def _vendor_ctx(vals):
     from .util import TEMPLATES, read_json
     meta = read_json(TEMPLATES / "vendor/mattpocock-skills/VENDOR.json") or {"groups": {}}
@@ -211,22 +278,7 @@ def build_context(scan, answers):
     scaffold = []
     if vals.get("scaffold.mode") == "scaffold":
         for role in scaffold_roles:
-            sid = vals.get(f"scaffold.{role}.stack")
-            s = stacks.get(sid, {})
-            scaffold.append({
-                "role": role,
-                "role_label": ROLE_LABELS[lang].get(role, role),
-                "name": vals.get(f"scaffold.{role}.name") or role,
-                "stack": sid,
-                "stack_name": s.get("name", sid),
-                "pm": vals.get(f"scaffold.{role}.pm"),
-                "structure": vals.get(f"scaffold.{role}.structure"),
-                "test": vals.get(f"scaffold.{role}.test"),
-                "linter": vals.get(f"scaffold.{role}.linter"),
-                "orm": vals.get(f"scaffold.{role}.orm"),
-                "api": vals.get(f"scaffold.{role}.api"),
-                "auth": vals.get(f"scaffold.{role}.auth"),
-            })
+            scaffold.append(scaffold_part(stacks, vals, role, lang))
     history = vals.get("workflow.memories", "yes") == "yes" or vals.get("workflow.plans", "yes") == "yes"
     store = vals.get("workflow.memory_store", "sqlite")
     ctx = {
