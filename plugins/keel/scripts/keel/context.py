@@ -2,6 +2,7 @@
 import re
 from pathlib import Path
 
+from .experts import TEAM
 from .scan import fill, load_stacks
 from .tidy import SOURCE_DIR, move_target, parse_map
 from .util import now, plugin_version, unflatten
@@ -12,8 +13,7 @@ ROLE_LABELS = {
 }
 LANG_NAMES = {"vi": {"vi": "Tiếng Việt", "en": "tiếng Anh"}, "en": {"vi": "Vietnamese", "en": "English"}}
 DEFAULT_MODELS = {"planner": "opus", "coder": "sonnet", "explorer": "haiku", "reviewer": "sonnet", "doc-writer": "haiku",
-                  "engineer": "sonnet", "debugger": "sonnet", "test-engineer": "sonnet", "security-auditor": "sonnet",
-                  "db-engineer": "sonnet"}
+                  "engineer": "sonnet", **{t[0]: "sonnet" for t in TEAM}}
 VALID_MODELS = {"opus", "sonnet", "haiku", "fable", "inherit"}
 STRATEGIES = {
     "master_testing": {"main": "master", "base": "testing", "merge": "squash"},

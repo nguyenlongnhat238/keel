@@ -47,6 +47,12 @@ def make_multi(root):
     (root / "docker-compose.yml").write_text("services:\n  api:\n    build: ./backend\n  db:\n    image: postgres\n")
 
 
+def all_agents(root):
+    """Specialists are opt-in: pick every one that is offered."""
+    ctl(root, "answer", "--phase", "agents", stdin='{"answers":{"Q29":"Use suggested table"}}')
+    ctl(root, "answer", "--phase", "agents", stdin=json.dumps({"answers": {f"Q29{x}": "all" for x in "cdefg"}}))
+
+
 def full_setup(root):
     ctl(root, "answer", "--phase", "language", stdin=json.dumps({"answers": {"Q1": "Tiếng Việt (Khuyến nghị)"}}))
     ctl(root, "autofill")
@@ -1079,6 +1085,7 @@ class FactsAndGapsTest(unittest.TestCase):
         self.assertEqual(g["links"], [])
 
     def test_specialist_agents(self):
+        all_agents(self.root)
         full_setup(self.root)
         a = self.root / ".claude/agents"
         nest = (a / "nestjs-engineer.md").read_text()
@@ -1090,17 +1097,133 @@ class FactsAndGapsTest(unittest.TestCase):
         self.assertIn("Server Action is a public POST endpoint", rev)
         self.assertNotIn("How it is done well", rev)                              # the reviewer gets the traps only
         self.assertIn("postgres:16", (a / "db-engineer.md").read_text())
-        self.assertIn("nestjs-engineer", (self.root / "CLAUDE.md").read_text())
-        for f in a.glob("*.md"):                                                   # valid one-line frontmatter values
-            head = f.read_text().split("\n---\n")[0]
-            self.assertNotIn(": ", head.split("description: ")[1].split("\n")[0], f.name)
+        root_md = (self.root / "CLAUDE.md").read_text()
+        self.assertIn("nestjs-engineer", root_md)
+        self.assertLess(root_md.count("\n"), 150)
+        from keel.experts import TEAM
+        names = {f.stem for f in a.glob("*.md")}
+        self.assertLessEqual({t[0] for t in TEAM}, names)                          # web + api + database + docker: everybody applies
+        for t in TEAM:
+            self.assertIn(f"`{t[0]}`", root_md)
+        self.assertIn("`frontend/`", (a / "ui-reviewer.md").read_text())
+        self.assertIn("docker-compose.yml", (a / "devops-engineer.md").read_text())
+        for f in a.glob("*.md"):
+            text = f.read_text()
+            head = text.split("\n---\n")[0]
+            self.assertNotIn("{{", text, f.name)
+            self.assertIn(f"name: {f.stem}\n", head)
+            self.assertRegex(head, r"model: (opus|sonnet|haiku)\n")
+            self.assertNotIn(": ", head.split("description: ")[1].split("\n")[0], f.name)    # valid one-line frontmatter values
+            if "Read-only" in head:
+                self.assertNotRegex(head, r"tools: .*(Edit|Write)", f.name)
+        finish = (self.root / ".claude/skills/finish-task/SKILL.md").read_text()
+        for x in ("`contract-reviewer`", "`security-auditor`", "`test-reviewer`", "`acceptance-tester`"):
+            self.assertIn(x, finish)
+        start = (self.root / ".claude/skills/start-task/SKILL.md").read_text()
+        for x in ("`spec-writer`", "`plan-critic`", "`impact-analyst`"):
+            self.assertIn(x, start)
 
-    def test_specialists_can_be_declined(self):
-        ctl(self.root, "answer", "--phase", "agents", stdin='{"answers":{"Q29":"Use suggested table"}}')
-        ctl(self.root, "answer", "--phase", "agents", stdin='{"answers":{"Q29c":["Security auditor"]}}')
+    def test_agents_without_a_use_are_not_created(self):
+        root = self.tmp / "lib"
+        root.mkdir()
+        (root / "go.mod").write_text("module x\n\ngo 1.22\n")
+        (root / "main.go").write_text("package main\n")
+        sh(*GIT, "init", "-q", cwd=root)
+        all_agents(root)
+        full_setup(root)
+        names = {f.stem for f in (root / ".claude/agents").glob("*.md")}
+        self.assertIn("go-engineer", names)
+        self.assertIn("failure-reviewer", names)
+        self.assertFalse(names & {"ui-reviewer", "contract-reviewer", "db-engineer", "devops-engineer"})
+        self.assertNotIn("ui-reviewer", (root / "CLAUDE.md").read_text())
+
+    def test_model_of_a_specialist_can_be_changed(self):
+        ctl(self.root, "answer", "--phase", "agents", stdin='{"answers":{"Q29":"Adjust models"},"texts":{"agents.models":"security-auditor=opus, engineer=opus"}}')
+        ctl(self.root, "answer", "--phase", "agents", stdin=json.dumps({"answers": {f"Q29{x}": "all" for x in "cdefg"}}))
         full_setup(self.root)
-        names = {f.stem for f in (self.root / ".claude/agents").glob("*.md")}
-        self.assertEqual(names, {"explorer", "planner", "coder", "reviewer", "doc-writer", "security-auditor"})
+        a = self.root / ".claude/agents"
+        self.assertIn("model: opus", (a / "security-auditor.md").read_text())
+        self.assertIn("model: opus", (a / "nestjs-engineer.md").read_text())
+        self.assertIn("model: sonnet", (a / "test-reviewer.md").read_text())
+
+    def agents(self):
+        return {f.stem for f in (self.root / ".claude/agents").glob("*.md")}
+
+    def reapply(self):
+        plan = ctl(self.root, "plan", "--out", str(self.tmp / "again"))
+        ctl(self.root, "apply", "--staging", plan["staging"], stdin="{}")
+
+    CORE = {"explorer", "planner", "coder", "reviewer", "doc-writer"}
+
+    def test_specialists_are_opt_in(self):
+        ctl(self.root, "answer", "--phase", "agents", stdin='{"answers":{"Q29":"Use suggested table"}}')
+        batch = {b["id"]: b for b in ctl(self.root, "questions", "--phase", "agents")["batch"]}
+        labels = [o["label"] for o in batch["Q29d"]["ask"]["options"]]
+        self.assertTrue(labels[0].startswith("Kỹ sư theo stack"), labels)
+        self.assertEqual(batch["Q29d"]["default"], [])                              # recommended is not pre-selected
+        ctl(self.root, "answer", "--phase", "agents", stdin=json.dumps(
+            {"answers": {"Q29c": [], "Q29d": "none", "Q29e": ["contract-reviewer (Khuyến nghị)", "ui-reviewer"]}, "skip": ["Q29f"]}))
+        full_setup(self.root)                                                      # the rest is skipped
+        self.assertEqual(self.agents(), self.CORE | {"contract-reviewer", "ui-reviewer"})
+        self.assertNotIn("security-auditor", (self.root / ".claude/skills/finish-task/SKILL.md").read_text())
+        # editing the phase: the current choice is shown, and an empty answer switches it off
+        ctl(self.root, "phase-reset", "--phase", "agents")
+        nb = ctl(self.root, "answer", "--phase", "agents", stdin='{"answers":{"Q29":"Use suggested table"},"skip":["Q28","Q28b"]}')
+        ask = next(b["ask"] for b in nb["batch"] if b["id"] == "Q29e")
+        self.assertEqual([o["label"].split()[0] for o in ask["options"] if o["description"].startswith("Đang bật")], ["contract-reviewer", "ui-reviewer"])
+        ctl(self.root, "answer", "--phase", "agents", stdin='{"answers":{"Q29e":[]}}')
+        ctl(self.root, "autofill")
+        self.assertEqual(json.loads((self.root / ".claude/setup/answers.json").read_text())["values"]["agents.review"], [])
+
+    def forget(self, qids=(), options=None, version="0.0.1"):
+        """Rewrite the saved state as an older keel would have left it."""
+        d = self.root / ".claude/setup"
+        a, st = json.loads((d / "answers.json").read_text()), json.loads((d / "state.json").read_text())
+        for q in qids:
+            a["asked"].pop(q)
+        for q, vals in (options or {}).items():
+            a["offered"][q] = [v for v in a["offered"][q] if v not in vals]
+        a["answered_with"] = {}
+        st["template_version"] = version
+        (d / "answers.json").write_text(json.dumps(a))
+        (d / "state.json").write_text(json.dumps(st))
+
+    def test_update_asks_only_what_is_new(self):
+        ctl(self.root, "answer", "--phase", "agents", stdin='{"answers":{"Q29":"Use suggested table"}}')
+        ctl(self.root, "answer", "--phase", "agents", stdin='{"answers":{"Q29f":["test-engineer"]}}')
+        full_setup(self.root)
+        self.assertEqual(ctl(self.root, "whats-new")["new_questions"], [])
+        self.assertIsNone(ctl(self.root, "next-phase")["phase"])
+        # an older keel did not know Q2, offered no security-auditor, and its history question had other choices
+        self.forget(["Q2"], {"Q29f": ["security-auditor"]}, version="0.5.1")
+        news = ctl(self.root, "whats-new")["new_questions"]
+        self.assertEqual([n["id"] for n in news], ["Q2", "Q28", "Q29f", "Q31b"])
+        self.assertEqual(ctl(self.root, "next-phase")["phase"], "language")          # finished phases with news are found
+        ask = next(b for b in ctl(self.root, "questions", "--phase", "agents")["batch"] if b["id"] == "Q29f")["ask"]
+        self.assertEqual([o["label"] for o in ask["options"]], ["security-auditor (Khuyến nghị)", "Không bật"])
+        ctl(self.root, "answer", "--phase", "agents", stdin='{"answers":{"Q29f":["security-auditor (Khuyến nghị)"]},"skip":["Q28"]}')
+        ctl(self.root, "answer", "--phase", "language", stdin='{"skip":["Q2"]}')
+        ctl(self.root, "answer", "--phase", "workflow", stdin='{"skip":["Q31b"]}')
+        self.assertEqual(ctl(self.root, "whats-new")["new_questions"], [])           # settled before anything is written
+        self.reapply()
+        self.assertEqual(self.agents(), self.CORE | {"test-engineer", "security-auditor"})   # the earlier choice stays
+        self.assertFalse(ctl(self.root, "status")["upgrade_available"])
+
+    def test_declined_new_agents_are_not_asked_again(self):
+        ctl(self.root, "answer", "--phase", "agents", stdin='{"answers":{"Q29":"Use suggested table"}}')
+        ctl(self.root, "answer", "--phase", "agents", stdin='{"answers":{"Q29f":["test-engineer"]}}')
+        full_setup(self.root)
+        self.forget(options={"Q29f": ["security-auditor"]}, version="0.9.0")
+        ctl(self.root, "answer", "--phase", "agents", stdin='{"answers":{"Q29f":["Không bật"]}}')
+        self.assertEqual(ctl(self.root, "whats-new")["new_questions"], [])
+        self.reapply()
+        self.assertEqual(self.agents(), self.CORE | {"test-engineer"})
+
+    def test_reset_asks_everything_again(self):
+        full_setup(self.root)
+        ctl(self.root, "reset", "--yes")
+        self.assertEqual(ctl(self.root, "questions", "--phase", "language")["batch"][0]["id"], "Q1")
+        self.assertGreater(len(ctl(self.root, "whats-new")["new_questions"]), 10)
 
     def test_every_stack_has_a_pack(self):
         from keel.experts import _pack

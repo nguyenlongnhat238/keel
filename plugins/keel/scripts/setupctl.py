@@ -56,6 +56,7 @@ def main(argv=None):
     sp.add_argument("--yes", action="store_true")
     sub.add_parser("gaps", help="what the source can still tell: empty sections, links, undocumented facts")
     sub.add_parser("phases")
+    sub.add_parser("whats-new", help="after a plugin update: only the questions that are new for this setup")
     sp = sub.add_parser("next-phase")
     sp.add_argument("--include-deferred", action="store_true")
     sp = sub.add_parser("questions")
@@ -169,6 +170,9 @@ def main(argv=None):
                      for pid in questions.phase_ids()])
     if a.cmd == "next-phase":
         return emit({"phase": questions.next_phase(root, sc, a.include_deferred)})
+    if a.cmd == "whats-new":
+        st = load_state(root)
+        return emit({"from": st.get("template_version"), "to": plugin_version(), "new_questions": questions.whats_new(root, sc)})
     if a.cmd == "questions":
         return emit(questions.next_batch(root, sc, a.phase))
     if a.cmd == "answer":

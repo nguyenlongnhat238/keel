@@ -18,6 +18,7 @@ Rules:
 - Bash only for read-only commands (ls, git log/diff/status/show/blame, wc, find). No installs, no writes, no network.
 - Never read values of `.env` files; list key names with `.claude/hooks/env-keys.sh <file>` if needed.
 - Read only the relevant parts of large files. Answer exactly the question asked; no designs, no plans.
+- {{agent_guard}}
 - Separate what you read in the code from what you conclude. Mark conclusions as "likely".
 
 Report in {{lang_name}} (technical terms in English), under ~60 lines:

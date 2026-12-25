@@ -364,6 +364,7 @@ def scan(root):
     has_code = any(r["stack"] for r in repos) or any(
         (root / m).exists() for m in ("package.json", "go.mod", "pyproject.toml", "pom.xml", "composer.json"))
     from .experts import has_database  # late: facts imports this module
+    from .facts import has_api_spec
     docker = _docker(root, [r["path"] for r in repos])
     remote_kinds = sorted({r["remote_kind"] for r in repos if r["remote_kind"]})
     return {
@@ -380,6 +381,7 @@ def scan(root):
         "nested_repos": nested_info,
         "docker": docker,
         "has_database": has_database(root, repos, docker["files"]),
+        "has_api_spec": has_api_spec(root, repos),
         "ci": _ci(root, [r["path"] for r in repos]),
         "env_files": _env_files(root),
         "remote_kinds": remote_kinds,

@@ -2697,7 +2697,8 @@
             "en": "Which skill packs and plugins for this project only? (skills are copied into .claude/skills; Other: other plugin names or 'none')"
           },
           "options_from": "plugins",
-          "custom_to": "plugins.other"
+          "custom_to": "plugins.other",
+          "revised": "0.8.0"
         },
         {
           "id": "Q28b",
@@ -2760,8 +2761,8 @@
             "en": "Subagents"
           },
           "question": {
-            "vi": "Setup subagent theo tác vụ để tiết kiệm chi phí (bảng gợi ý đã in ở trên)?",
-            "en": "Set up task-specific subagents to save cost (suggested table printed above)?"
+            "vi": "Setup 5 subagent nền theo bảng đã in ở trên? (các agent chuyên gia sẽ hỏi riêng ngay sau)",
+            "en": "Set up the 5 basic subagents from the table above? (specialists are asked separately, right after)"
           },
           "options": [
             {
@@ -2810,84 +2811,128 @@
         },
         {
           "id": "Q29c",
-          "key": "agents.experts",
+          "key": "agents.spec",
           "multiSelect": true,
-          "since": "0.8.0",
+          "opt_in": true,
+          "since": "0.9.0",
           "header": {
-            "vi": "Chuyên gia",
-            "en": "Specialists"
+            "vi": "Phân tích",
+            "en": "Analysis"
           },
           "question": {
-            "vi": "Thêm agent chuyên gia nào? (prompt gồm kiến thức sâu của stack + đường dẫn, lệnh, thư viện, convention thật của dự án)",
-            "en": "Which specialist agents? (their prompts hold deep stack knowledge plus this project's real paths, commands, libraries and conventions)"
+            "vi": "Bật agent nào cho phân tích và spec? Bỏ qua = không bật.",
+            "en": "Which agents for analysis and specification? Skip = none."
           },
-          "options": [
-            {
-              "value": "engineers",
-              "label": {
-                "vi": "Kỹ sư theo stack",
-                "en": "Stack engineers"
-              },
-              "desc": {
-                "vi": "Mỗi stack một agent (vd nestjs-engineer, nextjs-engineer) viết code đúng chuẩn framework; reviewer cũng nhận checklist lỗi của stack",
-                "en": "One per stack (e.g. nestjs-engineer, nextjs-engineer) for implementation; the reviewer also gets each stack's failure checklist"
-              }
-            },
-            {
-              "value": "quality",
-              "label": {
-                "vi": "Debugger + Test engineer",
-                "en": "Debugger + Test engineer"
-              },
-              "desc": {
-                "vi": "debugger: tái hiện, chứng minh nguyên nhân gốc. test-engineer: thiết kế test, sửa test chập chờn",
-                "en": "debugger: reproduces and proves the root cause. test-engineer: designs tests, repairs flaky ones"
-              }
-            },
-            {
-              "value": "security",
-              "label": {
-                "vi": "Security auditor",
-                "en": "Security auditor"
-              },
-              "desc": {
-                "vi": "Soi auth, phân quyền theo từng bản ghi, input, upload, webhook, secret; chỉ đọc",
-                "en": "Audits auth, per-object access, input, uploads, webhooks, secrets; read-only"
-              }
-            },
-            {
-              "value": "database",
-              "when": [
-                {
-                  "any": [
-                    [
-                      "scan.has_database",
-                      "truthy"
-                    ],
-                    [
-                      "a.scaffold.mode",
-                      "==",
-                      "scaffold"
-                    ]
-                  ]
-                }
-              ],
-              "label": {
-                "vi": "Database engineer",
-                "en": "Database engineer"
-              },
-              "desc": {
-                "vi": "Schema, migration không downtime, query chậm, index, transaction",
-                "en": "Schema, zero-downtime migrations, slow queries, indexes, transactions"
-              }
-            }
-          ],
-          "default": [
-            "engineers",
-            "quality",
-            "security",
-            "database"
-          ],
+          "options_from": "agents:spec",
+          "default": [],
+          "when": [
+            [
+              "a.agents.mode",
+              "in",
+              [
+                "suggested",
+                "custom"
+              ]
+            ]
+          ]
+        },
+        {
+          "id": "Q29d",
+          "key": "agents.dev",
+          "multiSelect": true,
+          "opt_in": true,
+          "since": "0.9.0",
+          "header": {
+            "vi": "Phát triển",
+            "en": "Development"
+          },
+          "question": {
+            "vi": "Bật agent nào cho phát triển? Bỏ qua = không bật.",
+            "en": "Which agents for development? Skip = none."
+          },
+          "options_from": "agents:dev",
+          "default": [],
+          "when": [
+            [
+              "a.agents.mode",
+              "in",
+              [
+                "suggested",
+                "custom"
+              ]
+            ]
+          ]
+        },
+        {
+          "id": "Q29e",
+          "key": "agents.review",
+          "multiSelect": true,
+          "opt_in": true,
+          "since": "0.9.0",
+          "header": {
+            "vi": "Review",
+            "en": "Review"
+          },
+          "question": {
+            "vi": "Bật agent nào cho review chuyên sâu? (ngoài reviewer chung) Bỏ qua = không bật.",
+            "en": "Which agents for in-depth review? (besides the general reviewer) Skip = none."
+          },
+          "options_from": "agents:review",
+          "default": [],
+          "when": [
+            [
+              "a.agents.mode",
+              "in",
+              [
+                "suggested",
+                "custom"
+              ]
+            ]
+          ]
+        },
+        {
+          "id": "Q29f",
+          "key": "agents.check",
+          "multiSelect": true,
+          "opt_in": true,
+          "since": "0.9.0",
+          "header": {
+            "vi": "Test & audit",
+            "en": "Test & audit"
+          },
+          "question": {
+            "vi": "Bật agent nào cho test và bảo mật? Bỏ qua = không bật.",
+            "en": "Which agents for test and security? Skip = none."
+          },
+          "options_from": "agents:check",
+          "default": [],
+          "when": [
+            [
+              "a.agents.mode",
+              "in",
+              [
+                "suggested",
+                "custom"
+              ]
+            ]
+          ]
+        },
+        {
+          "id": "Q29g",
+          "key": "agents.other",
+          "multiSelect": true,
+          "opt_in": true,
+          "since": "0.9.0",
+          "header": {
+            "vi": "Agent khác",
+            "en": "More agents"
+          },
+          "question": {
+            "vi": "Bật thêm agent nào? Bỏ qua = không bật.",
+            "en": "Any of these agents as well? Skip = none."
+          },
+          "options_from": "agents:other",
+          "default": [],
           "when": [
             [
               "a.agents.mode",
@@ -3048,7 +3093,8 @@
           "explain": {
             "vi": "**Chọn cách lưu lịch sử làm việc (memory, plan, worklog)**\n\n| | File + index SQLite (khuyến nghị) | Database SQLite | Chỉ file |\n|---|---|---|---|\n| Lưu ở đâu | `.claude/memories/`, `.claude/plans/`, `WORKLOG.md` + index `.claude/.cache/` | `.claude/data/history.db` (một file database) | `.claude/memories/`, `.claude/plans/`, `WORKLOG.md` |\n| Claude ghi bằng | viết file `.md` | tool MCP `memory_save` / `memory_update` | viết file `.md` |\n| Claude tìm bằng | `memory_search`: theo từ khoá không dấu, ticket, khoảng ngày, xếp theo độ liên quan | giống bên trái | Grep: phải đọc nhiều file, không xếp hạng |\n| Được gì | Mở/sửa tay, review trong MR, `git diff`, chia sẻ cho team qua git; tìm nhanh khi lịch sử lớn | `.claude/` gọn, không sinh hàng trăm file; dữ liệu có cấu trúc; ghi/sửa một bước | Không cần MCP, dễ hiểu nhất |\n| Bạn xem bằng | mở file, hoặc `/view-history` (trang web local có lọc/tìm kiếm) | `/view-history` (trang web local có lọc/tìm kiếm) | mở file |\n| Tối ưu | Ít token: chỉ đọc vài kết quả liên quan thay vì cả thư mục; index tự cập nhật, xoá đi dựng lại được | Ít token như bên trái; không lo trùng tên file hay file rác | Không có phần phụ nào để hỏng |\n| Hạn chế | Số file tăng dần | Chỉ nằm trên máy bạn (gitignored, file nhị phân không merge được), team không thấy nếu không `export`; không sửa tay hay review trong MR được; mất file `.db` là mất lịch sử nên cần backup | Lịch sử càng lớn càng tốn token và chậm; không tìm không dấu |\n| Hợp với | Hầu hết dự án, nhất là làm theo team | Làm một mình, muốn `.claude/` gọn, lịch sử nhiều | Dự án nhỏ/ngắn hạn |\n\nĐổi kiểu sau này: chạy lại `/keel:setup` → Sửa một phần → workflow. Chọn database thì file memory/plan/worklog đang có được import vào database rồi dọn đi (có backup); từ database có thể `keel_memdb.py export` ra `.md`. ADR (`decisions/`) luôn là file.",
             "en": "**Choose how work history (memories, plans, worklog) is stored**\n\n| | Files + SQLite index (recommended) | SQLite database | Files only |\n|---|---|---|---|\n| Where | `.claude/memories/`, `.claude/plans/`, `WORKLOG.md` + index in `.claude/.cache/` | `.claude/data/history.db` (one database file) | `.claude/memories/`, `.claude/plans/`, `WORKLOG.md` |\n| Claude writes with | markdown files | MCP tools `memory_save` / `memory_update` | markdown files |\n| Claude searches with | `memory_search`: keywords (accents optional), ticket, date range, ranked by relevance | same as left | Grep: reads many files, no ranking |\n| You get | Open/edit by hand, review in MRs, `git diff`, share with the team through git; fast search as history grows | A tidy `.claude/` without hundreds of files; structured data; save/update in one step | No MCP, easiest to understand |\n| You browse with | the files, or `/view-history` (local web page with filters and search) | `/view-history` (local web page with filters and search) | the files |\n| Optimises | Fewer tokens: reads a few relevant hits instead of whole folders; the index refreshes itself and can be rebuilt | Same token savings; no file-name clashes or clutter | Nothing extra that can break |\n| Limits | File count keeps growing | Stays on your machine (gitignored; a binary file cannot be merged), so the team sees nothing unless you `export`; no hand edits or MR review; losing the `.db` file loses the history, so back it up | Gets slower and costlier in tokens as history grows; no accent-insensitive search |\n| Best for | Most projects, especially teams | Solo work, a tidy `.claude/`, lots of history | Small or short projects |\n\nSwitch later: re-run `/keel:setup` → Edit part → workflow. Choosing the database imports the existing memory/plan/worklog files and then tidies them away (with a backup); a database can be exported with `keel_memdb.py export`. ADRs (`decisions/`) are always files."
-          }
+          },
+          "revised": "0.6.0"
         },
         {
           "id": "Q32",

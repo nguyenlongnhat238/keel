@@ -68,14 +68,12 @@ Summary: branch from `{{git.base}}`, merge style {{git.merge}}, naming `{{git.br
 {{/if}}
 4. `reviewer` ({{agents.models.reviewer}}): review the diff and run tests before reporting done.
 5. `doc-writer` ({{agents.models.doc-writer}}): docs, worklog, commit messages.
-{{#if experts.quality}}
-- `debugger` ({{agents.models.debugger}}): a bug, flaky test or slowdown whose cause is not obvious. `test-engineer` ({{agents.models.test-engineer}}): test design, regression tests, flaky tests.
-{{/if}}
-{{#if experts.security}}
-- `security-auditor` ({{agents.models.security-auditor}}): changes to auth, permissions, user input, uploads, payments, personal data or integrations.
-{{/if}}
-{{#if experts.database}}
-- `db-engineer` ({{agents.models.db-engineer}}): schema changes, migrations, slow queries, backfills.
+{{#if team}}
+
+Specialists by stage. Call one only when its case applies, **never all of them**; small tasks need none:
+{{#each team as t}}
+- **{{t.label}}**: {{#each t.agents as a}}`{{a.id}}`: {{a.use}}{{#if @last}}{{else}} · {{/if}}{{/each}}
+{{/each}}
 {{/if}}
 
 The main session consolidates results, makes decisions and reports to the user.

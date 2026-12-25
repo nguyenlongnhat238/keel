@@ -68,14 +68,12 @@ Tóm tắt: branch tạo từ `{{git.base}}`, merge kiểu {{git.merge}}, đặt
 {{/if}}
 4. `reviewer` ({{agents.models.reviewer}}): review diff và chạy test trước khi báo xong.
 5. `doc-writer` ({{agents.models.doc-writer}}): doc, worklog, commit message.
-{{#if experts.quality}}
-- `debugger` ({{agents.models.debugger}}): bug, test chập chờn hoặc chậm mà chưa rõ nguyên nhân. `test-engineer` ({{agents.models.test-engineer}}): thiết kế test, regression test, sửa test chập chờn.
-{{/if}}
-{{#if experts.security}}
-- `security-auditor` ({{agents.models.security-auditor}}): thay đổi chạm tới auth, phân quyền, input người dùng, upload, thanh toán, dữ liệu cá nhân, tích hợp ngoài.
-{{/if}}
-{{#if experts.database}}
-- `db-engineer` ({{agents.models.db-engineer}}): đổi schema, migration, query chậm, backfill dữ liệu.
+{{#if team}}
+
+Chuyên gia theo giai đoạn. Chỉ gọi khi đúng việc, **không gọi tất cả**; việc nhỏ không cần chuyên gia:
+{{#each team as t}}
+- **{{t.label}}**: {{#each t.agents as a}}`{{a.id}}`: {{a.use}}{{#if @last}}{{else}} · {{/if}}{{/each}}
+{{/each}}
 {{/if}}
 
 Session chính tổng hợp kết quả, quyết định và báo cáo cho người dùng.

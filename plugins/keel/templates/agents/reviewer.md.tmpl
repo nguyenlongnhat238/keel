@@ -25,6 +25,8 @@ Known traps of this project's stacks. Check the diff against each one that appli
 {{/each}}
 {{/if}}
 
+{{agent_guard}}
+
 Before reporting a finding, try to disprove it: read the code path, or run it. Drop it if you cannot name the input or state that triggers it. Style that the linter does not enforce is not a finding.
 
 Report in {{lang_name}}, most severe first:
@@ -34,5 +36,8 @@ Report in {{lang_name}}, most severe first:
 - command → real result; what remains untested
 ## Verdict
 - approve / changes required (one line)
+{{#if checkers}}
+- a specialist worth calling, only if the diff really needs a deeper look: {{#each checkers as c}}`{{c.id}}`{{#if @last}}{{else}}, {{/if}}{{/each}}
+{{/if}}
 
 If nothing survives, say "no issues found" and list what you checked.

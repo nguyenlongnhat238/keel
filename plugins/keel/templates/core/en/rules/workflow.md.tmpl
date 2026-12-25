@@ -58,14 +58,9 @@
 
 ## Subagents
 - Searching/reading code → `explorer`. Planning → `planner` (once, at the start of a task). Editing code → {{#if engineers}}the stack's engineer ({{#each engineers as e}}`{{e.id}}`{{#if @last}}{{else}}, {{/if}}{{/each}}), anything else → {{/if}}`coder`. Review → `reviewer`. Docs/commit messages → `doc-writer`.
-{{#if experts.quality}}
-- Unclear cause → `debugger` before anyone edits. Test work → `test-engineer`.
-{{/if}}
-{{#if experts.security}}
-- Auth, permissions, user input, uploads, payments, personal data → `security-auditor` before finishing, besides `reviewer`.
-{{/if}}
-{{#if experts.database}}
-- Schema, migration, slow query → `db-engineer`.
+{{#if team}}
+- Specialists (list in `CLAUDE.md`): choose by the work at hand, usually 0–3 per task. Run read-only agents in parallel; two editing agents never touch the same file.
+- Any reviewer can be wrong: open the code and check each blocker yourself before fixing it; merge duplicate findings.
 {{/if}}
 - Subagent prompts must be self-contained (subagents do not see the conversation): goal, related files, constraints, how to verify.
 - The main session always re-checks a subagent's results before reporting to the user.

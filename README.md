@@ -27,7 +27,7 @@ Generated (depending on your answers):
 │   ├── DOCS.md                synthesis + catalogue of the project's own documents (source of truth)
 │   ├── rules/                 security, language, no-ai-attribution, workflow, <repo>-conventions (path-scoped)
 │   ├── agents/                explorer (haiku), planner (opus), coder (sonnet), reviewer, doc-writer
-│   │                          + specialists: <stack>-engineer, debugger, test-engineer, security-auditor, db-engineer
+│   │                          + the specialists you pick for analysis, spec, development, review and test
 │   ├── skills/                /start-task (plan mode), /finish-task, /sync-context, /view-history
 │   │                          + curated skills from Matt Pocock, superpowers, frontend-design
 │   ├── THIRD-PARTY-NOTICES.md licence notices for the copied skills
@@ -91,11 +91,24 @@ Generated (depending on your answers):
 
   Language servers, hooks and commands are not skills and only run as plugins. Those are installed at project scope, enabled for this project only.
 - **Never overwrites silently.** Existing `settings.json` and `.mcp.json` are merged additively. An existing `CLAUDE.md` gets a managed block. Name clashes offer rename (`pk-<name>`), skip or replace. Every change is backed up to `.claude/.backup/<timestamp>/`.
+- **An update asks only what is new.** After a plugin update, `/keel:setup` keeps every earlier answer and asks only questions that did not exist before, or whose choices really changed. For the agents it offers just the new ones. Everything is asked again only after `/keel:setup-reset` or "Start over".
 - **Respects your edits.** Files are tracked by hash. If you edited a generated file and the template changed, you choose *keep mine*, *use new* or a *3-way merge*.
 - **Never touches user-level config.** Only files inside the project folder are written. Git identity is set with `--local` only.
 - **Security enforced by hooks, not just words.** `.env` values can't be read (key names only, via `.claude/hooks/env-keys.sh`). Commits and pushes are scanned for secrets. `sudo`, push and MR/PR always ask.
 - **Optional "no AI footprint" mode.** It turns off attribution, adds a rule against mentioning AI anywhere in the repo, and hides `.claude/` via `.git/info/exclude` instead of `.gitignore`.
-- **Specialist, cost-aware subagents.** haiku explores, opus plans once, sonnet does the specialist work, and the main session decides. Each detected stack gets its own engineer (`nestjs-engineer`, `django-engineer`, `nextjs-engineer`…). Its prompt combines a knowledge pack on that framework's production failure modes with this project's paths, commands, versions, libraries and conventions. The reviewer checks diffs against the same failure lists. `debugger` proves the root cause before anyone edits, `test-engineer` shows that new tests can fail, `security-auditor` traces untrusted input and access per object, and `db-engineer` plans migrations without downtime. Pick the ones you want; models are adjustable.
+- **Specialist, cost-aware subagents.** haiku explores, opus plans once, sonnet does the specialist work, and the main session decides. Each detected stack gets its own engineer (`nestjs-engineer`, `django-engineer`, `nextjs-engineer`…). Its prompt combines a knowledge pack on that framework's production failure modes with this project's paths, commands, versions, libraries and conventions. The reviewer checks diffs against the same failure lists. The others are **opt-in**: setup asks about each one by area, recommends a few based on your project, and creates only those you pick:
+
+  | Stage | Agents |
+  |---|---|
+  | Analysis | `code-analyst`, `impact-analyst` |
+  | Spec | `spec-writer`, `business-analyst`, `plan-critic` |
+  | Development | `debugger`, `code-simplifier`, `upgrade-engineer`, `db-engineer`¹, `devops-engineer`¹ |
+  | Review | `failure-reviewer`, `performance-reviewer`, `contract-reviewer`¹, `ui-reviewer`¹, `security-auditor` |
+  | Test | `test-engineer`, `test-reviewer`, `acceptance-tester` |
+
+  ¹ Offered only when the project has a database, Docker or CI, several repos or an API description, or a web or mobile app.
+
+  `/start-task` calls the chosen analysts and `spec-writer` when a ticket needs them, and `plan-critic` for risky plans. `/finish-task` adds only the chosen reviewers whose area the diff touches. Models are adjustable per agent. Several roles were inspired by Anthropic's [official plugins](https://github.com/anthropics/claude-plugins-official) (`feature-dev`, `pr-review-toolkit`, `code-modernization`); the prompts are keel's own.
 - **Language first.** The very first question, in English so anyone can answer it, picks the language. It is pre-selected from your system locale. Every later question, message and generated doc uses that language. English and Vietnamese templates are built in. Any other language can be typed: Claude talks in it and the docs stay in English. Docs inside the repo can use a different language from the chat.
 
 ## Install
@@ -113,7 +126,7 @@ claude plugin marketplace add nguyenlongnhat238/keel
 claude plugin install keel@keel
 ```
 
-To update: `/plugin marketplace update keel`, then run `/keel:setup` → **Upgrade** in each project.
+To update: `/plugin marketplace update keel`, then run `/keel:setup` in each project: it goes straight to the new questions and shows the changed files.
 
 ### Recommended model for setup: Opus, effort high
 

@@ -37,12 +37,16 @@ Run it with Bash as `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" --root 
    - **No backup**: setup still never overwrites silently, and every file it modifies is backed up to `.claude/.backup/`.
 
    On yes, run `pre-backup --yes` and report the folder name. `settings.local.json` is not copied (secrets stay only in the original), and on a git root the copy is excluded via `.git/info/exclude`. The legacy phase will then offer to compare with this copy.
-5. If `scan.setup_exists`: run `status` and ask (AskUserQuestion, header "Setup"):
-   - **Continue** (Recommended when any phase is pending/partial/deferred): only unfinished phases.
-   - **Edit part**: ask which phases (multiSelect; split the 11 phases over up to 3 questions in one call: `language, legacy, context, repos` / `security, git, tickets, docker` / `architecture, agents, workflow`), then `phase-reset --phase <ids…>`; previous answers become the recommendations.
-   - **Start over**: follow the `/keel:setup-reset` flow (dry run → confirm → `reset --yes`), then start fresh.
-   - **Upgrade** (only if `status.upgrade_available`): run the phase loop (new questions show up automatically), then plan; templates that changed appear as updates/conflicts.
-   Show the scan summary (repos with stack, docker, CI, env files by name, existing Claude config) before the first question of a fresh run.
+5. If `scan.setup_exists`: run `status`.
+   - **`upgrade_available`** (the plugin was updated): go straight to the upgrade, without a menu and without asking anything again.
+     1. Run `whats-new`. Say in one or two lines: version from → to, and how many new questions there are ("the rest of your answers stay as they are"). Mention that `/keel:setup-reset` or "start over" is the way to answer everything again.
+     2. Run the phase loop. It returns **only** questions that are new, that gained choices since the user answered, or that belong to something new in the project (a new repo). Never re-ask, re-confirm or re-draft an answered part, and do not run `phase-reset`. If there is nothing new, go on without asking.
+     3. Go to section 4. Files that the user did not edit are updated; ask only about the entries of `needs_decision`. In the review show what changed, not the whole setup again.
+   - **Otherwise** ask (AskUserQuestion, header "Setup"):
+     - **Continue** (Recommended when `next-phase` returns a phase, or one is deferred): only what is unanswered.
+     - **Edit part**: ask which phases (multiSelect; split the 11 phases over up to 3 questions in one call: `language, legacy, context, repos` / `security, git, tickets, docker` / `architecture, agents, workflow`), then `phase-reset --phase <ids…>`; previous answers become the recommendations.
+     - **Start over**: follow the `/keel:setup-reset` flow (dry run → confirm → `reset --yes`), then start fresh. This is the only path that asks everything again.
+6. **Fresh run**: show the scan summary (repos with stack, docker, CI, env files by name, existing Claude config) before the first question of a fresh run.
 
 ## 2. Phase loop
 Phases in order: `language, legacy, context, repos, security, git, tickets, docker, architecture, agents, workflow`.
@@ -50,8 +54,8 @@ The `legacy` phase compares any previous Claude/AI setup (e.g. `.claude.bk`, an 
 Trust order for every draft: the source's own documents (context phase, `docs`) → the previous setup (`legacy`) → inference from code. Report contradictions instead of silently choosing.
 When an option's description starts with "Detected in the source" / "Phát hiện từ source", the helper read it from the repos: mention that evidence in your one-line intro.
 Pick the next one with `next-phase` (`--include-deferred` when continuing; for a deferred phase run `phase-reset --phase <id> --only-deferred` first). For each phase:
-1. If `${CLAUDE_SKILL_DIR}/phases/<phase>.md` exists, Read it once: it says what to prepare (drafts, analyses, printed lists) **before** asking.
-2. `questions --phase <id>` → if `batch` is not empty: prepare what the phase guide asks for, then call AskUserQuestion with the list of `batch[*].ask`. If a batch entry has `explain` (e.g. the history storage choice), print it in full (it is markdown) right before the question, so the user can compare the options.
+1. `questions --phase <id>`. If `batch` and `pending_texts` are both empty, there is nothing to do here: go to the next phase silently.
+2. Otherwise, if `${CLAUDE_SKILL_DIR}/phases/<phase>.md` exists, Read it once: it says what to prepare (drafts, analyses, printed lists) **before** asking. Prepare only what the returned questions need. If `batch` is not empty: prepare what the phase guide asks for, then call AskUserQuestion with the list of `batch[*].ask`. If a batch entry has `explain` (e.g. the history storage choice), print it in full (it is markdown) right before the question, so the user can compare the options.
 3. Map the result back: for each batch entry, take the chosen label(s) or the user's free text, and any note the user added. Send
    ```
    … answer --phase <id> <<'JSON'

@@ -27,6 +27,8 @@ Severity: **critical** (remote, no or low privilege, data or account takeover), 
 
 Project rules: `.claude/rules/security.md`. Never read `.env` values; if a secret is committed, give the file, line and type, never the value, and recommend rotation.
 
+{{agent_guard}}
+
 Report in {{lang_name}}, most severe first:
 - **[severity] title** · `file:line`: attack in one or two sentences (who, what request, what they gain) → path from source to use → fix at the right layer → test that proves it. Mark "confirmed" or "needs checking"
 - **Checked and fine**: the areas you covered, one line each

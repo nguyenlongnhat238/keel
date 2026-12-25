@@ -14,6 +14,8 @@ def load_answers(root):
     data.setdefault("lang", None)
     data.setdefault("values", {})
     data.setdefault("asked", {})
+    data.setdefault("offered", {})
+    data.setdefault("answered_with", {})
     data.setdefault("custom", {})
     data.setdefault("notes", {})
     data.setdefault("defaults_used", [])

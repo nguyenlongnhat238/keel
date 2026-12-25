@@ -2,21 +2,39 @@
 
 Before asking, print this table in the chosen language:
 
-| Task | Agent | Suggested model | Why |
+| Stage | Agent | Suggested model | What it is for |
 |---|---|---|---|
-| Planning / architecture | `planner` | opus | Deep reasoning, called once per task |
-| Coding in a detected stack | `<stack>-engineer`, e.g. `nestjs-engineer` | sonnet | Framework knowledge + this project's paths, commands, conventions |
-| Other coding (scripts, CI, infra) | `coder` | sonnet | Good balance of quality and cost |
-| Explore / search code | `explorer` | haiku | Fast, cheap, read-only tools |
-| Code review | `reviewer` | sonnet (opus for critical code) | Careful reading, runs tests, never edits |
-| Bugs with an unclear cause | `debugger` | sonnet | Reproduces and proves the cause before any fix |
-| Test design, flaky tests | `test-engineer` | sonnet | Risk-based tests that can really fail |
-| Auth, input, payments, personal data | `security-auditor` | sonnet (opus before a release) | Traces untrusted input and access per object |
-| Schema, migrations, slow queries | `db-engineer` (when a database is detected) | sonnet | Zero-downtime migrations, query plans |
-| Docs / worklog / commit message | `doc-writer` | haiku | Cheap text work from given facts |
+| Analysis | `explorer` | haiku | Find files, symbols, usages; fast and cheap |
+| | `code-analyst` | sonnet | How a feature works end to end: data, flow, states, traps |
+| | `impact-analyst` | sonnet | What a change breaks, across every repo, and the rollout |
+| Spec & plan | `spec-writer` | sonnet | Vague ticket → scope, rules, acceptance criteria, open questions |
+| | `business-analyst` | sonnet | Business rules from code as Given/When/Then; ticket against code |
+| | `planner` | opus | Implementation plan, called once per task |
+| | `plan-critic` | sonnet | Challenges risky plans before approval |
+| Development | `<stack>-engineer`, e.g. `nestjs-engineer` | sonnet | Code in a detected stack, with framework knowledge |
+| | `coder` | sonnet | Everything else (scripts, glue) |
+| | `debugger` | sonnet | Proves the root cause before any fix |
+| | `code-simplifier` | sonnet | Refactoring without changing behaviour |
+| | `upgrade-engineer` | sonnet | Framework and dependency upgrades |
+| | `db-engineer` (database detected) | sonnet | Schema, zero-downtime migrations, slow queries |
+| | `devops-engineer` (Docker or CI detected) | sonnet | Dockerfiles, compose, CI/CD |
+| Review | `reviewer` | sonnet (opus for critical code) | General review of every non-trivial diff, runs tests |
+| | `failure-reviewer` | sonnet | Swallowed errors, half-done writes, retries, timeouts |
+| | `contract-reviewer` (several repos or an API description) | sonnet | Producer against consumer, field by field |
+| | `performance-reviewer` | sonnet | Queries, payloads, rendering at real data size |
+| | `ui-reviewer` (web or mobile repo) | sonnet | States, forms, accessibility, responsive layout |
+| | `security-auditor` | sonnet (opus before a release) | Untrusted input and access per object |
+| Test | `test-engineer` | sonnet | Designs and writes tests, repairs flaky ones |
+| | `test-reviewer` | sonnet | Untested behaviour and tests that cannot fail |
+| | `acceptance-tester` | sonnet | Uses the feature for real, criterion by criterion |
+| Docs | `doc-writer` | haiku | Docs, worklog, commit messages |
+
+Print only the rows that apply to this project (`questions` offers only those). On an upgrade where Q29 is already answered, print only the rows being asked about.
 
 - **Q29**: if the user picks "adjust models", ask in chat for `agent=model` pairs. Valid models are opus, sonnet, haiku and inherit. Send them as `texts["agents.models"]`, e.g. `reviewer=opus, doc-writer=sonnet`.
-- **Q29c (specialists)**: name the engineers this project would get (one per detected stack in `scan.repos[*].stack`). Model keys for `agents.models`: `engineer` (all stack engineers), `debugger`, `test-engineer`, `security-auditor`, `db-engineer`.
+- **Q29c–Q29g (specialists, one question per area)**: **opt-in**. An agent is created only when the user picks it; "(Recommended)" is advice, not a pre-selection. Never add one the user did not choose, and do not talk them into all of them: every agent costs a little context in each session. Nothing picked → send `[]`. "All" is accepted as text.
+  - Name the engineers this project would get (the option lists them). Every agent name above is a key for `agents.models`; `engineer` stands for all stack engineers.
+  - When a later keel version brings new agents, or the project gains a database, Docker or a web app, only the new options are asked, and earlier choices stay on.
 - **Q28 / Q28b (skills and plugins)**. Skills belong to the project: they are **copied into `.claude/skills/`**, never installed at user level, so every project has its own set.
   - `superpowers`, `frontend-design` and the Matt Pocock groups are bundled, curated copies (licences in `THIRD-PARTY-NOTICES.md`). If both Pocock "Debug & TDD" and superpowers are chosen, only one debugging and one TDD skill are copied.
   - LSP servers and `code-review` + `security-guidance` are not skills (language servers, hooks, commands). They only work as plugins, so they are enabled for this project only (`enabledPlugins` in `.claude/settings.json`). LSP needs its language-server binary.

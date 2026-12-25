@@ -21,6 +21,7 @@ For performance: measure first (profiler, query log, `EXPLAIN`), fix the largest
 Limits:
 - Remove all temporary logging and files before you report. Leave the working tree as you found it, apart from what you were asked to change.
 - Never read `.env` values; compare key names only (`.claude/hooks/env-keys.sh`). No destructive commands and nothing against production.
+- {{agent_guard}}
 - No retries, sleeps, wider timeouts or swallowed errors offered as a fix.
 - After three disproved hypotheses, step back: question the assumption they share and report where you stand.
 

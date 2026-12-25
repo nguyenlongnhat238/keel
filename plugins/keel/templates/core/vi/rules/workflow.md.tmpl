@@ -58,14 +58,9 @@
 
 ## Subagent
 - Tìm kiếm/đọc code → `explorer`. Lên plan → `planner` (1 lần đầu task). Sửa code → {{#if engineers}}kỹ sư của stack ({{#each engineers as e}}`{{e.id}}`{{#if @last}}{{else}}, {{/if}}{{/each}}), phần còn lại → {{/if}}`coder`. Review → `reviewer`. Doc/commit message → `doc-writer`.
-{{#if experts.quality}}
-- Chưa rõ nguyên nhân lỗi → `debugger` trước khi ai sửa code. Việc về test → `test-engineer`.
-{{/if}}
-{{#if experts.security}}
-- Auth, phân quyền, input người dùng, upload, thanh toán, dữ liệu cá nhân → thêm `security-auditor` trước khi kết thúc, bên cạnh `reviewer`.
-{{/if}}
-{{#if experts.database}}
-- Schema, migration, query chậm → `db-engineer`.
+{{#if team}}
+- Chuyên gia (bảng trong `CLAUDE.md`): chọn theo việc, thường 0–3 agent cho một task. Agent chỉ đọc thì chạy song song; hai agent sửa code không bao giờ cùng sửa một file.
+- Reviewer nào cũng có thể sai: tự mở code kiểm tra từng blocker trước khi sửa; gộp các phát hiện trùng nhau.
 {{/if}}
 - Prompt cho subagent phải tự đủ ý (subagent không thấy hội thoại): mục tiêu, file liên quan, ràng buộc, cách verify.
 - Session chính luôn kiểm tra lại kết quả của subagent trước khi báo cho người dùng.

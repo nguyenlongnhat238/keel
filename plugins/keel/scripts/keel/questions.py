@@ -2,9 +2,10 @@
 import copy
 import re
 
+from .experts import options as agent_options
 from .scan import load_stacks
 from .state import load_answers, load_state, save_answers, save_state
-from .util import QUESTIONS, L, eval_when, iso, read_json, unflatten
+from .util import QUESTIONS, L, eval_when, iso, plugin_version, read_json, unflatten
 
 HEADER_MAX = 12
 OPT_MAX = 4
@@ -226,12 +227,36 @@ def build_options(q, ctx, lang):
         opts = _stack_field(ctx, q, item, src.split(":", 1)[1])
     elif src == "plugins":
         opts = _plugin_options(ctx, lang)
+    elif src and src.startswith("agents:"):
+        opts = agent_options(ctx["scan"], ctx["_flat"], ctx["stacks"], src.split(":", 1)[1])
     else:
         opts = [o for o in q.get("options", []) if eval_when(ctx, o.get("when"))]
     det = _detected(q, ctx)
     if det:
         opts = _with_detected(opts, det)
+    if q.get("_only"):  # asked before: offer just what was added since
+        opts = [o for o in opts if o["value"] in q["_only"]]
     return opts
+
+
+def _ver(v):
+    return tuple(int(x) for x in re.findall(r"\d+", v or "0")[:3])
+
+
+def is_revised(q, answers, applied):
+    """Answered with an older keel, and its choices have really changed since (`revised` in the bank): ask once more,
+    with the old answer as the recommendation."""
+    if not q.get("revised") or not answers["asked"].get(q["id"]):
+        return False
+    return _ver(answers["answered_with"].get(q["id"]) or applied or plugin_version()) < _ver(q["revised"])
+
+
+def new_options(q, ctx, answers, lang):
+    """Options that did not exist when this (opt-in) question was answered: a newer keel, or the project has grown."""
+    seen = answers["offered"].get(q["id"])
+    if not q.get("opt_in") or seen is None or not is_ready(q, ctx, answers):
+        return []
+    return [o["value"] for o in build_options(q, ctx, lang) if o["value"] not in seen]
 
 
 DETECTED_PREFIX = {"vi": "Phát hiện từ source: ", "en": "Detected in the source: "}
@@ -262,6 +287,8 @@ def _with_detected(opts, det):
 def resolve_default(q, ctx, opts):
     key = q["key"]
     vals = ctx["_flat"]
+    if q.get("_only"):
+        return []
     if key in vals:  # previous answer / preset becomes the recommendation
         return vals[key]
     if q.get("multiSelect") and q.get("options_from", "").startswith("stack_field:"):
@@ -317,19 +344,25 @@ def build_ask(q, ctx, lang, bank):
         return None, None  # nothing to choose (e.g. a stack with a single supported version)
     default = resolve_default(q, ctx, opts)
     defaults = default if isinstance(default, list) else [default]
-    opts.sort(key=lambda o: 0 if o["value"] in defaults else 1)
+    marked = [o["value"] for o in opts if o.get("recommend")] if q.get("opt_in") else defaults
+    opts.sort(key=lambda o: 0 if o["value"] in marked else 1)
     suffix = L(bank["recommended_suffix"], "en" if q.get("bilingual") else lang)
     ask_opts = []
     for o in opts[:OPT_MAX]:
         label = L(o["label"], lang_q).format_map(fmt)
-        if o["value"] in defaults:
+        if o["value"] in marked:
             label += suffix
-        ask_opts.append({"label": label, "description": (L(o.get("desc"), lang_q) or "").format_map(fmt)[:200] or label})
+        desc = (L(o.get("desc"), lang_q) or "").format_map(fmt)
+        if q.get("opt_in") and o["value"] in (defaults if default else []):
+            desc = {"vi": "Đang bật. ", "en": "Currently on. "}[lang] + desc
+        ask_opts.append({"label": label, "description": desc[:200] or label})
+    if len(ask_opts) < 2 and q.get("opt_in"):
+        ask_opts.append({"label": {"vi": "Không bật", "en": "None"}[lang], "description": {"vi": "Không thêm gì", "en": "Add nothing"}[lang]})
     if len(ask_opts) < 2:
         ask_opts.append({"label": {"vi": "Bỏ qua", "en": "Skip"}[lang], "description": {"vi": "Dùng mặc định", "en": "Use default"}[lang]})
     header = L(q["header"], lang_q).format_map(fmt)[:HEADER_MAX]
     ask = {
-        "question": L(q["question"], lang_q).format_map(fmt),
+        "question": ({"vi": "Có lựa chọn mới. ", "en": "New options. "}[lang] if q.get("_only") else "") + L(q["question"], lang_q).format_map(fmt),
         "header": header,
         "multiSelect": bool(q.get("multiSelect")),
         "options": ask_opts,
@@ -356,6 +389,12 @@ def map_answer(q, raw, ctx, lang, bank):
             labels[L(o["label"], lg).strip().lower()] = o["value"]
     fmt = _fmt_vars(ctx["scan"], q.get("_item"))
     labels = {k.format_map(fmt): v for k, v in labels.items()}
+    if q.get("opt_in"):
+        words = [_strip_label(str(x), bank).lower() for x in (raw if isinstance(raw, list) else [raw])]
+        if any(w in ("all", "tất cả") for w in words):
+            return [o["value"] for o in opts], None
+        if all(w in ("", "none", "no", "không", "không bật", "skip", "bỏ qua") for w in words):
+            return [], None
     if q.get("multiSelect"):
         parts = raw if isinstance(raw, list) else None
         if parts is None:
@@ -414,12 +453,16 @@ def next_batch(root, scan, pid, lang=None):
     phase = get_phase(bank, pid)
     batch, pending_texts = [], []
     used_keys = set()
+    applied = load_state(root).get("template_version")
     for q, item in expand(phase, scan, answers):
         ctx = ctx_for(scan, answers, item)
-        if answers["asked"].get(q["id"]):
+        if answers["asked"].get(q["id"]) and not is_revised(q, answers, applied):
             for k in _needs_text_missing(q, answers) + per_repo_text_missing(q, answers, scan):
                 pending_texts.append({"question": q["id"], "key": k, "guide": (q.get("needs_text") or {}).get("guide")})
-            continue
+            fresh = new_options(q, ctx, answers, lang)
+            if not fresh:
+                continue
+            q["_only"] = fresh
         if not is_ready(q, ctx, answers) or len(batch) >= BATCH_MAX:
             continue
         if batch and (batch[0].get("solo") or q.get("solo")):
@@ -457,6 +500,19 @@ def _find_question(phase, scan, answers, qid):
     return None, None
 
 
+def _offer(q, ctx, answers, lang):
+    """Remember which options an opt-in question has shown. Returns what stays selected when only new options were asked."""
+    if not q.get("opt_in"):
+        return []
+    fresh = new_options(q, ctx, answers, lang) if answers["asked"].get(q["id"]) else []
+    shown = [o["value"] for o in build_options(q, ctx, lang)]
+    answers["offered"][q["id"]] = sorted(set(answers["offered"].get(q["id"]) or []) | set(shown))
+    if not fresh:
+        return []
+    q["_only"] = fresh
+    return list(answers["values"].get(q["key"]) or [])
+
+
 def record_answers(root, scan, pid, payload):
     """payload: {"answers": {qid: label|[labels]|text}, "notes": {qid: str}, "texts": {key: str}, "skip": [qid]}"""
     bank = load_bank()
@@ -470,8 +526,11 @@ def record_answers(root, scan, pid, payload):
             errors.append(f"unknown question {qid}")
             continue
         ctx = ctx_for(scan, answers, item)
+        before = _offer(q, ctx, answers, lang)
         value, custom = map_answer(q, raw, ctx, lang, bank)
-        if value is None or value == []:
+        if q.get("opt_in"):
+            value = before + [v for v in value or [] if v not in before]
+        elif value is None or value == []:
             opts = build_options(q, ctx, lang)
             value = resolve_default(q, ctx, opts)
             answers["defaults_used"].append({"id": qid, "key": q["key"], "value": value})
@@ -483,6 +542,7 @@ def record_answers(root, scan, pid, payload):
             answers["custom"][qid] = custom
         answers["values"][q["key"]] = value
         answers["asked"][qid] = True
+        answers["answered_with"][qid] = plugin_version()
         if q["key"] == "lang.chat" and value in ("vi", "en"):
             answers["lang"] = value
         elif q["key"] == "lang.chat":
@@ -498,12 +558,16 @@ def record_answers(root, scan, pid, payload):
             errors.append(f"unknown question {qid}")
             continue
         ctx = ctx_for(scan, answers, item)
-        if payload.get("auto") and "autofill_default" in q and q["key"] not in answers["values"]:
+        before = _offer(q, ctx, answers, lang)
+        if q.get("_only"):
+            value = before
+        elif payload.get("auto") and "autofill_default" in q and q["key"] not in answers["values"]:
             value = q["autofill_default"]  # non-interactive runs take the safe choice (e.g. never plan a scaffold)
         else:
             value = resolve_default(q, ctx, build_options(q, ctx, lang))
         answers["values"][q["key"]] = value
         answers["asked"][qid] = True
+        answers["answered_with"][qid] = plugin_version()
         answers["defaults_used"].append({"id": qid, "key": q["key"], "value": value})
     save_answers(root, answers)
     status = update_phase_status(root, scan, pid)
@@ -567,10 +631,27 @@ def autofill(root, scan, pids=None):
 
 
 def next_phase(root, scan, include_deferred=False):
+    """First phase that really has something to ask. Looks at the questions, not at the saved status: after a plugin update
+    a finished phase can hold new questions, and everything already answered must stay unasked."""
     bank = load_bank()
     st = load_state(root)
     for pid in phase_ids(bank):
+        nb = next_batch(root, scan, pid)
+        if nb["batch"] or nb["pending_texts"]:
+            return pid
         s = st["phases"].get(pid, {}).get("status", "pending")
-        if s in ("pending", "partial") or (include_deferred and s == "deferred"):
+        if s in ("pending", "partial"):
+            s = update_phase_status(root, scan, pid)
+        if include_deferred and s == "deferred":
             return pid
     return None
+
+
+def whats_new(root, scan):
+    """Questions an update (or a grown project) adds to an existing setup."""
+    out = []
+    for pid in phase_ids():
+        nb = next_batch(root, scan, pid)
+        out += [{"phase": pid, "id": b["id"], "question": b["ask"]["question"], "options": [o["label"] for o in b["ask"]["options"]]} for b in nb["batch"]]
+        out += [{"phase": pid, "id": t["question"], "text": t["key"]} for t in nb["pending_texts"]]
+    return out

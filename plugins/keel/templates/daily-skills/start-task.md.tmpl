@@ -25,10 +25,19 @@ Steps 1–4 are **read-only**: no edits, no branch, no commands that change anyt
    Mention related past work, decisions or pitfalls in one or two lines.
 3. **Repos**: decide which repository(ies) are affected (ask if unclear). Check each one's working tree (`git -C <repo> status --short`). If it is dirty, stop and ask what to do.
 4. **Explore**: launch `explorer` agents (in parallel for separate areas) to collect the relevant code, conventions and tests.
+{{#if experts.code-analyst}}
+   If the task changes an existing feature that nobody has explained yet, have `code-analyst` trace it. If it changes shared code, an API, a column or an event, have `impact-analyst` list what is affected.
+{{/if}}
+{{#if experts.spec-writer}}
+   **Spec**: if the ticket is vague or has no testable acceptance criteria, call `spec-writer` with the ticket and the findings. Ask the user its open questions (`AskUserQuestion`, recommended answer first), and settle the acceptance criteria before planning. Skip this for small, clear tasks.
+{{/if}}
 5. **Plan in plan mode**:
    - If the session is not already in plan mode, call the `EnterPlanMode` tool. If that tool is not available, ask the user to switch to plan mode (Shift+Tab until "plan mode" shows) and wait.
    - For non-trivial work, call `planner` once with the ticket, the history and the explorer findings. Otherwise write the plan yourself.
    - The plan must include: goal and acceptance criteria, files to change per repo, steps, tests/verification, risks, and the branch name (`{{git.branch_naming}}`{{#if security.no_ai}}, no claude/ai in it{{/if}}).
+{{#if experts.plan-critic}}
+   - If the plan touches several repos, migrates data, or involves security, money or an irreversible step, have `plan-critic` challenge it, and fix what holds up.
+{{/if}}
    - Present it with `ExitPlanMode`, which is the user's approval step. If they ask for changes, revise and present again. Do not continue until approved.
 6. **After approval**:
 {{#if workflow.plans}}

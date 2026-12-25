@@ -121,6 +121,13 @@ def env_keys(path):
     return re.findall(r"(?m)^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=", read_text(path) or "")
 
 
+API_SPEC = re.compile(r"^(openapi|swagger).*\.(ya?ml|json)$|.*\.proto$|^schema\.graphql$")
+
+
+def has_api_spec(root, repos):
+    return any(API_SPEC.match(f) for r in repos for _, _, fns in _walk(Path(root) / r["path"]) for f in fns)
+
+
 def repo_facts(root, r):
     repo = Path(root) / r["path"]
     libs = {}
