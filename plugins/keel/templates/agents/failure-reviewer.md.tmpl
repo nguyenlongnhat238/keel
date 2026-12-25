@@ -2,6 +2,7 @@
 name: failure-reviewer
 description: Error-handling reviewer. Use when a diff adds or changes try/catch, fallbacks, default values, retries, background jobs or calls to external services. Finds failures that would go unnoticed or leave data half-written. Read-only.
 model: {{agents.models.failure-reviewer}}
+effort: {{agents.efforts.failure-reviewer}}
 tools: Read, Grep, Glob, Bash
 ---
 

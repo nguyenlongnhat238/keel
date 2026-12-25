@@ -14,6 +14,8 @@ ROLE_LABELS = {
 LANG_NAMES = {"vi": {"vi": "Tiếng Việt", "en": "tiếng Anh"}, "en": {"vi": "Vietnamese", "en": "English"}}
 DEFAULT_MODELS = {"planner": "opus", "coder": "sonnet", "explorer": "haiku", "reviewer": "sonnet", "doc-writer": "haiku",
                   "engineer": "sonnet", **{t[0]: "sonnet" for t in TEAM}}
+DEFAULT_EFFORTS = {**{k: "medium" for k in DEFAULT_MODELS}, "explorer": "low", "doc-writer": "low", "planner": "high"}
+VALID_EFFORTS = {"low", "medium", "high", "xhigh", "max"}
 VALID_MODELS = {"opus", "sonnet", "haiku", "fable", "inherit"}
 STRATEGIES = {
     "master_testing": {"main": "master", "base": "testing", "merge": "squash"},
@@ -275,11 +277,14 @@ def build_context(scan, answers):
 
     strategy = vals.get("git.strategy", "master_testing")
     st = STRATEGIES.get(strategy) or parse_strategy(strategy, scan.get("git_detected"))
-    models = dict(DEFAULT_MODELS)
+    models, efforts = dict(DEFAULT_MODELS), dict(DEFAULT_EFFORTS)
     if vals.get("agents.mode") == "custom":
         for k, v in parse_kv(vals.get("agents.models")).items():
-            if k in models and v.lower() in VALID_MODELS:
-                models[k] = v.lower()
+            for part in re.split(r"[/\s]+", v.lower()):  # agent=model, agent=effort or agent=model/effort
+                if k in models and part in VALID_MODELS:
+                    models[k] = part
+                elif k in efforts and part in VALID_EFFORTS:
+                    efforts[k] = part
     daily = vals.get("workflow.daily") or []
     hooks = vals.get("workflow.hooks") or []
     platforms = vals.get("tickets.platforms") or []
@@ -382,6 +387,7 @@ def build_context(scan, answers):
         "agents": {
             "enabled": vals.get("agents.mode", "suggested") != "none",
             "models": models,
+            "efforts": efforts,
         },
         "workflow": {
             "memories": vals.get("workflow.memories", "yes") == "yes",

@@ -1112,7 +1112,7 @@ class FactsAndGapsTest(unittest.TestCase):
             head = text.split("\n---\n")[0]
             self.assertNotIn("{{", text, f.name)
             self.assertIn(f"name: {f.stem}\n", head)
-            self.assertRegex(head, r"model: (opus|sonnet|haiku)\n")
+            self.assertRegex(head, r"model: (opus|sonnet|haiku)\neffort: (low|medium|high)\n")
             self.assertNotIn(": ", head.split("description: ")[1].split("\n")[0], f.name)    # valid one-line frontmatter values
             if "Read-only" in head:
                 self.assertNotRegex(head, r"tools: .*(Edit|Write)", f.name)
@@ -1138,11 +1138,12 @@ class FactsAndGapsTest(unittest.TestCase):
         self.assertNotIn("ui-reviewer", (root / "CLAUDE.md").read_text())
 
     def test_model_of_a_specialist_can_be_changed(self):
-        ctl(self.root, "answer", "--phase", "agents", stdin='{"answers":{"Q29":"Adjust models"},"texts":{"agents.models":"security-auditor=opus, engineer=opus"}}')
+        ctl(self.root, "answer", "--phase", "agents", stdin='{"answers":{"Q29":"Adjust models"},"texts":{"agents.models":"security-auditor=opus/high, engineer=opus, explorer=medium"}}')
         ctl(self.root, "answer", "--phase", "agents", stdin=json.dumps({"answers": {f"Q29{x}": "all" for x in "cdefg"}}))
         full_setup(self.root)
         a = self.root / ".claude/agents"
-        self.assertIn("model: opus", (a / "security-auditor.md").read_text())
+        self.assertIn("model: opus\neffort: high\n", (a / "security-auditor.md").read_text())
+        self.assertIn("model: haiku\neffort: medium\n", (a / "explorer.md").read_text())
         self.assertIn("model: opus", (a / "nestjs-engineer.md").read_text())
         self.assertIn("model: sonnet", (a / "test-reviewer.md").read_text())
 
@@ -1152,6 +1153,19 @@ class FactsAndGapsTest(unittest.TestCase):
     def reapply(self):
         plan = ctl(self.root, "plan", "--out", str(self.tmp / "again"))
         ctl(self.root, "apply", "--staging", plan["staging"], stdin="{}")
+
+    def test_builtin_explore_and_plan_are_replaced(self):
+        s = self.root / ".claude/settings.json"
+        s.parent.mkdir(parents=True)
+        s.write_text('{"env": {"MINE": "x"}}')
+        full_setup(self.root)
+        self.assertEqual(json.loads(s.read_text())["env"], {"MINE": "x", "CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS": "1"})
+        self.assertIn("effort: high", (self.root / ".claude/agents/planner.md").read_text())
+        ctl(self.root, "phase-reset", "--phase", "agents")                          # without keel's agents the built-in ones come back
+        ctl(self.root, "answer", "--phase", "agents", stdin='{"answers":{"Q29":"Không"}}')
+        ctl(self.root, "autofill")
+        self.reapply()
+        self.assertEqual(json.loads(s.read_text())["env"], {"MINE": "x"})
 
     CORE = {"explorer", "planner", "coder", "reviewer", "doc-writer"}
 

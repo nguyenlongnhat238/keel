@@ -2779,13 +2779,16 @@
             {
               "value": "custom",
               "label": {
-                "vi": "Chỉnh model",
+                "vi": "Chỉnh model/effort",
                 "en": "Adjust models"
               },
               "desc": {
-                "vi": "Nhập trong chat, vd: reviewer=opus, doc-writer=sonnet",
-                "en": "Type in chat, e.g. reviewer=opus, doc-writer=sonnet"
-              }
+                "vi": "Nhập trong chat, vd: reviewer=opus/high, doc-writer=sonnet",
+                "en": "Type in chat, e.g. reviewer=opus/high, doc-writer=sonnet"
+              },
+              "aliases": [
+                "chỉnh model"
+              ]
             },
             {
               "value": "none",

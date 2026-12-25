@@ -252,6 +252,9 @@ def build_settings(scan, ctx):
         "permissions": {"allow": dedupe(allow), "ask": dedupe(ask), "deny": dedupe(deny)},
         "hooks": hooks,
     }
+    if ctx["agents"]["enabled"]:
+        # the built-in Explore and Plan agents run on the session's model; explorer and planner replace them
+        settings["env"] = {"CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS": "1"}
     if ctx["workflow"]["memdb"]:
         # our own local server: approved for this project, so history search works without a question (needs folder trust)
         settings["enabledMcpjsonServers"] = ["keel-memory"]

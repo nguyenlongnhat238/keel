@@ -62,6 +62,8 @@
 - Specialists (list in `CLAUDE.md`): choose by the work at hand, usually 0–3 per task. Run read-only agents in parallel; two editing agents never touch the same file.
 - Any reviewer can be wrong: open the code and check each blocker yourself before fixing it; merge duplicate findings.
 {{/if}}
+- In plan mode too: use the project agents above, not `general-purpose`, for anything they cover (it runs on the main session's model and costs more).
+- After a plan is approved, delegate the edits to the agents; the main session edits by itself only for changes of a few lines.
 - Subagent prompts must be self-contained (subagents do not see the conversation): goal, related files, constraints, how to verify.
 - The main session always re-checks a subagent's results before reporting to the user.
 {{/if}}

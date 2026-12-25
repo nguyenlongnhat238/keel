@@ -31,7 +31,9 @@ Before asking, print this table in the chosen language:
 
 Print only the rows that apply to this project (`questions` offers only those). On an upgrade where Q29 is already answered, print only the rows being asked about.
 
-- **Q29**: if the user picks "adjust models", ask in chat for `agent=model` pairs. Valid models are opus, sonnet, haiku and inherit. Send them as `texts["agents.models"]`, e.g. `reviewer=opus, doc-writer=sonnet`.
+- **Q29**: if the user picks "adjust models", ask in chat for `agent=model`, `agent=effort` or `agent=model/effort` pairs. Valid models are opus, sonnet, haiku and inherit; efforts are low, medium, high, xhigh and max. Send them as `texts["agents.models"]`, e.g. `reviewer=opus/high, doc-writer=sonnet`.
+  - Default effort: `explorer` and `doc-writer` low, `planner` high, everyone else medium, whatever the session uses.
+  - With agents on, setup also sets `CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS=1` in the project's `.claude/settings.json`: the built-in `Explore` and `Plan` agents run on the session's model, and `explorer` and `planner` replace them. Mention it in the review.
 - **Q29c–Q29g (specialists, one question per area)**: **opt-in**. An agent is created only when the user picks it; "(Recommended)" is advice, not a pre-selection. Never add one the user did not choose, and do not talk them into all of them: every agent costs a little context in each session. Nothing picked → send `[]`. "All" is accepted as text.
   - Name the engineers this project would get (the option lists them). Every agent name above is a key for `agents.models`; `engineer` stands for all stack engineers.
   - When a later keel version brings new agents, or the project gains a database, Docker or a web app, only the new options are asked, and earlier choices stay on.

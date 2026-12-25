@@ -62,6 +62,8 @@
 - Chuyên gia (bảng trong `CLAUDE.md`): chọn theo việc, thường 0–3 agent cho một task. Agent chỉ đọc thì chạy song song; hai agent sửa code không bao giờ cùng sửa một file.
 - Reviewer nào cũng có thể sai: tự mở code kiểm tra từng blocker trước khi sửa; gộp các phát hiện trùng nhau.
 {{/if}}
+- Kể cả trong plan mode: chỉ dùng các agent của dự án ở trên, không dùng `general-purpose` cho việc mà chúng làm được (nó chạy bằng model của phiên chính, tốn hơn).
+- Sau khi plan được duyệt, giao phần sửa code cho agent; phiên chính chỉ tự sửa những thay đổi vài dòng.
 - Prompt cho subagent phải tự đủ ý (subagent không thấy hội thoại): mục tiêu, file liên quan, ràng buộc, cách verify.
 - Session chính luôn kiểm tra lại kết quả của subagent trước khi báo cho người dùng.
 {{/if}}
