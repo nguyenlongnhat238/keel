@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from . import legacy
+from . import experts, facts, legacy, tidy
 from .context import build_context, stack_permissions
 from .engine import render
 from .state import load_answers, load_state, save_state, setup_dir, state_exists
@@ -52,6 +52,8 @@ def add_header(content, dest, section):
                 cut = end + 5
                 return content[:cut] + line + content[cut:]
         return line + content
+    if name.endswith(".html"):
+        return content.replace("\n", f"\n<!-- {h} -->\n", 1)
     if name.endswith((".py", ".sh")):
         if content.startswith("#!"):
             nl = content.find("\n") + 1
@@ -80,6 +82,8 @@ def generate(root, scan):
     """Return list of desired outputs: dicts with dest, mode, content|json, meta."""
     answers = load_answers(root)
     ctx = build_context(scan, answers)
+    ctx["facts"] = facts.collect(root, scan)
+    ctx.update(experts.build(ctx))
     manifest = load_manifest()
     outs = []
     for entry in manifest["files"]:
@@ -115,26 +119,28 @@ def generate(root, scan):
 
 
 def _vendor_outputs(ctx):
-    """Curated third-party skills copied into the project (with their licence notice)."""
-    skills = ctx["vendor"]["mattpocock"]
-    if not skills:
+    """Third-party skills copied into the project's own .claude/skills/ (with their licence notices)."""
+    packs = ctx["vendor"]["packs"]
+    if not packs:
         return []
-    base = TEMPLATES / "vendor/mattpocock-skills"
-    meta = {"section": "vendor", "phase": "agents", "keys": ["vendor.mattpocock"], "rename_on_conflict": False}
-    outs = []
-    for name in skills:
-        for f in sorted((base / name).rglob("*")):
-            if f.is_file():
-                rel = f.relative_to(base).as_posix()
-                dest = f".claude/skills/{rel}"
-                text = read_text(f)
-                outs.append(dict(meta, dest=dest, mode="copy", exec=f.suffix == ".sh",
-                                 content=add_header(text, dest, "vendor") if f.suffix == ".md" else text))
-    v = read_json(base / "VENDOR.json")
-    notice = (f"# Third-party notices\n\nThe following skills in `.claude/skills/` come from {v['repo']} "
-              f"(commit {v['commit'][:12]}), {v['copyright']}, under the MIT License:\n\n"
-              + "".join(f"- `{s}`\n" for s in skills) + "\n```\n" + read_text(base / "LICENSE") + "```\n")
-    outs.append(dict(meta, dest=".claude/THIRD-PARTY-NOTICES.md", mode="file", exec=False, content=notice))
+    meta = {"section": "vendor", "phase": "agents", "keys": ["vendor.mattpocock", "plugins.selected"]}
+    outs, notices = [], []
+    for pack in packs:
+        base = TEMPLATES / "vendor" / pack["name"]
+        for name in pack["skills"]:
+            for f in sorted((base / name).rglob("*")):
+                if f.is_file():
+                    dest = f".claude/skills/{f.relative_to(base).as_posix()}"
+                    text = read_text(f)
+                    # a skill folder must stay whole, so a clash is answered with keep/replace per file, not a rename
+                    outs.append(dict(meta, dest=dest, mode="copy", exec=f.suffix == ".sh", rename_on_conflict=False,
+                                     content=add_header(text, dest, "vendor") if f.suffix == ".md" else text))
+        v = read_json(base / "VENDOR.json")
+        notices.append(f"## {pack['name']}\n\nFrom {v['repo']} (commit {v['commit'][:12]}), {v['copyright']}, under the "
+                       f"{v['license']} License" + (f". Changes: {v['changes']}" if v.get("changes") else "") + ":\n\n"
+                       + "".join(f"- `{s}`\n" for s in pack["skills"]) + "\n```\n" + read_text(base / "LICENSE").strip("\n") + "\n```\n")
+    outs.append(dict(meta, dest=".claude/THIRD-PARTY-NOTICES.md", mode="file", exec=False, rename_on_conflict=False,
+                     content="# Third-party notices\n\nSkills in `.claude/skills/` that come from other projects.\n\n" + "\n".join(notices)))
     return outs
 
 
@@ -142,6 +148,7 @@ def _carry_outputs(root, scan, ctx, outs):
     """Files carried verbatim from an old setup (backup dir). keel's own file wins on a name clash, except WORKLOG."""
     lg = ctx["legacy"]
     cats = [c for c in lg["carry"] if c in legacy.CARRY]
+    gone = set(load_state(root).get("tidied") or {})  # integrated or imported earlier: must not come back
     ctx["legacy"]["collisions"] = []
     if not cats:
         return []
@@ -149,8 +156,10 @@ def _carry_outputs(root, scan, ctx, outs):
     carried = []
     for src, dest, cat in legacy.carry_files(root, (scan.get("legacy") or {}).get("sources", []), cats):
         text = read_text(src)
-        if text is None:
+        if text is None or dest in gone:
             continue
+        if cat == "workdata" and ctx["workflow"]["db"] and not dest.startswith(".claude/decisions/"):
+            continue  # database mode: `tidy` imports the old history instead of copying files
         if dest in by_dest:
             if dest == ".claude/WORKLOG.md":  # the old log *is* the history: keep it instead of the empty template
                 outs.remove(by_dest[dest])
@@ -243,6 +252,9 @@ def build_settings(scan, ctx):
         "permissions": {"allow": dedupe(allow), "ask": dedupe(ask), "deny": dedupe(deny)},
         "hooks": hooks,
     }
+    if ctx["workflow"]["memdb"]:
+        # our own local server: approved for this project, so history search works without a question (needs folder trust)
+        settings["enabledMcpjsonServers"] = ["keel-memory"]
     if ctx["security"]["no_ai"]:
         settings["attribution"] = {"commit": "", "pr": ""}
     if ctx["plugins"]:
@@ -505,6 +517,8 @@ def plan(root, scan, out_dir=None):
         shutil.rmtree(staging)
     staging.mkdir(parents=True)
     changes = []
+    tidy_pv = tidy.preview(root, scan, ctx, outs, st)
+    integrated = {x["path"] for x in tidy_pv["replaced"]}
     for o in outs:
         dest = o["dest"]
         target = root / dest
@@ -574,8 +588,11 @@ def plan(root, scan, out_dir=None):
                 new_text = gen
             else:
                 ch["action"] = "foreign"
-                ch["options"] = ["keep", "replace"]
-                ch["default_decision"] = "keep"
+                if dest in integrated:  # its content was integrated into this very file: no question needed
+                    ch["default_decision"], ch["integrated"] = "replace", True
+                else:
+                    ch["options"] = ["keep", "replace"]
+                    ch["default_decision"] = "keep"
                 new_text = gen
         elif mode == "block_md":
             body = o["content"]
@@ -635,7 +652,7 @@ def plan(root, scan, out_dir=None):
                 write_text(staging / "base" / dest, o["content"])
         changes.append(ch)
 
-    post = post_actions(root, scan, ctx)
+    post = post_actions(root, scan, ctx, tidy_pv)
     summary = {}
     for c in changes:
         summary[c["action"]] = summary.get(c["action"], 0) + 1
@@ -648,10 +665,12 @@ def plan(root, scan, out_dir=None):
         "changes": changes,
         "post_actions": post,
         "defaults_used": load_answers(root).get("defaults_used", []),
+        "tidy": tidy_pv,
         "legacy_carried": [{"dest": o["dest"], "from": o["carried_from"]} for o in outs if o.get("carried_from")],
         "legacy_collisions": ctx["legacy"].get("collisions", []),
     }
     write_json(staging / "changes.json", result)
+    result["tidy"] = tidy.compact(tidy_pv)  # full list with hashes: staging/changes.json
     result["tree"] = tree_preview([c for c in changes if c["action"] not in ("unchanged", "skip")])
     return result
 
@@ -695,7 +714,7 @@ def tree_preview(changes):
     return "\n".join(lines)
 
 
-def post_actions(root, scan, ctx):
+def post_actions(root, scan, ctx, tidy_pv):
     acts = []
     root = Path(root)
     if ctx["git"]["autocommit"]:
@@ -724,28 +743,35 @@ def post_actions(root, scan, ctx):
             else:
                 acts.append({"kind": "precommit", "repo": r["path"], "confirm": True,
                              "commands": [f'cp .claude/hooks/git-pre-commit.sh "{rel}"', f'chmod +x "{rel}"']})
+    if ctx["skill_imports"]:
+        acts.append({"kind": "skill_import", "confirm": True, "info": "Copy these plugins' skills into .claude/skills/ (this project only)",
+                     "commands": [f'python3 "${{CLAUDE_PLUGIN_ROOT}}/scripts/setupctl.py" --root "${{CLAUDE_PROJECT_DIR}}" skill-import {n} --yes'
+                                  for n in ctx["skill_imports"]]})
     if ctx["plugins"]:
         ids = [p if "@" in p else f"{p}@claude-plugins-official" for p in ctx["plugins"]]
         acts.append({"kind": "plugins", "confirm": True,
-                     "info": "Install now at project scope (recorded in .claude/settings.json, so teammates get the same "
-                             "prompt). Claude Code caches plugin files in its own plugin folder. Restart to load them.",
+                     "info": "These are not skills (language servers, hooks, commands), so they can only run as plugins. Project "
+                             "scope: enabled in this project's .claude/settings.json only. Claude Code keeps the downloaded "
+                             "files in its own cache. Restart to load them.",
                      "commands": [f"claude plugin install {p} --scope project" for p in ids],
                      "check": "claude plugin list --json"})
     if ctx["tickets"]["mcp"] or ctx["workflow"]["memdb"]:
-        acts.append({"kind": "mcp", "info": "Restart Claude Code and approve the project MCP servers from .mcp.json when asked "
-                                            "(or run /mcp)" + (" and sign in (OAuth) to the ticket servers" if ctx["tickets"]["mcp"] else "")
-                                            + (". keel-memory is local (SQLite, no network)." if ctx["workflow"]["memdb"] else "")})
+        parts = (["keel-memory (local SQLite, no network) is already approved in .claude/settings.json: it starts by itself once the "
+                  "folder is trusted, and its search never asks."] if ctx["workflow"]["memdb"] else [])
+        parts += (["Approve the ticket servers from .mcp.json when asked (or run /mcp) and sign in (OAuth)."] if ctx["tickets"]["mcp"] else [])
+        acts.append({"kind": "mcp", "info": "Restart Claude Code. " + " ".join(parts)})
     if ctx["docs"]["cleanup_active"]:
         mode = ctx["docs"]["cleanup"]
         acts.append({"kind": "docs_cleanup", "confirm": True, "mode": mode, "dirs": ctx["docs"]["outside"],
                      "info": ("Move the original docs into .claude/docs/source/" if mode == "move" else
                               "Delete the original docs folder") + " (backed up to .claude/.backup/docs-<ts>/ first)",
                      "commands": ['python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" --root "${CLAUDE_PROJECT_DIR}" docs-cleanup --mode %s --dir %s --yes' % (mode, " ".join(ctx["docs"]["outside"]))]})
-    has_files = any((root / ".claude" / d).is_dir() and any((root / ".claude" / d).glob("*.md")) for d in ("memories", "plans"))
     has_db = (root / ".claude/data/history.db").is_file()
-    if ctx["workflow"]["db"] and has_files:
-        acts.append({"kind": "history_store", "info": "Existing .claude/memories and .claude/plans files are kept and stay "
-                     "searchable; new history goes to .claude/data/history.db. Nothing is moved or deleted."})
+    if tidy_pv["needed"]:
+        acts.append({"kind": "tidy", "auto": tidy_pv["auto"],
+                     "info": "Import memories/plans/worklog into .claude/data/history.db and remove those files, plus the "
+                             "documents integrated into the new ones (everything removed is copied to .claude/.backup/ first)",
+                     "commands": ['python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" --root "${CLAUDE_PROJECT_DIR}" tidy --auto']})
     if not ctx["workflow"]["db"] and has_db:
         acts.append({"kind": "history_store", "confirm": True,
                      "info": "History was stored in .claude/data/history.db. Export it to markdown so it is not lost from "
@@ -753,7 +779,8 @@ def post_actions(root, scan, ctx):
                              if (root / ".claude/memdb/keel_memdb.py").is_file() else
                              f'{ctx["python"]} "${{CLAUDE_PLUGIN_ROOT}}/templates/memdb/keel_memdb.py" --project "{root}" export']})
     if ctx["workflow"]["memdb"]:
-        acts.append({"kind": "memdb", "confirm": True, "info": "Build the history index now (also refreshed automatically on every search)",
+        acts.append({"kind": "memdb", "confirm": True, "info": "Build the history index now (also refreshed automatically on every search). Browse "
+                     "it in the browser with /view-history",
                      "commands": [f'{ctx["python"]} .claude/memdb/keel_memdb.py index']})
     if ctx["security"]["sudo"] != "no":
         acts.append({"kind": "sudo", "mode": ctx["security"]["sudo"]})
@@ -883,6 +910,7 @@ def apply(root, staging, decisions):
     st["keel_version"] = plugin_version()
     st["backups"].append({"ts": ts, "kind": "apply", "at": iso()})
     st["last_apply"] = iso()
+    st["tidy"] = plan_data.get("tidy") or {}  # what `tidy` may touch: exactly what was reviewed
     save_state(root, st)
     return {"ok": True, "backup": str(bdir.relative_to(root)), "created": created, "modified": modified,
             "skipped": skipped, "renamed": renamed, "post_actions": plan_data.get("post_actions", [])}
@@ -1041,7 +1069,7 @@ def restore(root, ts, dry_run=True):
     if not m:
         raise SystemExit(f"backup {ts} not found; available: {[b['ts'] for b in list_backups(root)]}")
     files = [os.path.relpath(p, bdir / "files") for p in (bdir / "files").rglob("*") if p.is_file()] if (bdir / "files").is_dir() else []
-    to_delete = m.get("created", []) if m.get("kind") == "apply" else []
+    to_delete = m.get("created", []) if m.get("kind") in ("apply", "tidy") else []
     res = {"ts": ts, "kind": m.get("kind"), "restore": sorted(files), "delete_created": to_delete, "dry_run": dry_run}
     if dry_run:
         return res

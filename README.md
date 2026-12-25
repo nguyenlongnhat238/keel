@@ -27,10 +27,11 @@ Generated (depending on your answers):
 │   ├── DOCS.md                synthesis + catalogue of the project's own documents (source of truth)
 │   ├── rules/                 security, language, no-ai-attribution, workflow, <repo>-conventions (path-scoped)
 │   ├── agents/                explorer (haiku), planner (opus), coder (sonnet), reviewer, doc-writer
-│   ├── skills/                /start-task (plan mode), /finish-task, /sync-context
-│   │                          + curated Matt Pocock skills: diagnosing-bugs, tdd, grilling, domain-modeling…
-│   ├── THIRD-PARTY-NOTICES.md MIT notice for the vendored skills
-│   ├── memdb/                 keel-memory: SQLite FTS5 index + MCP server over memories/plans/WORKLOG
+│   │                          + specialists: <stack>-engineer, debugger, test-engineer, security-auditor, db-engineer
+│   ├── skills/                /start-task (plan mode), /finish-task, /sync-context, /view-history
+│   │                          + curated skills from Matt Pocock, superpowers, frontend-design
+│   ├── THIRD-PARTY-NOTICES.md licence notices for the copied skills
+│   ├── memdb/                 keel-memory: SQLite FTS5 index + MCP server + history viewer
 │   ├── hooks/                 .env guard, secret scan (gitleaks or built-in), SessionStart, ticket detection, Stop reminder
 │   ├── templates/ memories/ plans/ decisions/
 │   └── setup/                 answers.json, state.json (resume, upgrade, status)
@@ -42,6 +43,11 @@ Generated (depending on your answers):
 - **Your documents come first.** Setup inventories the docs already in the project: README, CONTRIBUTING, ARCHITECTURE, `docs/`, `wiki/`, `adr/`, `specs/`, OpenAPI files, and `.docx/.pptx/.xlsx/.pdf` (Office text is extracted with the stdlib). Claude reads the most useful ones and writes `.claude/DOCS.md`: a synthesis that cites its sources, contradictions it found, and a catalogue of every document. `CONTEXT.md`, `ARCHITECTURE.md` and the drafts take facts from those docs before guessing from code. Files that look sensitive (contracts, quotes, payroll, IDs) are used only for scope, never for personal or financial details. Trust order: source docs → previous setup → code.
 - **Optional clean-up of loose docs.** If a `docs/`-style folder sits at the root outside every git repo and has been synthesised, setup offers to **move** it into `.claude/docs/source/` (default), keep it, or delete it. This runs as a separate post-apply step with a dry run first and a backup in `.claude/.backup/docs-<ts>/`. Folders inside a repo are never touched.
 - **Backs up a hand-made `.claude/` first.** If the project already has a `.claude/` that keel did not create, setup first offers a full copy to `.claude.bk-<timestamp>/` (secrets such as `settings.local.json` are not copied). On a git root it is hidden via `.git/info/exclude`. A `.claude/` that keel manages is never asked about again.
+- **Tidies the old `.claude/` into the new one.** Documents you kept inside `.claude/` (`CONTEXT.md`, `NOTES.md`, `docs/`…) are read in full and integrated into keel's files; long references and PDFs move to `.claude/docs/source/`. In database mode, existing memories, plans and worklogs are imported into `history.db` and read back. The old files are then removed, under these rules:
+  - without another question only if a byte-identical copy is in the pre-setup backup (`.claude.bk-*`) and git does not track the file; otherwise setup asks first;
+  - everything removed is also copied to `.claude/.backup/<timestamp>/`; undo with `/keel:setup-reset --restore <timestamp>`;
+  - a document that was not integrated, or changed since the review, stays. The review lists links and commands of the old document that no new file contains.
+- **Completes itself from the source.** Tool versions, key libraries, extra commands, env sample files (key names only), migrations, API specs, CI and compose services are detected and written into `CONTEXT.md`. Before the review, Claude checks which sections are still empty and fills those the source can answer.
 - **Plans the source code when there is none yet.** If no repo has code (an empty folder, or repos holding only a README), setup offers to plan the source first. For each part (backend, web, mobile, shared) it asks:
   - language and framework (Django, FastAPI, Flask, NestJS, Express, Next.js, React, Vue…);
   - package manager, and runtime and framework versions;
@@ -58,15 +64,19 @@ Generated (depending on your answers):
   | Stored in | `.claude/memories/`, `.claude/plans/`, `WORKLOG.md` | `.claude/data/history.db` (gitignored) | `.claude/memories/`, `.claude/plans/`, `WORKLOG.md` |
   | Claude writes with | markdown files | MCP `memory_save` / `memory_update` | markdown files |
   | Claude searches with | MCP `memory_search` (ranked, keyword/ticket/date) | MCP `memory_search` | Grep |
-  | Strength | Reviewable in MRs, `git diff`, shared through git, cheap to search | Tidy `.claude/`, no file clutter, structured | Nothing to install or approve |
+  | You browse with | the files, or `/view-history` | `/view-history` | the files |
+  | Strength | Reviewable in MRs, `git diff`, shared through git, cheap to search | Tidy `.claude/`, no file clutter, structured | Nothing extra that can break |
   | Limit | File count grows | Local only: the team sees it only via `export`; no hand edits; back the file up | Slower and costlier as history grows |
 
-  Search goes through the bundled `keel-memory` MCP server (stdio, stdlib only, no network), using a SQLite FTS5 index in `.claude/.cache/` that refreshes itself on every query. Accents are optional, so `thoi gian` finds `thời gian` and `diem` finds `điểm`. Secrets are redacted before anything is indexed or saved. Architecture decisions (`decisions/`) are always files. CLI: `python3 .claude/memdb/keel_memdb.py search <words> [--ticket X] [--since YYYY-MM-DD]`. Database mode adds `save`, `update` and `export` (markdown into `.claude/export/<timestamp>/`). Switching mode later never moves or deletes history.
+  Search goes through the bundled `keel-memory` MCP server (stdio, stdlib only, no network), using a SQLite FTS5 index in `.claude/.cache/` that refreshes itself on every query. Accents are optional, so `thoi gian` finds `thời gian` and `diem` finds `điểm`. Secrets are redacted before anything is indexed or saved. Architecture decisions (`decisions/`) are always files. CLI: `python3 .claude/memdb/keel_memdb.py search <words> [--ticket X] [--since YYYY-MM-DD]`. Database mode adds `save`, `update` and `export` (markdown into `.claude/export/<timestamp>/`). When you switch to database mode, the existing files are imported (see the tidy rules above).
+
+  Search never asks: the server is pre-approved in the project's `.claude/settings.json` and its tools are allowed, so it works as soon as you trust the folder.
+- **Browse the history yourself with `/view-history`.** It opens a local page over the database (or the files): type, ticket and date filters, accent-insensitive search with highlights, `"exact phrase"` and `-exclude`, sorting, formatted Markdown, related entries of the same ticket, and download of the filtered result. New entries appear while it is open. The page is read-only, listens on `127.0.0.1` behind a random address, and stops 15 minutes after you close it. `python3 .claude/memdb/keel_memdb.py ui --static history.html` writes the same page as one file with the data inside.
 - **Ticket-aware without commands.** When a prompt mentions a ticket id or link (Jira, GitLab, GitHub, Linear), a `UserPromptSubmit` hook injects related history from `keel-memory`, plus a pointer to the start-task flow. This happens once per ticket per session. Ticket prefixes are learned from git history, so `UTF-8` is never taken for a ticket. `/start-task` explores read-only, plans in real **plan mode** (approval via `ExitPlanMode`) and creates the branch only after approval.
 - **Curated skills from [mattpocock/skills](https://github.com/mattpocock/skills) (MIT).** These are skills, not agents. They are copied into `.claude/skills/` in groups you choose, and the upstream commit is pinned in `THIRD-PARTY-NOTICES.md`:
   - *Debug & TDD* (default): `diagnosing-bugs`, `tdd`.
-  - *Design & domain* (default): `grilling`, `grill-me`, `grill-with-docs`, `domain-modeling`, `codebase-design`, `improve-codebase-architecture`, `prototype`. Their glossary and ADRs map to `.claude/GLOSSARY.md` and `.claude/decisions/`.
-  - *Handoff & research*: `handoff`, `research`, `writing-for-agents`.
+  - *Design & domain* (default): `grilling`, `grill-me`, `grill-with-docs`, `domain-modeling`, `codebase-design`, `improve-codebase-architecture`. Their glossary and ADRs map to `.claude/GLOSSARY.md` and `.claude/decisions/`.
+  - *Handoff & research*: `handoff`, `research`, `prototype`, `writing-for-agents`.
 
   Skipped on purpose:
   - `code-review` clashes with the built-in `/code-review`.
@@ -74,14 +84,18 @@ Generated (depending on your answers):
   - `pr` and `git-guardrails` overlap with keel's git flow and hooks.
   - Unfinished skills are left out.
 
-  If you pick the `mattpocock-skills` plugin instead, nothing is copied.
-- **Installs what you pick.** Chosen plugins and skills (superpowers, LSPs…) are installed at project scope after one confirmation.
+- **Skills belong to the project, not to your user account.** Every skill is copied into `.claude/skills/`, so each project has its own set and teammates get it with the repo:
+  - [obra/superpowers](https://github.com/obra/superpowers) (MIT): `verification-before-completion`, `receiving-code-review`, `dispatching-parallel-agents`, plus `systematic-debugging` and `test-driven-development` when the Pocock *Debug & TDD* group is not chosen. Its planning and execution skills are left out because they keep their own plan files and commit on their own.
+  - `frontend-design` by Anthropic (Apache-2.0), offered when there is a web repo.
+  - Any other marketplace plugin you type: `skill-import` lists its skills, scripts and licence, then copies them after your confirmation.
+
+  Language servers, hooks and commands are not skills and only run as plugins. Those are installed at project scope, enabled for this project only.
 - **Never overwrites silently.** Existing `settings.json` and `.mcp.json` are merged additively. An existing `CLAUDE.md` gets a managed block. Name clashes offer rename (`pk-<name>`), skip or replace. Every change is backed up to `.claude/.backup/<timestamp>/`.
 - **Respects your edits.** Files are tracked by hash. If you edited a generated file and the template changed, you choose *keep mine*, *use new* or a *3-way merge*.
 - **Never touches user-level config.** Only files inside the project folder are written. Git identity is set with `--local` only.
 - **Security enforced by hooks, not just words.** `.env` values can't be read (key names only, via `.claude/hooks/env-keys.sh`). Commits and pushes are scanned for secrets. `sudo`, push and MR/PR always ask.
 - **Optional "no AI footprint" mode.** It turns off attribution, adds a rule against mentioning AI anywhere in the repo, and hides `.claude/` via `.git/info/exclude` instead of `.gitignore`.
-- **Cost-aware subagents.** haiku explores, opus plans once, sonnet codes, and the main session decides.
+- **Specialist, cost-aware subagents.** haiku explores, opus plans once, sonnet does the specialist work, and the main session decides. Each detected stack gets its own engineer (`nestjs-engineer`, `django-engineer`, `nextjs-engineer`…). Its prompt combines a knowledge pack on that framework's production failure modes with this project's paths, commands, versions, libraries and conventions. The reviewer checks diffs against the same failure lists. `debugger` proves the root cause before anyone edits, `test-engineer` shows that new tests can fail, `security-auditor` traces untrusted input and access per object, and `db-engineer` plans migrations without downtime. Pick the ones you want; models are adjustable.
 - **Language first.** The very first question, in English so anyone can answer it, picks the language. It is pre-selected from your system locale. Every later question, message and generated doc uses that language. English and Vietnamese templates are built in. Any other language can be typed: Claude talks in it and the docs stay in English. Docs inside the repo can use a different language from the chat.
 
 ## Install

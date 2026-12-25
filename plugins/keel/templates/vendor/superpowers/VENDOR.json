@@ -1,0 +1,21 @@
+{
+  "repo": "https://github.com/obra/superpowers",
+  "commit": "bb92a77741419a4ab5f06e711a283343f1ada0c3",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2025 Jesse Vincent",
+  "changes": "`superpowers:<skill>` references renamed to the project-level skill names; the upstream test material is left out",
+  "groups": {
+    "all": [
+      "systematic-debugging",
+      "test-driven-development",
+      "verification-before-completion",
+      "receiving-code-review",
+      "dispatching-parallel-agents"
+    ]
+  },
+  "excluded": {
+    "brainstorming, writing-plans, executing-plans, subagent-driven-development, finishing-a-development-branch, using-git-worktrees": "keep plans in docs/superpowers and commit per task on their own; keel's /start-task, /finish-task and git rules own that flow",
+    "requesting-code-review": "keel's `reviewer` agent does this with the project's conventions",
+    "using-superpowers, writing-skills, diagnosing-superpowers": "about superpowers itself"
+  }
+}

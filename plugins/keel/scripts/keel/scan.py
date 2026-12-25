@@ -363,6 +363,8 @@ def scan(root):
     entries = [e for e in os.listdir(root) if not e.startswith(".")] if root.is_dir() else []
     has_code = any(r["stack"] for r in repos) or any(
         (root / m).exists() for m in ("package.json", "go.mod", "pyproject.toml", "pom.xml", "composer.json"))
+    from .experts import has_database  # late: facts imports this module
+    docker = _docker(root, [r["path"] for r in repos])
     remote_kinds = sorted({r["remote_kind"] for r in repos if r["remote_kind"]})
     return {
         "root": str(root),
@@ -376,7 +378,8 @@ def scan(root):
         "repo_count": len(repos),
         "code_repo_count": sum(1 for r in repos if r.get("has_code")),
         "nested_repos": nested_info,
-        "docker": _docker(root, [r["path"] for r in repos]),
+        "docker": docker,
+        "has_database": has_database(root, repos, docker["files"]),
         "ci": _ci(root, [r["path"] for r in repos]),
         "env_files": _env_files(root),
         "remote_kinds": remote_kinds,

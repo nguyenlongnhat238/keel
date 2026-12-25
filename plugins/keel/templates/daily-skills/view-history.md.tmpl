@@ -1,0 +1,17 @@
+---
+name: view-history
+description: Open the browser page to browse, search and filter this project's memories, plans, worklog and decisions. Use when the user wants to see or look through the history themselves.
+argument-hint: "[search words | --static <file.html>]"
+allowed-tools: Bash({{python}} .claude/memdb/keel_memdb.py *)
+---
+
+# /view-history
+
+Arguments: `$ARGUMENTS`
+
+- Default: run `{{python}} .claude/memdb/keel_memdb.py ui <search words, if any>` with Bash **in the background** from the project root. It prints a local address (`http://127.0.0.1:<port>/<secret>/`) and opens the browser. Give the user that address.
+- The page reads `{{#if workflow.db}}.claude/data/history.db{{else}}.claude/memories, .claude/plans and WORKLOG.md{{/if}}` live: new entries appear within seconds. It is read-only, reachable from this computer only, and stops by itself 15 minutes after it is closed.
+- If the arguments contain `--static <file.html>`, run the same command with `ui --static <file.html>`: one self-contained file with all history inside, to open without the server. Tell the user it holds the full history, so they should check it before sharing it.
+- No graphical browser (SSH, container): add `--no-open` and give the address, or offer `--static`.
+
+To answer a question about the history yourself, use `memory_search` instead of this page. Reply in {{lang_name}}.

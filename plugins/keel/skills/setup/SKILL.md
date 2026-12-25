@@ -80,12 +80,19 @@ Q10 is offered when no repo has source code yet (no repo, or only README/docs). 
 4. `finish` (first commit per repo): show the commands and run them only after the user confirms. They use the user's git identity; offer to skip.
 5. `scan` again and continue the repos phase: the new repos now get role, command and convention questions. For Q9, recommend "analyse": conventions are derived from the code just written plus the spec (see `phases/repos.md`). The spec itself is written to `<docs>/scaffold-spec.md` with the other files at apply time.
 
-## 4. Review & write
+## 4. Complete from the source, review & write
+0. **Fill the gaps yourself.** Run `gaps`. It lists sections that are still empty although the source may hold the answer, links found in the source's documents, and facts not documented yet. Without asking new questions:
+   - look up what is missing (documents first, then code; `explorer`-style searches in parallel for several repos) and send it with `answer --phase <phase>` in `texts`, using the listed `text_key`;
+   - write only what the source supports, naming the file it came from when that helps. Leave the rest empty; never invent, and never overrule a "no"/"none" answer;
+   - run `gaps` once more, then mention in the review what was completed automatically.
+   Tool versions, key libraries, extra commands, env samples, migrations, API specs, CI and compose services are rendered into `CONTEXT.md` by the helper itself.
+   If the user has documents inside `.claude/`, make sure `tidy.docs` was sent (see `phases/context.md`).
 1. `plan` (staging goes to a temp dir; the JSON has `tree`, `changes`, `needs_decision`, `post_actions`, `defaults_used`).
 2. Show the user:
    - the tree of files to create/update/merge (skip `unchanged`/`skip`),
    - a compact table of the key decisions (language, previous setup inherited (what was carried, `legacy_carried` / `legacy_collisions`), repos and roles, AI presence, git flow, autocommit, tickets/MCP, docker, agents and models, plugins, hooks),
    - **defaults used** for skipped questions,
+   - **clean-up** (`tidy`): how many memory/plan/worklog files go into the database (`history`), which documents were integrated where (`docs`, `replaced`), and what stays (`kept`, `not_integrated`, `problems`). Fix every `problems` entry. For each `not_carried_over` list (links and code of the old document found in no new file), add what is still valid and run `plan` again; name what you left out on purpose,
    - for every `merge`/`conflict*` change: a short summary of its diff (Read the `diff` file; do not dump long diffs).
 3. For each entry of `needs_decision`, ask (≤4 per AskUserQuestion call) with its `options`:
    `keep` = keep my version · `new` = use the new version · `merge` = 3-way merge (if `merge_clean` is false, Read the staged file `<staging>/merged/<dest>`, show the conflicts, resolve them with the user and Edit that staged file so no `<<<<<<<` markers remain) · `rename` = install ours as `pk-<name>` · `skip` · `replace` (a backup is made).
@@ -93,11 +100,15 @@ Q10 is offered when no repo has source code yet (no repo, or only README/docs). 
 5. `apply --staging <dir>` with stdin `{"<dest>": "<decision>", …}`. If it reports stale files, run `plan` again.
 
 ## 5. After writing
+0. **Tidy** (post action `tidy`): the user already approved it in the review, so run `tidy --auto` right after a successful `apply`, without another question. History is imported into `.claude/data/history.db` and read back; then the imported files and integrated documents are removed, each copied to `.claude/.backup/<timestamp>/` first.
+   - `--auto` removes only files that also exist in a pre-setup backup (`.claude.bk-*`) and are not tracked by git. If it returns `needs_confirmation`, say why (`kept[].reason`), ask once, and on yes run `tidy --yes`.
+   - Report the numbers: entries imported, files removed or moved, what was kept and why, `redacted_files` (secrets masked in the database), and the undo command `/keel:setup-reset --restore <timestamp>`.
 1. `post_actions`: list them. Run the ones with `commands` only after the user confirms (one AskUserQuestion, multiSelect, ≤4 per question). Things only the user can do, print as instructions:
-   - `plugins` (has `commands`): the plugins/skills chosen in the agents phase. Include them in the confirmation question as "Install the chosen plugins now (project scope)". On yes, run each `claude plugin install <id>@<marketplace> --scope project` with Bash, then `claude plugin list --json` to verify. Report failures honestly, e.g. a marketplace that is not added: suggest `claude plugin marketplace add anthropics/claude-plugins-official`. LSP plugins also need the language server binary on PATH; say which one. Restart is needed to load them;
-   - `mcp`: run `/mcp` to sign in;
+   - `plugins` (has `commands`): only what cannot be a skill (LSP servers, hooks, commands); skills are already in `.claude/skills/`. Include them in the confirmation question as "Install the chosen plugins now (project scope)". On yes, run each `claude plugin install <id>@<marketplace> --scope project` with Bash, then `claude plugin list --json` to verify. Report failures honestly, e.g. a marketplace that is not added: suggest `claude plugin marketplace add anthropics/claude-plugins-official`. LSP plugins also need the language server binary on PATH; say which one. Restart is needed to load them;
+   - `skill_import` (has `commands`): copies the skills of plugins the user typed into `.claude/skills/`. Include it in the confirmation question;
+   - `mcp`: ticket servers need `/mcp` to sign in. `keel-memory` needs nothing: it is approved for this project in `.claude/settings.json` and starts once the folder is trusted;
    - `docs_cleanup` (has `commands`): ask separately and plainly, e.g. "Move docs/ (N files) into .claude/docs/source?" or "Delete docs/ (N files)? A copy goes to .claude/.backup/". Run it only after `apply` succeeded and on an explicit yes. First run the same command without `--yes` to show the dry run;
    - `cli_auth`: `! gh auth login` / `! glab auth login`;
    - `sudo`: explain the chosen mode (`user_runs`: run `! sudo …` yourself; `sudoers`: show a `visudo` snippet limited to the exact commands the user names, never `ALL`; `askpass`: they set `SUDO_ASKPASS` in `.claude/settings.local.json` to a GUI helper such as `ssh-askpass`/`zenity`; never store a password).
 2. `validate`; report problems and warnings honestly.
-3. Final summary: files written (count + backup path), decisions, defaults used, deferred phases (re-run `/keel:setup` → Continue), and next steps: restart Claude Code (or open a new session) so the new settings, hooks, agents and skills load; review `.claude/settings.json` permissions; fill `.claude/settings.local.json` if it was created.
+3. Final summary: files written (count + backup path), decisions, defaults used, deferred phases (re-run `/keel:setup` → Continue), and next steps: restart Claude Code (or open a new session) so the new settings, hooks, agents and skills load; review `.claude/settings.json` permissions; `/view-history` opens the history in the browser (when a history database or index was set up); fill `.claude/settings.local.json` if it was created.

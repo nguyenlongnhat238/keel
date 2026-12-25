@@ -47,6 +47,14 @@ def main(argv=None):
     sp.add_argument("--mode", choices=["move", "delete"], required=True)
     sp.add_argument("--dir", nargs="+", required=True)
     sp.add_argument("--yes", action="store_true")
+    sp = sub.add_parser("tidy", help="after apply: history files -> database, integrated .claude documents removed (backup first)")
+    sp.add_argument("--auto", action="store_true", help="remove only what a pre-setup backup holds and git does not track")
+    sp.add_argument("--yes", action="store_true", help="the user confirmed the removal")
+    sp = sub.add_parser("skill-import", help="copy a marketplace plugin's skills into .claude/skills (dry run without --yes)")
+    sp.add_argument("name", help="plugin or plugin@marketplace")
+    sp.add_argument("--only", nargs="+")
+    sp.add_argument("--yes", action="store_true")
+    sub.add_parser("gaps", help="what the source can still tell: empty sections, links, undocumented facts")
     sub.add_parser("phases")
     sp = sub.add_parser("next-phase")
     sp.add_argument("--include-deferred", action="store_true")
@@ -120,6 +128,25 @@ def main(argv=None):
             from keel.state import save_state
             save_state(root, st)
         return emit(res)
+    if a.cmd == "tidy":
+        from keel import tidy
+        from keel.state import save_state
+        st = load_state(root)
+        res = tidy.run(root, st, "yes" if a.yes else "auto" if a.auto else "dry")
+        if (a.yes or a.auto) and not res.get("nothing_to_do"):
+            save_state(root, st)
+        return emit(res)
+    if a.cmd == "skill-import":
+        from keel import skillimport
+        from keel.state import save_state
+        st = load_state(root)
+        res = skillimport.run(root, st, a.name, a.only, dry_run=not a.yes)
+        if a.yes:
+            save_state(root, st)
+        return emit(res)
+    if a.cmd == "gaps":
+        from keel import facts
+        return emit(facts.gaps(root, sc))
     if a.cmd == "legacy":
         from keel import legacy as lg
         outs, ctx = ops.generate(root, sc)

@@ -31,6 +31,20 @@ _(no repositories yet)_
 ### Relationships between repos
 {{context.relations}}
 {{/if}}
+{{#if facts.repos}}
+
+## Technical facts (detected from the source)
+{{#each facts.repos as f}}
+- **`{{f.path}}`**
+{{#each f.lines as l}}
+{{#if l.k == "versions"}}  - Versions: {{l.v}}{{/if}}{{#if l.k == "libs"}}  - Key libraries: {{l.v}}{{/if}}{{#if l.k == "commands"}}  - Other commands: {{l.v}}{{/if}}{{#if l.k == "env"}}  - Env samples (read key names only): {{l.v}}{{/if}}{{#if l.k == "migrations"}}  - Migrations: {{l.v}}{{/if}}{{#if l.k == "specs"}}  - API/schema: {{l.v}}{{/if}}{{#if l.k == "ci"}}  - CI: {{l.v}}{{/if}}{{#if l.k == "owners"}}  - Code owners: {{l.v}}{{/if}}
+{{/each}}
+{{/each}}
+{{#if facts.services}}
+- **docker compose**: {{#each facts.services as s}}`{{s.label}}`{{#if @last}}{{else}}, {{/if}}{{/each}}
+
+{{/if}}
+{{/if}}
 
 ## Tickets
 {{#if tickets.any}}

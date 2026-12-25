@@ -182,19 +182,21 @@ def _plugin_options(ctx, lang):
                 lsp.add(p)
     opts = [
         {"value": "superpowers", "label": "superpowers",
-         "desc": {"vi": "obra/superpowers: brainstorming, writing/executing-plans, TDD, systematic-debugging, code review",
-                  "en": "obra/superpowers: brainstorming, writing/executing-plans, TDD, systematic-debugging, code review"}},
-        {"value": "mattpocock-skills", "label": "mattpocock-skills",
-         "desc": {"vi": "Matt Pocock: tdd, to-spec, to-tickets, code-review… (hiện không có skill riêng TypeScript)",
-                  "en": "Matt Pocock: tdd, to-spec, to-tickets, code-review… (no TypeScript-specific skill today)"}},
+         "desc": {"vi": "5 skill chọn lọc của obra/superpowers (MIT), chép vào .claude/skills: verification, nhận review, chạy agent song song, debug, TDD",
+                  "en": "5 curated obra/superpowers skills (MIT), copied into .claude/skills: verification, receiving review, parallel agents, debugging, TDD"}},
     ]
+    roles = [r.get("role_hint") for r in scan.get("repos", [])] + list(ctx["_flat"].get("scaffold.roles") or [])
+    if "web" in roles:
+        opts.append({"value": "frontend-design", "label": "frontend-design",
+                     "desc": {"vi": "Skill thiết kế UI của Anthropic (Apache-2.0), chép vào .claude/skills",
+                              "en": "Anthropic's UI design skill (Apache-2.0), copied into .claude/skills"}})
     if lsp:
         opts.append({"value": "lsp", "label": "LSP: " + ", ".join(sorted(lsp))[:40],
-                     "desc": {"vi": "Code intelligence theo stack (cần cài binary language server)",
-                              "en": "Stack code intelligence (needs the language server binary)"},
+                     "desc": {"vi": "Plugin: code intelligence theo stack, chỉ bật ở dự án này (cần binary language server)",
+                              "en": "Plugin: code intelligence for the stack, enabled for this project only (needs the language server binary)"},
                      "_plugins": sorted(lsp)})
     opts.append({"value": "review_security", "label": "code-review + security-guidance",
-                 "desc": {"vi": "Plugin review và nhắc bảo mật chính thức", "en": "Official review and security guidance plugins"}})
+                 "desc": {"vi": "Plugin chính thức (command + hook), chỉ bật ở dự án này", "en": "Official plugins (command + hooks), enabled for this project only"}})
     return opts[:OPT_MAX]
 
 
@@ -268,7 +270,7 @@ def resolve_default(q, ctx, opts):
                                                                                           "stack_langs"):
         return opts[0]["value"] if opts else None
     if q.get("options_from") == "plugins":
-        return [o["value"] for o in opts if o["value"] in ("superpowers", "lsp")]
+        return [o["value"] for o in opts if o["value"] in ("superpowers", "frontend-design", "lsp")]
     det = _detected(q, ctx)
     if det:  # what the team already does beats any generic recommendation
         return det["value"]

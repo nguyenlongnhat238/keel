@@ -11,7 +11,7 @@ import shutil
 import zipfile
 from pathlib import Path
 
-from .util import BACKUP_DIR, iso, read_text, write_json
+from .util import BACKUP_DIR, iso, read_json, read_text, write_json
 
 DOC_DIRS = ["docs", "doc", "documentation", "wiki", "adr", "decisions", "design", "specs", "spec", "requirements"]
 TEXT_EXT = {".md", ".mdx", ".markdown", ".rst", ".txt", ".adoc", ".org"}
@@ -27,6 +27,61 @@ MANAGED = re.compile(r"generated-by: (keel|projkit)")
 MAX_LIST = 300
 SENSITIVE = re.compile(r"h[ợo]p[\s_-]*[đd][ồo]ng|contract|nda|invoice|h[oó]a[\s_-]*[đd][ơo]n|b[aá]o[\s_-]*gi[aá]|"
                        r"quotation|pricing|salary|l[ưu][ơo]ng|cccd|passport|bank", re.I)
+
+
+# parts of a .claude/ folder that are configuration, runtime data or work history, not documentation
+CLAUDE_NOT_DOCS = {"agents", "skills", "commands", "output-styles", "hooks", "setup", "templates", "memdb", "data", "export",
+                   "decisions", "rules", "worktrees", "plugins", "projects", "todos", "agent-memory", "agent-memory-local",
+                   "scripts", "statsig", "shell-snapshots", "logs"}
+HISTORY_DIRS = {"memories": "memory", "memory": "memory", "plans": "plan", "plan": "plan",
+                "worklog": "worklog", "worklogs": "worklog"}
+HISTORY_FILES = re.compile(r"^(?:(memory|memories)|(plans?)|(work[-_ ]?logs?))\.(md|markdown|txt)$", re.I)
+
+
+def history_files(claude):
+    """[(path, kind)] of memories, plans and worklogs in a .claude-like folder, whatever the common spelling."""
+    claude, out = Path(claude), []
+    if not claude.is_dir():
+        return out
+    for e in sorted(claude.iterdir()):
+        if e.is_symlink():
+            continue
+        m = HISTORY_FILES.match(e.name) if e.is_file() else None
+        if m:
+            out.append((e, "memory" if m.group(1) else "plan" if m.group(2) else "worklog"))
+        elif e.is_dir() and e.name.lower() in HISTORY_DIRS:
+            out += [(p, HISTORY_DIRS[e.name.lower()]) for p in sorted(e.rglob("*"))
+                    if p.is_file() and not p.is_symlink() and p.name != ".gitkeep"]
+    return out
+
+
+def claude_docs(root):
+    """Documents the user keeps inside .claude/ that keel did not write: they get integrated into keel's own docs.
+
+    kind: doc | rule (loaded by Claude Code at session start) | claude_md. After the first apply `.claude/docs/` is keel's
+    own docs folder, so new files there are where they belong."""
+    root = Path(root)
+    c = root / ".claude"
+    if not c.is_dir():
+        return []
+    state = read_json(root / ".claude/setup/state.json") or {}
+    tracked = set(state.get("files") or {})
+    history = {p for p, _ in history_files(c)}
+    out = []
+    for p in sorted(c.rglob("*")):
+        rel, parts = _rel(p, root), p.relative_to(c).parts
+        if (not p.is_file() or p.is_symlink() or p in history or rel in tracked or any(x.startswith(".") for x in parts)
+                or p.suffix.lower() not in READ_EXT or SKIP_FILE.search(rel) or p.name.lower().endswith(".local.md")
+                or set(parts[:-1]) & SKIP):
+            continue
+        kind = "claude_md" if parts == ("CLAUDE.md",) else "rule" if parts[0] == "rules" else "doc"
+        if kind == "doc" and (parts[0] in CLAUDE_NOT_DOCS or (parts[0] == "docs" and state.get("last_apply"))
+                              or parts[:2] == ("docs", "source")):
+            continue
+        if _title(p) is None:  # written by keel
+            continue
+        out.append({"path": rel, "kind": kind, "title": _title(p), "size": p.stat().st_size})
+    return out
 
 
 def _rel(p, root):
@@ -57,10 +112,11 @@ def inventory(root, repos):
     repo_abs = {(root / r["path"]).resolve(): r["path"] for r in repos}
     root_is_git = (root / ".git").exists()
     seen, items = set(), []
+    ours = set((read_json(root / ".claude/setup/state.json") or {}).get("files") or {})  # e.g. keel's docs/README.md
 
     def add(p, origin):
         p = p.resolve()
-        if p in seen or not p.is_file() or SKIP_FILE.search(_rel(p, root)):
+        if p in seen or not p.is_file() or SKIP_FILE.search(_rel(p, root)) or _rel(p, root) in ours:
             return
         ext = p.suffix.lower()
         if ext not in READ_EXT and not any(p.match(g) for g in API_GLOBS):
@@ -101,6 +157,9 @@ def inventory(root, repos):
             for p in base.glob(g):
                 add(p, origin)
     walk_dir(root / ".claude/docs/source", "moved", depth=6)  # originals moved here by an earlier clean-up
+    for d in claude_docs(root):
+        if d["kind"] != "rule":  # rules are instructions, listed separately
+            add(root / d["path"], "claude")
     # priority: docs written for humans about the project first, changelog last
     def rank(it):
         name = it["path"].lower()

@@ -40,12 +40,13 @@
 {{#if workflow.memdb}}
 
 ## Searching history (keel-memory)
-- Before starting a task, on an unfamiliar error, or to learn "what did we do/decide before": call `memory_search` (MCP `keel-memory`) by ticket, keywords or date range; read details with `memory_get`. Read only the few relevant hits.
+- Search on your own initiative, never ask the user first: these tools are pre-approved. Before starting a task, on an unfamiliar error, or when the user refers to earlier work ("last time", "why did we…"): call `memory_search` (MCP `keel-memory`) by ticket, keywords or date range; read details with `memory_get`. Read only the few relevant hits.
 {{#if workflow.db}}
 - Add history only through `memory_save` / `memory_update` as above; the search index (`.claude/.cache/keel/`) refreshes itself.
 {{else}}
 - Files remain the source: add history by **writing files** (memories, plans, WORKLOG) as above; the SQLite index (`.claude/.cache/keel/memory.db`, gitignored) refreshes itself; never write to the DB directly.
 {{/if}}
+- The user can browse everything in the browser with `/view-history`.
 - Without MCP, use the CLI: `{{python}} .claude/memdb/keel_memdb.py search <words> [--ticket X] [--since YYYY-MM-DD]`.
 {{/if}}
 {{#if vendor.domain}}
@@ -56,7 +57,16 @@
 {{#if agents.enabled}}
 
 ## Subagents
-- Searching/reading code → `explorer`. Planning → `planner` (once, at the start of a task). Editing code → `coder`. Review → `reviewer`. Docs/commit messages → `doc-writer`.
+- Searching/reading code → `explorer`. Planning → `planner` (once, at the start of a task). Editing code → {{#if engineers}}the stack's engineer ({{#each engineers as e}}`{{e.id}}`{{#if @last}}{{else}}, {{/if}}{{/each}}), anything else → {{/if}}`coder`. Review → `reviewer`. Docs/commit messages → `doc-writer`.
+{{#if experts.quality}}
+- Unclear cause → `debugger` before anyone edits. Test work → `test-engineer`.
+{{/if}}
+{{#if experts.security}}
+- Auth, permissions, user input, uploads, payments, personal data → `security-auditor` before finishing, besides `reviewer`.
+{{/if}}
+{{#if experts.database}}
+- Schema, migration, slow query → `db-engineer`.
+{{/if}}
 - Subagent prompts must be self-contained (subagents do not see the conversation): goal, related files, constraints, how to verify.
 - The main session always re-checks a subagent's results before reporting to the user.
 {{/if}}

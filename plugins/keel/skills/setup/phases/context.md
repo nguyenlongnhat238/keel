@@ -37,3 +37,20 @@ When they disagree, show the disagreement and ask; never silently pick one.
 **Q7 (glossary)**: Markdown table `| Term | Meaning |` plus a "Stakeholders" list (`- Role: name/contact`), in `texts["context.glossary"]`.
 
 **Previous setup:** if `legacy.mode` is not `none`, start every draft from the legacy comparison (see `legacy.md`), and correct it against the current code.
+
+## Integrating the user's own .claude documents
+`docs` lists documents the user keeps inside `.claude/` (`origin: "claude"`, e.g. `.claude/CONTEXT.md`, `.claude/NOTES.md`, `.claude/docs/*`). They must not live on next to the new structure: with D1 = synthesise, their content moves into keel's files and the old files go away after `apply` (backed up).
+1. Read **all** of each one, not a skim: nobody will look at the original again. Sort every fact by destination:
+   - project, client, links, glossary, stakeholders → the context texts (`CONTEXT.md`);
+   - components, data flow, infrastructure → `arch.body` (`ARCHITECTURE.md`; choose "draft" in Q12);
+   - code style and patterns → conventions; container commands → `docker.commands`; gotchas and history → `legacy.notes`;
+   - business rules, requirements, everything else worth keeping → `docs.digest` (`DOCS.md`).
+2. Check facts against the code. Drop what is outdated, and list what you dropped in the review.
+3. Before `plan`, send the map as `texts["tidy.docs"]` (`answer --phase context`), one line per document:
+   ```
+   .claude/CONTEXT.md -> .claude/CONTEXT.md
+   .claude/notes/deploy.md -> .claude/DOCKER.md, .claude/DOCS.md
+   .claude/docs/api-spec.pdf -> .claude/docs/source
+   ```
+   The target must be a file this setup writes. Use `.claude/docs/source` for long references and binaries (specs, PDFs, office files) that a summary would impoverish: they are moved unchanged and catalogued in `DOCS.md`.
+4. A document you did not integrate must not be in the map: it stays and is reported as `not_integrated`.

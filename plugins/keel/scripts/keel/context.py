@@ -3,6 +3,7 @@ import re
 from pathlib import Path
 
 from .scan import fill, load_stacks
+from .tidy import SOURCE_DIR, move_target, parse_map
 from .util import now, plugin_version, unflatten
 
 ROLE_LABELS = {
@@ -10,7 +11,9 @@ ROLE_LABELS = {
     "en": {"backend": "Backend API", "web": "Web frontend", "mobile": "Mobile app", "shared": "Shared lib / Infra"},
 }
 LANG_NAMES = {"vi": {"vi": "Tiếng Việt", "en": "tiếng Anh"}, "en": {"vi": "Vietnamese", "en": "English"}}
-DEFAULT_MODELS = {"planner": "opus", "coder": "sonnet", "explorer": "haiku", "reviewer": "sonnet", "doc-writer": "haiku"}
+DEFAULT_MODELS = {"planner": "opus", "coder": "sonnet", "explorer": "haiku", "reviewer": "sonnet", "doc-writer": "haiku",
+                  "engineer": "sonnet", "debugger": "sonnet", "test-engineer": "sonnet", "security-auditor": "sonnet",
+                  "db-engineer": "sonnet"}
 VALID_MODELS = {"opus", "sonnet", "haiku", "fable", "inherit"}
 STRATEGIES = {
     "master_testing": {"main": "master", "base": "testing", "merge": "squash"},
@@ -18,9 +21,9 @@ STRATEGIES = {
     "trunk": {"main": "main", "base": "main", "merge": "squash"},
     "github_flow": {"main": "main", "base": "main", "merge": "squash"},
 }
+SKILL_PACKS = {"superpowers", "frontend-design", "mattpocock-skills"}
 PLUGIN_IDS = {
-    "superpowers": ["superpowers"],
-    "mattpocock-skills": ["mattpocock-skills"],
+    # superpowers, frontend-design and mattpocock-skills are skill packs: _vendor_ctx copies them into .claude/skills/
     "review_security": ["code-review", "security-guidance"],
 }
 
@@ -76,6 +79,10 @@ def _lsp_plugins(scan, vals, stacks):
     return sorted(out)
 
 
+def skill_imports(vals):
+    return [n for n in re.split(r"[,\s]+", str(vals.get("skills.import") or "")) if re.match(r"^[\w.-]+(@[\w.-]+)?$", n)]
+
+
 def plugin_list(scan, vals, stacks):
     sel = vals.get("plugins.selected") or []
     if isinstance(sel, str):
@@ -92,8 +99,10 @@ def plugin_list(scan, vals, stacks):
     for name in re.split(r"[,\s]+", other):
         if name and re.match(r"^[\w.@/-]+$", name):
             ids.append(name)
-    out = []
+    out, copied = [], set(skill_imports(vals))
     for i in ids:
+        if i in copied or i.split("@")[0] in SKILL_PACKS:
+            continue  # its skills live in .claude/skills/, nothing to install
         full = i if "@" in i else f"{i}@claude-plugins-official"
         if full not in out:
             out.append(full)
@@ -168,28 +177,44 @@ def scaffold_part(stacks, vals, role, lang):
 
 
 def _vendor_ctx(vals):
+    """Skill packs copied into .claude/skills/. Nothing is installed at user level: every project has its own set."""
     from .util import TEMPLATES, read_json
-    meta = read_json(TEMPLATES / "vendor/mattpocock-skills/VENDOR.json") or {"groups": {}}
-    groups = vals.get("vendor.mattpocock")
-    if groups is None:
-        groups = ["debug_tdd", "design"]
-    if isinstance(groups, str):
-        groups = [groups]
+
+    def meta(name):
+        return read_json(TEMPLATES / "vendor" / name / "VENDOR.json") or {"groups": {}}
+
+    pocock = vals.get("vendor.mattpocock")
+    pocock = ["debug_tdd", "design"] if pocock is None else [pocock] if isinstance(pocock, str) else pocock
     sel = vals.get("plugins.selected") or []
-    if "mattpocock-skills" in (sel if isinstance(sel, list) else [sel]):
-        groups = []  # the plugin already provides them; never install both
-    skills = [s for g in groups for s in meta["groups"].get(g, [])]
-    return {"mattpocock": skills, "any": bool(skills), "commit": meta.get("commit", "")[:7],
+    sel = ([sel] if isinstance(sel, str) else sel) + re.split(r"[,\s]+", vals.get("plugins.other") or "")
+    if (vals.get("plugins.other") or "").strip().lower() in ("none", "không", "khong"):
+        sel = []
+    groups = meta("mattpocock-skills")["groups"]
+    packs = [{"name": "mattpocock-skills", "skills": [s for g in pocock for s in groups.get(g, [])]}]
+    if "superpowers" in sel:
+        # one debugging and one TDD skill are enough: two with the same trigger compete for every bug report
+        dup = {"systematic-debugging", "test-driven-development"} if "debug_tdd" in pocock else set()
+        packs.append({"name": "superpowers", "skills": [s for s in meta("superpowers")["groups"].get("all", []) if s not in dup]})
+    if "frontend-design" in sel:
+        packs.append({"name": "frontend-design", "skills": ["frontend-design"]})
+    packs = [p for p in packs if p["skills"]]
+    skills = [s for p in packs for s in p["skills"]]
+    return {"packs": packs, "skills": skills, "any": bool(skills),
             "domain": bool({"domain-modeling", "grill-with-docs", "improve-codebase-architecture"} & set(skills))}
 
 
 def _docs_ctx(scan, vals, mode, cleanup, outside):
     items = []
+    integrated = parse_map(vals.get("tidy.docs")) if mode == "synthesize" else {}
     for it in (scan.get("docs") or {}).get("items", []):
         path, top = it["path"], it["path"].split("/", 1)[0]
         if cleanup == "move" and top in outside and it["repo"] is None:
             from .docsrc import moved_path
             path = moved_path(it["path"], outside)
+        if it["path"] in integrated:
+            if not any(d.startswith(SOURCE_DIR) for d in integrated[it["path"]]):
+                continue  # its content now lives in keel's own docs and the file goes away
+            path = move_target(it["path"])
         items.append(dict(it, shown_path=path, gone=cleanup == "delete" and top in outside and it["repo"] is None,
                           where=it["repo"] or ("root" if not it["in_git"] else ".")))
     return {"mode": mode, "used": mode in ("synthesize", "index"), "synthesize": mode == "synthesize",
@@ -265,7 +290,8 @@ def build_context(scan, answers):
     root_is_git = bool(scan.get("root_is_git"))
     hide_claude = root_is_git and (no_ai or vals.get("security.push_claude") == "no")
     docs_dir = vals.get("docs.dir") or ("claude-docs" if root_is_git else "docs")
-    docs_mode = vals.get("docs.mode", "skip") if scan.get("docs_found") else "skip"
+    # the digest outlives its sources: documents may have been integrated and removed since
+    docs_mode = vals.get("docs.mode", "skip") if scan.get("docs_found") or vals.get("docs.digest") else "skip"
     docs_cleanup = vals.get("docs.cleanup", "keep") if docs_mode == "synthesize" and scan.get("docs_outside") else "keep"
     outside = [o["dir"] for o in (scan.get("docs") or {}).get("outside_repo_dirs", [])]
     if (docs_cleanup in ("move", "delete") and docs_dir in outside) or (
@@ -378,6 +404,7 @@ def build_context(scan, answers):
         "scaffold": scaffold,
         "scaffold_enabled": bool(scaffold),
         "plugins": plugin_list(scan, vals, stacks),
+        "skill_imports": skill_imports(vals),
         "legacy": _legacy_ctx(scan, vals),
         "vendor": _vendor_ctx(vals),
         "python": scan.get("python_cmd", "python3"),

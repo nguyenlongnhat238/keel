@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Project history</title>
+<style>
+:root{color-scheme:light;--bg:#f4f6f7;--panel:#fff;--ink:#17242d;--soft:#566873;--line:#d8e0e4;--hover:#eaf0f3;--accent:#0b5f83;--accent-ink:#fff;--mark:#ffe08a;
+--memory:#0f766e;--plan:#4a55b8;--worklog:#a05a00;--decision:#a8325a;--code:#eef2f4}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#10181d;--panel:#172229;--ink:#e2eaee;--soft:#98abb6;--line:#2a3942;--hover:#1f2d35;--accent:#5bb8de;--accent-ink:#08202b;--mark:#6b5310;--memory:#4fc3b5;--plan:#9aa5f5;--worklog:#e6a64a;--decision:#f08bae;--code:#0f181d}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#10181d;--panel:#172229;--ink:#e2eaee;--soft:#98abb6;--line:#2a3942;--hover:#1f2d35;--accent:#5bb8de;--accent-ink:#08202b;--mark:#6b5310;--memory:#4fc3b5;--plan:#9aa5f5;--worklog:#e6a64a;--decision:#f08bae;--code:#0f181d}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,"Segoe UI",Roboto,"Noto Sans",sans-serif;display:grid;grid-template:auto minmax(0,1fr)/232px minmax(280px,380px) minmax(0,1fr);height:100dvh}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:1px solid var(--line);border-radius:6px;padding:4px 10px}
+button:hover{background:var(--hover)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+header{grid-column:1/-1;display:flex;gap:12px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+header h1{font-size:16px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:24ch}
+#q{flex:1;min-width:0;padding:8px 12px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
+#live{font-size:13px;color:var(--soft);white-space:nowrap}
+aside,#list,#read{overflow:auto;min-height:0}
+aside{padding:16px;border-right:1px solid var(--line);font-size:14px}
+aside h2{font-size:13px;color:var(--soft);margin:20px 0 6px;font-weight:600}
+aside h2:first-child{margin-top:0}
+.opt{display:flex;justify-content:space-between;gap:8px;width:100%;border:0;text-align:left;padding:5px 8px}
+.opt span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.opt .n{color:var(--soft);font-variant-numeric:tabular-nums}
+.opt[aria-pressed=true]{background:var(--accent);color:var(--accent-ink)}
+.opt[aria-pressed=true] .n{color:inherit}
+.presets{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.presets button{padding:2px 8px;font-size:13px}
+.presets [aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+aside label{display:block;margin:6px 0;color:var(--soft);font-size:13px}
+aside input,aside select{width:100%;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink)}
+#list{border-right:1px solid var(--line);background:var(--panel)}
+#bar{position:sticky;top:0;background:var(--panel);border-bottom:1px solid var(--line);padding:8px 14px;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;color:var(--soft);z-index:1}
+.month{padding:14px 14px 4px;font-size:13px;font-weight:600;color:var(--soft)}
+.item{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:10px 14px}
+.item[aria-current=true]{background:var(--hover);box-shadow:inset 3px 0 0 var(--accent)}
+.item b{display:block;font-weight:600;line-height:1.35;overflow-wrap:anywhere}
+.item p{margin:3px 0 0;color:var(--soft);font-size:13px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.meta{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:13px;color:var(--soft);margin-bottom:2px}
+.kind{font-weight:600}
+.memory{color:var(--memory)}.plan{color:var(--plan)}.worklog{color:var(--worklog)}.decision{color:var(--decision)}
+mark{background:var(--mark);color:inherit;border-radius:2px}
+#read{padding:24px clamp(16px,4vw,48px) 64px}
+#read article{max-width:74ch}
+#read h1.t{font-size:24px;line-height:1.25;margin:4px 0 10px;overflow-wrap:anywhere}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 20px;font-size:13px}
+.tk{padding:1px 8px;font-size:13px}
+.md{overflow-wrap:anywhere}
+.md h1,.md h2,.md h3,.md h4{line-height:1.3;margin:1.4em 0 .4em}
+.md h1{font-size:20px}.md h2{font-size:18px}.md h3,.md h4{font-size:16px}
+.md pre{background:var(--code);border:1px solid var(--line);border-radius:6px;padding:12px;overflow:auto;font-size:13px;line-height:1.5}
+.md code{font-family:ui-monospace,"Cascadia Code",Menlo,Consolas,monospace;font-size:.92em;background:var(--code);padding:1px 4px;border-radius:3px}
+.md pre code{padding:0;background:none}
+.md blockquote{margin:0;padding-left:14px;border-left:3px solid var(--line);color:var(--soft)}
+.md table{border-collapse:collapse;display:block;overflow:auto}.md th,.md td{border:1px solid var(--line);padding:5px 9px;text-align:left;vertical-align:top}
+.md ul,.md ol{padding-left:24px}.md li.task{list-style:none;margin-left:-20px}
+.md a{color:var(--accent)}
+.rel{margin-top:36px;border-top:1px solid var(--line);padding-top:12px}
+.rel h2{font-size:14px;margin:0 0 6px}
+.empty{padding:32px 16px;color:var(--soft)}
+#back,#ftoggle{display:none}
+@media (max-width:900px){body{grid-template:auto minmax(0,1fr)/minmax(0,1fr)}header{flex-wrap:wrap}header h1{order:-2;flex:1}#q{order:3;flex-basis:100%}#live{display:none}#ftoggle{display:block}
+aside,#read{display:none}body.f aside,body.r #read{display:block}body.f #list,body.r #list{display:none}aside,#list{border-right:0}#back{display:inline-block}}
+@media print{header,aside,#list,.acts,.rel{display:none}body{display:block;height:auto}#read{overflow:visible}}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="name"></h1>
+  <input id="q" type="search" autocomplete="off" spellcheck="false">
+  <button id="ftoggle"></button><span id="live" role="status"></span>
+  <button id="lang"></button><button id="theme"></button>
+</header>
+<aside></aside>
+<main id="list"></main>
+<section id="read" tabindex="-1"></section>
+<script id="data" type="application/json">null</script>
+<script>
+"use strict";
+const T={en:{search:"Search: words, \"exact phrase\", -exclude, ticket",kind:"Type",all:"Everything",memory:"Memories",plan:"Plans",worklog:"Worklog",decision:"Decisions",
+date:"Date",d7:"7 days",d30:"30 days",d90:"90 days",any:"Any time",from:"From",to:"To",ticket:"Ticket",findt:"Filter tickets",more:"Show all",less:"Show fewer",sort:"Sort",newest:"Newest first",oldest:"Oldest first",updated:"Last updated",best:"Best match",title:"Title",
+results:n=>n===1?"1 entry":n+" entries",dl:"Download .md",clear:"Clear filters",none:"No entry matches these filters.",nodata:"No history yet. Entries appear here once Claude saves a memory, plan or worklog line.",
+pick:"Choose an entry to read it.",undated:"No date",copy:"Copy text",copied:"Copied",link:"Copy link",raw:"Show source",ren:"Show formatted",rel:"Same ticket",theme:"Light/dark",filters:"Filters",back:"Back to list",live:"Live",off:"Viewer stopped. Run it again to refresh.",snap:"Snapshot from ",upd:"updated ",page:"Show more"},
+vi:{search:"Tìm: từ khoá (không cần dấu), \"cụm chính xác\", -loại trừ, mã ticket",kind:"Loại",all:"Tất cả",memory:"Memory",plan:"Plan",worklog:"Worklog",decision:"Quyết định",
+date:"Thời gian",d7:"7 ngày",d30:"30 ngày",d90:"90 ngày",any:"Mọi lúc",from:"Từ ngày",to:"Đến ngày",ticket:"Ticket",findt:"Lọc ticket",more:"Hiện tất cả",less:"Thu gọn",sort:"Sắp xếp",newest:"Mới nhất trước",oldest:"Cũ nhất trước",updated:"Vừa cập nhật",best:"Khớp nhất",title:"Tiêu đề",
+results:n=>n+" mục",dl:"Tải .md",clear:"Xoá bộ lọc",none:"Không có mục nào khớp bộ lọc.",nodata:"Chưa có lịch sử. Mục mới hiện ở đây khi Claude lưu memory, plan hoặc worklog.",
+pick:"Chọn một mục để đọc.",undated:"Không có ngày",copy:"Chép nội dung",copied:"Đã chép",link:"Chép link",raw:"Xem bản gốc",ren:"Xem bản định dạng",rel:"Cùng ticket",theme:"Sáng/tối",filters:"Bộ lọc",back:"Về danh sách",live:"Trực tiếp",off:"Viewer đã dừng. Chạy lại để cập nhật.",snap:"Bản chụp lúc ",upd:"cập nhật ",page:"Xem thêm"}};
+const KINDS=["memory","plan","worklog","decision"],$=s=>document.querySelector(s);
+const store={get:k=>{try{return localStorage.getItem("keel-"+k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem("keel-"+k,v)}catch(e){}}};
+const fold=s=>(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[đĐ]/g,"d").toLowerCase();
+let DATA=null,L="en",raw=false,allT=false,tf="",shown=100,hits=[];
+const S={q:"",kind:"",ticket:"",from:"",to:"",days:"",sort:"newest",id:""};
+function el(tag,attrs,...kids){const e=document.createElement(tag);for(const k in attrs||{}){const v=attrs[k];if(k.startsWith("on"))e.addEventListener(k.slice(2),v);else if(v!=null&&v!==false)e.setAttribute(k==="cls"?"class":k,v===true?"":v)}
+for(const c of kids.flat())if(c!=null&&c!==false)e.append(c);return e}
+// ---- query
+function parse(q){const inc=[],exc=[];for(const m of q.matchAll(/(-?)(?:"([^"]+)"|(\S+))/g)){const t=fold(m[2]||m[3]).replace(/^"/,"");if(t&&t!=="-")(m[1]?exc:inc).push(t)}return{inc,exc}}
+const iso=d=>new Date(d-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);
+function since(){return S.days?iso(Date.now()-(S.days-1)*864e5):S.from}
+function match(e,p,skip){if(skip!=="kind"&&S.kind&&e.kind!==S.kind)return 0;if(skip!=="ticket"&&S.ticket&&!e.tk.includes(S.ticket))return 0;
+const f=since();if(f&&(e.date||"")<f)return 0;if(!S.days&&S.to&&(!e.date||e.date>S.to))return 0;
+let sc=1;for(const w of p.inc){const a=e.ft.includes(w),b=e.fb.includes(w),c=e.fk.includes(w);if(!a&&!b&&!c)return 0;sc+=(a?6:0)+(c?4:0)+(b?Math.min(3,e.fb.split(w).length-1):0)}
+for(const w of p.exc)if(e.ft.includes(w)||e.fb.includes(w))return 0;return sc}
+function run(){const p=parse(S.q);hits=[];for(const e of DATA.entries){const s=match(e,p);if(s)hits.push([e,s])}
+const by={newest:(a,b)=>(b[0].date||"").localeCompare(a[0].date||"")||b[0].n-a[0].n,oldest:(a,b)=>(a[0].date||"9").localeCompare(b[0].date||"9")||a[0].n-b[0].n,updated:(a,b)=>(b[0].updated||0)-(a[0].updated||0),best:(a,b)=>b[1]-a[1]||by.newest(a,b),title:(a,b)=>a[0].title.localeCompare(b[0].title,L)};
+hits.sort(by[S.sort]);return p}
+// fold() may change length (NFD), so map folded offsets back to the original text
+function marks(text,words){if(!words.length||!text)return[text||""];let f="";const pos=[];let i=0;for(const ch of text){const x=fold(ch);for(let k=0;k<x.length;k++)pos.push(i);f+=x;i+=ch.length}pos.push(i);
+const r=[];for(const w of words){let a=f.indexOf(w);while(a>=0){r.push([pos[a],pos[a+w.length]]);a=f.indexOf(w,a+w.length)}}r.sort((x,y)=>x[0]-y[0]);
+const out=[];let at=0;for(const[a,b]of r){if(a<at)continue;const e2=b>a?b:a+1;out.push(text.slice(at,a),el("mark",0,text.slice(a,e2)));at=e2}out.push(text.slice(at));return out}
+function snippet(e,p){const t=e.body.replace(/^---\n[\s\S]*?\n---/,"").replace(/^#.*$/m,"").replace(/[#*`>|_]+/g," ").replace(/\s+/g," ").trim();let a=0;if(p.inc.length){const f=fold(t);for(const w of p.inc){const k=f.indexOf(w);if(k>=0){a=Math.max(0,k-50);break}}}return(a?"…":"")+t.slice(a,a+180)}
+// ---- markdown -> DOM. Text only ever reaches the page as text nodes, so stored content can never run as HTML.
+function inline(s,w){const out=[],re=/`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>)\]]+)|(?<![\w*])\*([^*\s][^*]*)\*(?!\w)|~~([^~]+)~~/g;let at=0,m;
+const link=(h,t)=>el("a",{href:h,target:"_blank",rel:"noopener noreferrer"},...marks(t,w));
+while(m=re.exec(s)){out.push(...marks(s.slice(at,m.index),w));out.push(m[1]!=null?el("code",0,...marks(m[1],w)):m[2]!=null?el("strong",0,...inline(m[2],w)):m[3]!=null?link(m[4],m[3]):m[5]!=null?link(m[5],m[5]):m[6]!=null?el("em",0,...marks(m[6],w)):el("s",0,...marks(m[7],w)));at=re.lastIndex}
+out.push(...marks(s.slice(at),w));return out}
+function md(src,w){const box=el("div",{cls:"md"}),ls=src.replace(/^---\n([\s\S]*?)\n---\n?/,(m,f)=>"```\n"+f+"\n```\n").split("\n");let i=0;
+const LI=/^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+function list(ind){const f=LI.exec(ls[i]),ol=/\d/.test(f[2]),u=el(ol?"ol":"ul",ol?{start:parseInt(f[2])}:0);
+while(i<ls.length){const m=LI.exec(ls[i]);if(!m||m[1].length<ind)break;if(m[1].length>ind){(u.lastChild||u).append(list(m[1].length));continue}
+const t=/^\[([ xX])\]\s+(.*)$/.exec(m[3]);const li=el("li",{cls:t?"task":null},t?(t[1]===" "?"☐ ":"☑ "):null,...inline(t?t[2]:m[3],w));u.append(li);i++;
+while(i<ls.length&&ls[i].trim()&&!LI.test(ls[i])&&/^\s{2,}/.test(ls[i])&&!/^\s*```/.test(ls[i])){li.append(" ",...inline(ls[i].trim(),w));i++}}return u}
+while(i<ls.length){const l=ls[i];let m;
+if(!l.trim()){i++;continue}
+if(m=/^\s*(```+|~~~+)/.exec(l)){const b=[];i++;while(i<ls.length&&!ls[i].trim().startsWith(m[1]))b.push(ls[i++]);i++;box.append(el("pre",0,el("code",0,...marks(b.join("\n"),w))));continue}
+if(m=/^(#{1,6})\s+(.*)$/.exec(l)){box.append(el("h"+Math.min(4,m[1].length),0,...inline(m[2],w)));i++;continue}
+if(/^\s*([-*_])(\s*\1){2,}\s*$/.test(l)){box.append(el("hr"));i++;continue}
+if(/^\s*<!--/.test(l)){while(i<ls.length&&!ls[i].includes("-->"))i++;i++;continue}
+if(/^\s*\|/.test(l)&&/^\s*\|?[\s:|-]+\|/.test(ls[i+1]||"")){const row=x=>x.trim().replace(/^\||\|$/g,"").split(/(?<!\\)\|/).map(c=>c.trim().replace(/\\\|/g,"|"));const t=el("table",0,el("tr",0,row(l).map(c=>el("th",0,...inline(c,w)))));i+=2;while(i<ls.length&&/^\s*\|/.test(ls[i]))t.append(el("tr",0,row(ls[i++]).map(c=>el("td",0,...inline(c,w)))));box.append(t);continue}
+if(/^\s*>/.test(l)){const b=[];while(i<ls.length&&/^\s*>/.test(ls[i]))b.push(ls[i++].replace(/^\s*>\s?/,""));const q=el("blockquote");q.append(...md(b.join("\n"),w).childNodes);box.append(q);continue}
+if(m=LI.exec(l)){box.append(list(m[1].length));continue}
+const b=[];do{b.push(ls[i++])}while(i<ls.length&&ls[i].trim()&&!/^(#{1,6}\s|\s*```|\s*~~~|\s*>|\s*\|)/.test(ls[i])&&!LI.test(ls[i]));
+box.append(el("p",0,...b.flatMap((x,k)=>k?[el("br"),...inline(x,w)]:inline(x,w))))}
+return box}
+// ---- views
+function set(ch,keep){Object.assign(S,ch);if(!keep)shown=100;save();draw()}
+function save(){const p=new URLSearchParams();for(const k in S)if(S[k]&&!(k==="sort"&&S[k]==="newest"))p.set(k,S[k]);history.replaceState(null,"","#"+p)}
+function load(){const p=new URLSearchParams(location.hash.slice(1));for(const k in S)S[k]=p.get(k)||(k==="sort"?"newest":"")}
+function side(t,p){const box=$("aside"),act=document.activeElement&&document.activeElement.id,sel=document.activeElement&&document.activeElement.selectionStart;
+const kc={},tc={};let n=0;for(const e of DATA.entries){if(match(e,p,"kind")){kc[e.kind]=(kc[e.kind]||0)+1;n++}if(match(e,p,"ticket"))for(const k of e.tk)tc[k]=(tc[k]||0)+1}
+const opt=(label,c,on,f)=>el("button",{cls:"opt","aria-pressed":String(on),onclick:f},el("span",0,label),el("span",{cls:"n"},c));
+let tks=Object.entries(tc).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]));if(tf)tks=tks.filter(x=>fold(x[0]).includes(fold(tf)));
+const cut=allT||tf?tks:tks.slice(0,8);if(S.ticket&&!cut.some(x=>x[0]===S.ticket))cut.unshift([S.ticket,tc[S.ticket]||0]);
+box.replaceChildren(el("h2",0,t.kind),opt(t.all,n,!S.kind,()=>set({kind:""})),...KINDS.filter(k=>DATA.entries.some(e=>e.kind===k)).map(k=>opt(t[k],kc[k]||0,S.kind===k,()=>set({kind:S.kind===k?"":k}))),
+el("h2",0,t.date),el("div",{cls:"presets"},[["",t.any],["7",t.d7],["30",t.d30],["90",t.d90]].map(([d,x])=>el("button",{"aria-pressed":String(S.days===d&&(d||(!S.from&&!S.to))?true:false),onclick:()=>set({days:d,from:"",to:""})},x))),
+el("label",0,t.from,el("input",{type:"date",id:"from",value:S.from,onchange:e=>set({from:e.target.value,days:""})})),el("label",0,t.to,el("input",{type:"date",id:"to",value:S.to,onchange:e=>set({to:e.target.value,days:""})})),
+el("h2",0,t.sort),el("select",{id:"sort","aria-label":t.sort,onchange:e=>set({sort:e.target.value})},["newest","oldest","best","updated","title"].map(k=>el("option",{value:k,selected:S.sort===k},t[k]))),
+...(Object.keys(tc).length||S.ticket?[el("h2",0,t.ticket),el("input",{id:"tf",placeholder:t.findt,"aria-label":t.findt,value:tf,oninput:e=>{tf=e.target.value;draw()}}),...cut.map(([k,c])=>opt(k,c,S.ticket===k,()=>set({ticket:S.ticket===k?"":k}))),
+!tf&&tks.length>8?el("button",{cls:"opt",onclick:()=>{allT=!allT;draw()}},allT?t.less:t.more+" ("+tks.length+")"):null].filter(Boolean):[]));
+if(act&&box.querySelector("#"+CSS.escape(act))){const f=box.querySelector("#"+CSS.escape(act));f.focus();if(f.id==="tf")f.setSelectionRange(sel,sel)}}
+function monthName(d,t){if(!d)return t.undated;return new Date(d.slice(0,7)+"-15").toLocaleDateString(L==="vi"?"vi-VN":"en-GB",{month:"long",year:"numeric"})}
+function draw(){const t=T[L],p=run(),w=p.inc;document.documentElement.lang=L;
+$("#name").textContent=DATA.project;document.title=DATA.project+" · history";$("#q").placeholder=t.search;$("#q").setAttribute("aria-label",t.search);if($("#q").value!==S.q)$("#q").value=S.q;
+$("#lang").textContent=L==="vi"?"EN":"VI";$("#theme").textContent=t.theme;$("#ftoggle").textContent=t.filters;side(t,p);
+const filt=S.q||S.kind||S.ticket||S.from||S.to||S.days,out=[el("div",{id:"bar"},el("span",{role:"status"},t.results(hits.length)),el("span",0,filt?el("button",{onclick:()=>set({q:"",kind:"",ticket:"",from:"",to:"",days:""})},t.clear):null," ",hits.length?el("button",{onclick:dl},t.dl):null))];
+if(!hits.length)out.push(el("div",{cls:"empty"},DATA.entries.length?t.none:t.nodata));let mon=null;const group=S.sort==="newest"||S.sort==="oldest";
+for(const[e]of hits.slice(0,shown)){const m=monthName(e.date,t);if(group&&m!==mon){mon=m;out.push(el("div",{cls:"month"},m))}
+out.push(el("button",{cls:"item","data-id":e.id,"aria-current":String(e.id===S.id),onclick:()=>open(e.id)},el("span",{cls:"meta"},el("span",{cls:"kind "+e.kind},t[e.kind]||e.kind),e.date?el("span",0,e.date):null,e.tk.length?el("span",0,...marks(e.tk.slice(0,3).join(" ")+(e.tk.length>3?" +"+(e.tk.length-3):""),w)):null),el("b",0,...marks(e.st,w)),el("p",0,...marks(snippet(e,p),w))))}
+if(hits.length>shown)out.push(el("button",{cls:"item",onclick:()=>{shown+=200;draw()}},t.page+" ("+(hits.length-shown)+")"));
+$("#list").replaceChildren(...out);read(t,w)}
+function read(t,w){const e=DATA.entries.find(x=>x.id===S.id),box=$("#read");document.body.classList.toggle("r",!!e);
+if(!e){box.replaceChildren(el("p",{cls:"empty"},DATA.entries.length?t.pick:""));return}
+const rel=DATA.entries.filter(x=>x!==e&&x.tk.some(k=>e.tk.includes(k))).sort((a,b)=>(b.date||"").localeCompare(a.date||"")).slice(0,12);
+const copy=(s,b)=>navigator.clipboard.writeText(s).then(()=>{b.textContent=t.copied});
+let body=e.body;const h=/^\s*#{1,3}\s+(.*)\n?/.exec(body);if(h&&h[1].trim()===e.title.trim())body=body.slice(h[0].length);
+box.replaceChildren(el("article",0,el("div",{cls:"meta"},el("span",{cls:"kind "+e.kind},t[e.kind]||e.kind),el("span",0,e.date||t.undated),el("span",0,e.id),e.updated?el("span",0,t.upd+new Date(e.updated*1000).toLocaleString(L==="vi"?"vi-VN":"en-GB")):null),
+el("h1",{cls:"t"},...marks(e.st,w)),el("div",{cls:"acts"},el("button",{id:"back",onclick:()=>set({id:""},true)},t.back),...e.tk.map(k=>el("button",{cls:"tk",onclick:()=>set({ticket:k})},k)),
+el("button",{onclick:v=>copy(e.body,v.target)},t.copy),DATA.static?null:el("button",{onclick:v=>copy(location.href,v.target)},t.link),el("button",{onclick:()=>{raw=!raw;draw()}},raw?t.ren:t.raw)),
+raw?el("div",{cls:"md"},el("pre",0,el("code",0,...marks(e.body,w)))):md(body,w),
+rel.length?el("div",{cls:"rel"},el("h2",0,t.rel),...rel.map(x=>el("button",{cls:"opt",onclick:()=>open(x.id)},el("span",0,x.st),el("span",{cls:"n"},(t[x.kind]||x.kind)+" · "+(x.date||"?"))))):null))}
+function open(id){const y=$("#list").scrollTop;set({id},true);$("#list").scrollTop=y;$("#read").scrollTop=0}
+function dl(){const txt=hits.map(([e])=>"<!-- "+e.kind+" · "+(e.date||"")+" · "+e.id+" -->\n"+(/^\s*#\s/.test(e.body)&&e.kind!=="worklog"?e.body:"## "+e.title+"\n\n"+e.body)).join("\n\n---\n\n");
+const a=el("a",{href:URL.createObjectURL(new Blob([txt],{type:"text/markdown"})),download:"history-"+iso(Date.now())+".md"});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1e4)}
+// ---- data
+function take(d){DATA=d;d.entries.forEach((e,i)=>{e.n=i;e.tk=(e.tickets||"").split(" ").filter(Boolean);e.st=e.kind==="worklog"?e.title.replace(/^\d{4}-\d\d-\d\d[ \d:]*,\s*([A-Z][A-Z0-9]+-\d+|—|-)?\s*,?\s*(?=\S)/,""):e.title;e.ft=fold(e.title);e.fb=fold(e.body);e.fk=fold(e.tickets)});draw()}
+async function poll(){try{const r=await fetch("api/stamp",{cache:"no-store"});if(!r.ok)throw 0;const s=(await r.json()).stamp;if(s!==DATA.stamp){const y=$("#list").scrollTop,z=$("#read").scrollTop;take(await(await fetch("api/all",{cache:"no-store"})).json());$("#list").scrollTop=y;$("#read").scrollTop=z}$("#live").textContent=T[L].live}catch(e){$("#live").textContent=T[L].off}}
+let tm;$("#q").addEventListener("input",e=>{clearTimeout(tm);tm=setTimeout(()=>set({q:e.target.value,sort:e.target.value&&S.sort==="newest"?"best":!e.target.value&&S.sort==="best"?"newest":S.sort}),120)});
+$("#lang").addEventListener("click",()=>{L=L==="vi"?"en":"vi";store.set("lang",L);draw()});$("#ftoggle").addEventListener("click",()=>document.body.classList.toggle("f"));
+$("#theme").addEventListener("click",()=>{const r=document.documentElement,d=r.dataset.theme||(matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light");r.dataset.theme=d==="dark"?"light":"dark";store.set("theme",r.dataset.theme)});
+addEventListener("hashchange",()=>{load();draw()});
+addEventListener("keydown",e=>{if(e.ctrlKey||e.metaKey||e.altKey)return;const typing=/INPUT|SELECT|TEXTAREA/.test(e.target.tagName);if(e.key==="Escape"&&typing){e.target.blur();return}if(typing)return;
+if(e.key==="/"){e.preventDefault();$("#q").focus()}else if(e.key==="j"||e.key==="k"){const i=hits.findIndex(h=>h[0].id===S.id),n=hits[Math.max(0,Math.min(hits.length-1,i+(e.key==="j"?1:-1)))];if(n){open(n[0].id);const b=$('[aria-current=true]');if(b)b.scrollIntoView({block:"nearest"})}}else if(e.key==="Escape")set({id:""},true)});
+(async()=>{const th=store.get("theme");if(th)document.documentElement.dataset.theme=th;load();let d=JSON.parse($("#data").textContent);if(!d)d=await(await fetch("api/all",{cache:"no-store"})).json();L=store.get("lang")||(d.lang==="vi"?"vi":"en");take(d);
+if(d.static)$("#live").textContent=T[L].snap+d.at;else{poll();setInterval(poll,5000)}})();
+</script>
+</body>
+</html>

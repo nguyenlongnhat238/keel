@@ -60,8 +60,23 @@ Tóm tắt: branch tạo từ `{{git.base}}`, merge kiểu {{git.merge}}, đặt
 1. `explorer` ({{agents.models.explorer}}): mọi việc tìm kiếm và đọc code. Chạy song song nhiều agent cho các vùng khác nhau.
 2. `planner` ({{agents.models.planner}}): chỉ gọi **một lần** lúc đầu cho task không nhỏ, kèm kết quả của explorer.
 3. `coder` ({{agents.models.coder}}): mỗi lần một task rõ ràng (file, thay đổi, cách verify). Task độc lập thì chạy song song.
+{{#if engineers}}
+   Với các stack dưới đây, dùng chuyên gia thay cho `coder`:
+{{#each engineers as e}}
+   - `{{e.id}}` ({{agents.models.engineer}}): code {{e.stack_name}} trong {{e.paths}}
+{{/each}}
+{{/if}}
 4. `reviewer` ({{agents.models.reviewer}}): review diff và chạy test trước khi báo xong.
 5. `doc-writer` ({{agents.models.doc-writer}}): doc, worklog, commit message.
+{{#if experts.quality}}
+- `debugger` ({{agents.models.debugger}}): bug, test chập chờn hoặc chậm mà chưa rõ nguyên nhân. `test-engineer` ({{agents.models.test-engineer}}): thiết kế test, regression test, sửa test chập chờn.
+{{/if}}
+{{#if experts.security}}
+- `security-auditor` ({{agents.models.security-auditor}}): thay đổi chạm tới auth, phân quyền, input người dùng, upload, thanh toán, dữ liệu cá nhân, tích hợp ngoài.
+{{/if}}
+{{#if experts.database}}
+- `db-engineer` ({{agents.models.db-engineer}}): đổi schema, migration, query chậm, backfill dữ liệu.
+{{/if}}
 
 Session chính tổng hợp kết quả, quyết định và báo cáo cho người dùng.
 

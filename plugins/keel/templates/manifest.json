@@ -1,5 +1,5 @@
 {
-  "template_version": "0.7.0",
+  "template_version": "0.8.0",
   "_doc": "mode: file (rendered template, tracked by hash) | copy (raw file, tracked) | once (created if absent, never touched again; workdata) | claude_md (file if absent/ours, managed block if foreign) | generated (built in python: settings, mcp, hooks config, ignore blocks). each: iterate a context list, bound as `r`. rename_on_conflict: offer pk-<name> on name clash.",
   "files": [
     {"src": "core/{lang}/CLAUDE.md.tmpl", "dest": "CLAUDE.md", "mode": "claude_md", "section": "root", "phase": "context", "keys": ["lang.*", "context.summary", "repos.*", "docs.dir", "security.*", "git.*", "agents.*", "workflow.*"]},
@@ -30,6 +30,12 @@
     {"src": "agents/reviewer.md.tmpl", "dest": ".claude/agents/reviewer.md", "mode": "file", "section": "agents", "phase": "agents", "keys": ["agents.*"], "rename_on_conflict": true, "when": [["agents.enabled", "truthy"]]},
     {"src": "agents/doc-writer.md.tmpl", "dest": ".claude/agents/doc-writer.md", "mode": "file", "section": "agents", "phase": "agents", "keys": ["agents.*"], "rename_on_conflict": true, "when": [["agents.enabled", "truthy"]]},
 
+    {"src": "agents/stack-engineer.md.tmpl", "dest": ".claude/agents/{{r.id}}.md", "each": "engineers", "mode": "file", "section": "agents", "phase": "agents", "keys": ["agents.*"], "rename_on_conflict": true},
+    {"src": "agents/debugger.md.tmpl", "dest": ".claude/agents/debugger.md", "mode": "file", "section": "agents", "phase": "agents", "keys": ["agents.*"], "rename_on_conflict": true, "when": [["experts.quality", "truthy"]]},
+    {"src": "agents/test-engineer.md.tmpl", "dest": ".claude/agents/test-engineer.md", "mode": "file", "section": "agents", "phase": "agents", "keys": ["agents.*"], "rename_on_conflict": true, "when": [["experts.quality", "truthy"]]},
+    {"src": "agents/security-auditor.md.tmpl", "dest": ".claude/agents/security-auditor.md", "mode": "file", "section": "agents", "phase": "agents", "keys": ["agents.*"], "rename_on_conflict": true, "when": [["experts.security", "truthy"]]},
+    {"src": "agents/db-engineer.md.tmpl", "dest": ".claude/agents/db-engineer.md", "mode": "file", "section": "agents", "phase": "agents", "keys": ["agents.*"], "rename_on_conflict": true, "when": [["experts.database", "truthy"]]},
+
     {"src": "daily-skills/start-task.md.tmpl", "dest": ".claude/skills/start-task/SKILL.md", "mode": "file", "section": "daily", "phase": "workflow", "keys": ["workflow.daily", "git.*", "tickets.*"], "rename_on_conflict": true, "when": [["workflow.start_task", "truthy"]]},
     {"src": "daily-skills/finish-task.md.tmpl", "dest": ".claude/skills/finish-task/SKILL.md", "mode": "file", "section": "daily", "phase": "workflow", "keys": ["workflow.daily", "git.*", "tickets.*"], "rename_on_conflict": true, "when": [["workflow.finish_task", "truthy"]]},
     {"src": "daily-skills/sync-context.md.tmpl", "dest": ".claude/skills/sync-context/SKILL.md", "mode": "file", "section": "daily", "phase": "workflow", "keys": ["workflow.daily"], "rename_on_conflict": true, "when": [["workflow.sync_context", "truthy"]]},
@@ -41,6 +47,8 @@
     {"src": "hooks/session_start.py", "dest": ".claude/hooks/session_start.py", "mode": "copy", "section": "hooks", "phase": "workflow", "keys": ["workflow.hooks"], "exec": true, "when": [["workflow.session_start", "truthy"]]},
     {"src": "hooks/stop_reminder.py", "dest": ".claude/hooks/stop_reminder.py", "mode": "copy", "section": "hooks", "phase": "workflow", "keys": ["workflow.hooks"], "exec": true, "when": [["workflow.stop_reminder", "truthy"]]},
     {"src": "memdb/keel_memdb.py", "dest": ".claude/memdb/keel_memdb.py", "mode": "copy", "section": "memdb", "phase": "workflow", "keys": ["workflow.memory_store"], "exec": true, "when": [["workflow.memdb", "truthy"]]},
+    {"src": "memdb/viewer.html", "dest": ".claude/memdb/viewer.html", "mode": "copy", "section": "memdb", "phase": "workflow", "keys": ["workflow.memory_store"], "when": [["workflow.memdb", "truthy"]]},
+    {"src": "daily-skills/view-history.md.tmpl", "dest": ".claude/skills/view-history/SKILL.md", "mode": "file", "section": "daily", "phase": "workflow", "keys": ["workflow.memory_store"], "rename_on_conflict": true, "when": [["workflow.memdb", "truthy"]]},
     {"src": "hooks/ticket_context.py", "dest": ".claude/hooks/ticket_context.py", "mode": "copy", "section": "hooks", "phase": "workflow", "keys": ["workflow.hooks"], "exec": true, "when": [["workflow.ticket_context", "truthy"]]},
     {"src": "hooks/git-pre-commit.sh", "dest": ".claude/hooks/git-pre-commit.sh", "mode": "copy", "section": "hooks", "phase": "security", "keys": ["security.precommit"], "exec": true, "when": [["security.precommit", "truthy"]]},
 

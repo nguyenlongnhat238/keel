@@ -40,12 +40,13 @@
 {{#if workflow.memdb}}
 
 ## Tìm lại lịch sử (keel-memory)
-- Trước khi bắt đầu task, khi gặp lỗi lạ hoặc khi cần biết "trước đây đã làm/quyết định gì": gọi `memory_search` (MCP `keel-memory`) theo ticket, từ khoá hoặc khoảng ngày; đọc chi tiết bằng `memory_get`. Chỉ đọc vài kết quả liên quan, không đọc tràn lan.
+- Tự tìm, không hỏi người dùng trước: các tool này đã được cấp quyền sẵn. Trước khi bắt đầu task, khi gặp lỗi lạ hoặc khi người dùng nhắc tới việc cũ ("lần trước", "sao hồi đó…"): gọi `memory_search` (MCP `keel-memory`) theo ticket, từ khoá hoặc khoảng ngày; đọc chi tiết bằng `memory_get`. Chỉ đọc vài kết quả liên quan, không đọc tràn lan.
 {{#if workflow.db}}
 - Chỉ thêm lịch sử qua `memory_save` / `memory_update` như trên; index tìm kiếm (`.claude/.cache/keel/`) tự cập nhật.
 {{else}}
 - File vẫn là nguồn gốc: muốn thêm lịch sử thì **ghi file** (memories, plans, WORKLOG) như trên; index SQLite (`.claude/.cache/keel/memory.db`, gitignored) tự cập nhật, không ghi trực tiếp vào DB.
 {{/if}}
+- Người dùng xem toàn bộ lịch sử trên trình duyệt bằng `/view-history`.
 - Thiếu MCP thì dùng CLI: `{{python}} .claude/memdb/keel_memdb.py search <từ khoá> [--ticket X] [--since YYYY-MM-DD]`.
 {{/if}}
 {{#if vendor.domain}}
@@ -56,7 +57,16 @@
 {{#if agents.enabled}}
 
 ## Subagent
-- Tìm kiếm/đọc code → `explorer`. Lên plan → `planner` (1 lần đầu task). Sửa code → `coder`. Review → `reviewer`. Doc/commit message → `doc-writer`.
+- Tìm kiếm/đọc code → `explorer`. Lên plan → `planner` (1 lần đầu task). Sửa code → {{#if engineers}}kỹ sư của stack ({{#each engineers as e}}`{{e.id}}`{{#if @last}}{{else}}, {{/if}}{{/each}}), phần còn lại → {{/if}}`coder`. Review → `reviewer`. Doc/commit message → `doc-writer`.
+{{#if experts.quality}}
+- Chưa rõ nguyên nhân lỗi → `debugger` trước khi ai sửa code. Việc về test → `test-engineer`.
+{{/if}}
+{{#if experts.security}}
+- Auth, phân quyền, input người dùng, upload, thanh toán, dữ liệu cá nhân → thêm `security-auditor` trước khi kết thúc, bên cạnh `reviewer`.
+{{/if}}
+{{#if experts.database}}
+- Schema, migration, query chậm → `db-engineer`.
+{{/if}}
 - Prompt cho subagent phải tự đủ ý (subagent không thấy hội thoại): mục tiêu, file liên quan, ràng buộc, cách verify.
 - Session chính luôn kiểm tra lại kết quả của subagent trước khi báo cho người dùng.
 {{/if}}

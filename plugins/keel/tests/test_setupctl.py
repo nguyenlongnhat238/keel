@@ -577,6 +577,8 @@ class MemDbTest(unittest.TestCase):
         for q in (("dang", "nhap"), ("Da", "Nang"), ("diem", "danh"), ("điểm",)):
             self.assertIn("LMS-61", self.cli("search", *q), q)
         self.assertIn("timer.md", self.cli("search", "thoi", "gian"))
+        db.write_bytes(b"garbage" * 1000)                                        # a damaged index rebuilds itself
+        self.assertIn("timer.md", self.cli("search", "thoi", "gian"))
 
     def test_mcp_protocol(self):
         msgs = [
@@ -669,8 +671,11 @@ class MemDbTest(unittest.TestCase):
         dests = {c["dest"] for c in plan["changes"]}
         self.assertNotIn(".claude/WORKLOG.md", dests)
         self.assertNotIn(".claude/plans/.gitkeep", dests)
-        # existing files from the files mode are kept and announced, never moved
-        self.assertTrue(any(a["kind"] == "history_store" for a in plan["post_actions"]))
+        # existing files are offered for import; without a pre-setup backup nothing may be removed unasked
+        tidy = next(a for a in plan["post_actions"] if a["kind"] == "tidy")
+        self.assertFalse(tidy["auto"])
+        self.assertEqual(plan["tidy"]["history"]["by_kind"], {"memory": {"files": 1, "entries": 1}, "worklog": {"files": 1, "entries": 2}})
+        self.assertEqual(json.loads((f / ".claude/settings.json").read_text())["enabledMcpjsonServers"], ["keel-memory"])
 
     def test_setup_wires_memdb(self):
         ctl(self.root, "answer", "--phase", "language", stdin='{"answers":{"Q1":"English"}}')
@@ -896,13 +901,304 @@ class DocsVendorBackupTest(unittest.TestCase):
         self.assertIn("MIT License", notice)
         self.assertIn("Matt Pocock", notice)
         self.assertIn(".claude/GLOSSARY.md", (f / "rules/workflow.md").read_text())
-        # choosing the upstream plugin instead removes the copies (never both)
-        ctl(self.root, "phase-reset", "--phase", "agents")
-        ctl(self.root, "answer", "--phase", "agents", stdin='{"answers":{"Q28":["mattpocock-skills"]}}')
-        ctl(self.root, "autofill")
-        out2 = self.tmp / "stg2"
-        ctl(self.root, "plan", "--out", str(out2))
-        self.assertFalse((out2 / "files/.claude/skills/tdd").exists())
+        # superpowers is copied as skills too, not installed; its duplicates of the Pocock debugging/TDD skills are left out
+        self.assertTrue((f / "skills/verification-before-completion/SKILL.md").is_file())
+        self.assertFalse((f / "skills/systematic-debugging").exists())
+        self.assertIn("obra/superpowers", notice)
+        self.assertNotIn("superpowers@", (f / "settings.json").read_text())
+        for md in (HERE.parent / "templates/vendor/superpowers").rglob("*.md"):
+            self.assertNotIn("superpowers:", md.read_text(), md)
+
+
+def db_setup(root, docs_map=None, digest="Digest"):
+    """Answer everything with defaults, history in the SQLite database; returns the plan."""
+    ctl(root, "answer", "--phase", "language", stdin='{"answers":{"Q1":"English"}}')
+    ctl(root, "autofill", "--phase", "language", "legacy", "context", "repos", "security", "git", "tickets", "docker", "architecture", "agents")
+    ctl(root, "answer", "--phase", "workflow", stdin='{"answers":{"Q30":"Yes","Q31":"Yes"}}')
+    ctl(root, "answer", "--phase", "workflow", stdin='{"answers":{"Q31b":"SQLite database"}}')
+    ctl(root, "autofill")
+    if docs_map:
+        ctl(root, "answer", "--phase", "context", stdin=json.dumps({"texts": {"docs.digest": digest, "tidy.docs": docs_map}}))
+    return ctl(root, "plan", "--out", str(root.parent / "stage"))
+
+
+class TidyTest(unittest.TestCase):
+    """History files go into the database and integrated documents leave .claude/, never without a verified copy."""
+
+    MAP = (".claude/CONTEXT.md -> .claude/CONTEXT.md\n- `.claude/docs/arch.md` -> `.claude/DOCS.md`\n"
+           ".claude/spec.md -> .claude/docs/source\n.claude/rules/mine.md -> .claude/rules/nope.md\n../outside.md -> .claude/DOCS.md")
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.root = self.tmp / "p"
+        make_multi(self.root)
+        self.files = {
+            "memories/2026-01-02_1000-timer.md": "# Sửa điểm\nLMS-41 `x`\n", "memories/img.png": "x",
+            "plan/p1.md": "---\ntitle: Plan one\n---\nbody LMS-42\n",
+            "WORKLOG.md": "# Worklog\n\nTeam rule: newest last\n\n## 2026-01-01, LMS-1, a\n- x\n\n## 2026-01-02, LMS-2, b\n- y\n",
+            "CONTEXT.md": "# Ctx\nClient https://acme.atlassian.net/x\n", "docs/arch.md": "# Arch\nuses `redis-streams`\n",
+            "spec.md": "# Spec\nlong\n", "NOTES.md": "# Notes\nnobody integrated me\n", "rules/mine.md": "# Mine\n"}
+        for f, t in self.files.items():
+            p = self.root / ".claude" / f
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(t)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def left(self):
+        return {f for f in self.files if (self.root / ".claude" / f).is_file()}
+
+    def cli(self, *args):
+        return subprocess.run([sys.executable, str(MEMDB), "--project", str(self.root), *args], capture_output=True, text=True, check=True).stdout
+
+    def test_auto_with_backup(self):
+        ctl(self.root, "pre-backup", "--yes")
+        plan = db_setup(self.root, self.MAP)
+        t = plan["tidy"]
+        self.assertTrue(t["auto"], t["ask_because"])
+        self.assertEqual({p["path"] for p in t["problems"]}, {".claude/rules/mine.md", "../outside.md"})
+        self.assertEqual(set(t["not_integrated"]), {".claude/NOTES.md", ".claude/rules/mine.md"})
+        arch = next(d for d in t["docs"] if d["path"].endswith("arch.md"))
+        self.assertEqual(arch["not_carried_over"], ["redis-streams"])            # tells Claude what the new files miss
+        self.assertNotIn(".claude/CONTEXT.md", plan["needs_decision"])            # integrated: replaced without a question
+        catalogue = (Path(plan["staging"]) / "files/.claude/DOCS.md").read_text()
+        self.assertIn(".claude/docs/source/spec.md", catalogue)
+        self.assertNotIn("arch.md", catalogue)
+        self.assertTrue(ctl(self.root, "tidy", "--auto")["nothing_to_do"])        # nothing before apply
+        ctl(self.root, "apply", "--staging", plan["staging"], stdin="{}")
+        self.assertIn("generated-by: keel", (self.root / ".claude/CONTEXT.md").read_text())
+        self.assertTrue(ctl(self.root, "tidy")["dry_run"])
+        res = ctl(self.root, "tidy", "--auto")
+        self.assertEqual((res["imported"]["files"], res["imported"]["entries"]), (3, 5))   # incl. the worklog's introduction
+        self.assertEqual(self.left(), {"memories/img.png", "CONTEXT.md", "NOTES.md", "rules/mine.md"})
+        self.assertTrue((self.root / ".claude/docs/source/spec.md").is_file())
+        self.assertFalse((self.root / ".claude/plan").exists())
+        self.assertIn("Plan one", self.cli("search", "--ticket", "LMS-42"))
+        self.assertIn("«newest» last", self.cli("search", "newest"))
+        # a second run brings nothing back, neither from .claude.bk-* nor from the map
+        plan2 = ctl(self.root, "plan", "--out", str(self.tmp / "stage2"))
+        self.assertIsNone(plan2["tidy"]["history"])
+        self.assertFalse([c["dest"] for c in plan2["changes"] if c["action"] == "create"])
+        self.assertTrue(ctl(self.root, "validate")["ok"])
+        # undo: files return, the search does not list them twice
+        ctl(self.root, "restore", Path(res["backup"]).name, "--yes")
+        self.assertIn("plan/p1.md", self.left())
+        self.assertFalse((self.root / ".claude/docs/source/spec.md").exists())
+        self.assertEqual(self.cli("search", "Plan", "one").count("Plan one\n"), 1)
+
+    def test_without_backup_only_imports(self):
+        plan = db_setup(self.root, self.MAP)
+        self.assertFalse(plan["tidy"]["auto"])
+        ctl(self.root, "apply", "--staging", plan["staging"], stdin="{}")
+        res = ctl(self.root, "tidy", "--auto")
+        self.assertTrue(res["needs_confirmation"])
+        self.assertEqual(res["imported"]["entries"], 5)
+        self.assertEqual(res["removed"] + res["moved"], [])
+        self.assertEqual(self.left(), set(self.files))
+        self.assertEqual(self.cli("search", "timer", "LMS-41").count("LMS-41 ·"), 1)      # stored and on disk, listed once
+        (self.root / ".claude/plan/p1.md").write_text("edited after the review")
+        res = ctl(self.root, "tidy", "--yes")                                    # confirmed by the user
+        self.assertEqual(res["imported"]["entries"], 0)
+        self.assertIn("plan/p1.md", self.left())                                  # changed since: kept
+        self.assertNotIn("WORKLOG.md", self.left())
+        self.assertTrue((self.root / res["backup"] / "files/.claude/WORKLOG.md").is_file())
+
+    def test_git_tracked_files_need_a_yes(self):
+        root = self.tmp / "one"
+        root.mkdir()
+        sh(*GIT, "init", "-q", cwd=root)
+        (root / ".claude/memories").mkdir(parents=True)
+        (root / ".claude/memories/a.md").write_text("# A\n")
+        sh("git", "add", "-A", cwd=root)
+        sh(*GIT, "commit", "-qm", "x", cwd=root)
+        ctl(root, "pre-backup", "--yes")
+        plan = db_setup(root)
+        self.assertIn("tracked by git", plan["tidy"]["ask_because"][0]["reason"])
+        ctl(root, "apply", "--staging", plan["staging"], stdin="{}")
+        self.assertTrue(ctl(root, "tidy", "--auto")["needs_confirmation"])
+        self.assertTrue((root / ".claude/memories/a.md").is_file())
+
+    def test_worklog_shapes_and_export(self):
+        sys.path.insert(0, str(MEMDB.parent))
+        import keel_memdb as m
+        for text, n in (("## 2026-01-01 a\nx\n## 2026-01-02 b\ny", 2), ("# 2026-01-01\n## done\nx\n# 2026-01-02\ny", 2),
+                        ("# Log\n### 2026-01-01\nx\n### 2026-01-02\ny", 2), ("- 2026-01-01 did x\n- 2026-01-02 did y", 1), ("", 0)):
+            e = m.file_entries("worklog", "WORKLOG.md", text)
+            self.assertEqual(len(e), n, text)
+            stored = " ".join(x["title"] + " " + x["body"] for x in e)
+            for word in ("x", "y", "done"):
+                self.assertEqual(word in stored, word in text, text)             # nothing gets lost
+        st = m.Store(self.root, create=True)
+        raw = self.files["plan/p1.md"].encode()
+        self.assertEqual(st.import_file("plan", ".claude/plan/p1.md", raw)["added"], 1)
+        self.assertEqual(st.import_file("plan", ".claude/plan/p1.md", raw)["added"], 0)
+        st.import_file("memory", ".claude/memories/big.md", ("# Big\n" + "word " * 9000).encode())
+        out = st.export(self.root, self.tmp / "exp")
+        self.assertEqual((self.tmp / "exp/plans/p1.md").read_text().strip(), raw.decode().strip())
+        idx = m.Index(self.root)
+        hit = next(h for h in idx.search("Big") if h["title"] == "Big")
+        first = m.call_tool(idx, "memory_get", {"id": hit["id"]})
+        self.assertIn("offset=20000", first)                                     # long entries can be read to the end
+        self.assertNotIn("offset=", m.call_tool(idx, "memory_get", {"id": hit["id"], "offset": 40000}))
+        self.assertTrue(out["files"])
+
+
+class FactsAndGapsTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.root = self.tmp / "p"
+        make_multi(self.root)
+        be = self.root / "backend"
+        (be / ".env.example").write_text("DATABASE_URL=postgres://u:hunter2@h/db\nREDIS_URL=\n")
+        (be / "Makefile").write_text("up:\n\tx\nVAR := 1\n")
+        (be / ".nvmrc").write_text("v22\n")
+        (be / "README.md").write_text("# API\n[Design](https://www.figma.com/file/abc) ![b](https://img.shields.io/staging)\n")
+        (be / "package.json").write_text(json.dumps({"dependencies": {"@nestjs/core": "11", "prisma": "6"}, "scripts": {"test": "jest", "seed": "x"}}))
+        (be / "prisma/migrations").mkdir(parents=True)
+        (self.root / "docker-compose.yml").write_text('services:\n  db:\n    image: postgres:16\n    ports:\n      - "5432:5432"\n    volumes:\n      - a:/b\n')
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def test_facts_are_rendered_and_gaps_reported(self):
+        plan, _ = full_setup(self.root)
+        text = (self.root / ".claude/CONTEXT.md").read_text()
+        for x in ("Node 22", "database: prisma", "`make up`", "`run seed`", "`prisma/migrations`", "db (postgres:16) · 5432:5432"):
+            self.assertIn(x, text)
+        self.assertNotIn("VAR", text)
+        g = ctl(self.root, "gaps")
+        keys = {e["text_key"] for e in g["empty"]}
+        self.assertLessEqual({"context.summary", "context.links", "repos.relations", "repos.backend.conventions"}, keys)
+        self.assertEqual([x["url"] for x in g["links"]], ["https://www.figma.com/file/abc"])
+        self.assertEqual(g["undocumented"][0]["items"], ["DATABASE_URL", "REDIS_URL"])
+        self.assertNotIn("hunter2", json.dumps(g) + text)                        # names only, never values
+        ctl(self.root, "answer", "--phase", "context", stdin='{"texts":{"context.summary":"S","context.links":"https://www.figma.com/file/abc"}}')
+        g = ctl(self.root, "gaps")
+        self.assertNotIn("context.summary", {e["text_key"] for e in g["empty"]})
+        self.assertEqual(g["links"], [])
+
+    def test_specialist_agents(self):
+        full_setup(self.root)
+        a = self.root / ".claude/agents"
+        nest = (a / "nestjs-engineer.md").read_text()
+        for x in ("`backend/`", "database: prisma", "forwardRef", "model: sonnet"):
+            self.assertIn(x, nest)
+        self.assertNotIn("{{", nest)
+        self.assertTrue((a / "nextjs-engineer.md").is_file())
+        rev = (a / "reviewer.md").read_text()
+        self.assertIn("Server Action is a public POST endpoint", rev)
+        self.assertNotIn("How it is done well", rev)                              # the reviewer gets the traps only
+        self.assertIn("postgres:16", (a / "db-engineer.md").read_text())
+        self.assertIn("nestjs-engineer", (self.root / "CLAUDE.md").read_text())
+        for f in a.glob("*.md"):                                                   # valid one-line frontmatter values
+            head = f.read_text().split("\n---\n")[0]
+            self.assertNotIn(": ", head.split("description: ")[1].split("\n")[0], f.name)
+
+    def test_specialists_can_be_declined(self):
+        ctl(self.root, "answer", "--phase", "agents", stdin='{"answers":{"Q29":"Use suggested table"}}')
+        ctl(self.root, "answer", "--phase", "agents", stdin='{"answers":{"Q29c":["Security auditor"]}}')
+        full_setup(self.root)
+        names = {f.stem for f in (self.root / ".claude/agents").glob("*.md")}
+        self.assertEqual(names, {"explorer", "planner", "coder", "reviewer", "doc-writer", "security-auditor"})
+
+    def test_every_stack_has_a_pack(self):
+        from keel.experts import _pack
+        from keel.scan import load_stacks
+        for st in load_stacks():
+            pack, traps = _pack(st["id"])
+            self.assertTrue(pack and traps, st["id"])
+
+
+class ViewerTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.root = self.tmp / "p"
+        (self.root / ".claude/memories").mkdir(parents=True)
+        (self.root / ".claude/memories/a.md").write_text("# A\n</script><script>alert(1)</script>\n")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def test_static_page_embeds_data_safely(self):
+        out = self.tmp / "h.html"
+        subprocess.run([sys.executable, str(MEMDB), "--project", str(self.root), "ui", "--static", str(out)], check=True, capture_output=True)
+        html = out.read_text()
+        self.assertNotIn("</script><script>alert", html)
+        data = html.split('<script id="data" type="application/json">')[1].split("</script>")[0]
+        self.assertEqual([e["title"] for e in json.loads(data)["entries"]], ["A"])
+        self.assertNotIn("innerHTML", html)
+
+    def test_server_is_private_and_stops(self):
+        import http.client
+        p = subprocess.Popen([sys.executable, str(MEMDB), "--project", str(self.root), "ui", "--no-open", "--idle", "3"],
+                             stdout=subprocess.PIPE, text=True)
+        try:
+            host, _, rest = p.stdout.readline().split("http://")[1].strip().partition("/")
+
+            def get(path, h=host):
+                c = http.client.HTTPConnection(host, timeout=5)
+                c.request("GET", path, headers={"Host": h})
+                r = c.getresponse()
+                return r.status, r.read()
+            self.assertTrue(host.startswith("127.0.0.1:"))
+            self.assertEqual(get("/" + rest)[0], 200)
+            before = get(f"/{rest}api/stamp")[1]
+            (self.root / ".claude/memories/b.md").write_text("# B\n")
+            self.assertNotEqual(before, get(f"/{rest}api/stamp")[1])              # new entries show up live
+            self.assertEqual(len(json.loads(get(f"/{rest}api/all")[1])["entries"]), 2)
+            for path, h in (("/", host), ("/wrong/api/all", host), ("/" + rest, "evil.example")):
+                self.assertEqual(get(path, h)[0], 404)
+            self.assertEqual(p.wait(timeout=15), 0)
+        finally:
+            p.kill()
+            p.stdout.close()
+
+
+class SkillImportTest(unittest.TestCase):
+    """Skills of any plugin go into the project's .claude/skills/, not to user level."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.root = self.tmp / "p"
+        self.root.mkdir()
+        mp = self.tmp / "cfg/plugins/marketplaces/m"
+        for f, t in {".claude-plugin/marketplace.json": json.dumps({"plugins": [{"name": "kit", "source": "./kit"}, {"name": "evil", "source": "../../../../.."},
+                                                                                {"name": "ssh", "source": {"source": "url", "url": "ext::sh -c id"}}]}),
+                     "kit/LICENSE": "MIT License\n", "kit/hooks/hooks.json": "{}", "kit/skills/a/SKILL.md": "---\nname: a\ndescription: d\n---\nuse kit:b\n",
+                     "kit/skills/a/run.sh": "echo hi\n", "kit/skills/b/SKILL.md": "---\nname: b\n---\n"}.items():
+            (mp / f).parent.mkdir(parents=True, exist_ok=True)
+            (mp / f).write_text(t)
+        self.env = dict(os.environ, CLAUDE_CONFIG_DIR=str(self.tmp / "cfg"))
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def run_import(self, *args):
+        return subprocess.run([sys.executable, str(SETUPCTL), "--root", str(self.root), "skill-import", *args], capture_output=True, text=True, env=self.env)
+
+    def test_copy_into_project(self):
+        mine = self.root / ".claude/skills/b/SKILL.md"
+        mine.parent.mkdir(parents=True)
+        mine.write_text("mine")
+        dry = json.loads(self.run_import("kit@m").stdout)
+        self.assertEqual({s["name"]: s["status"] for s in dry["skills"]}, {"a": "to copy", "b": "exists, kept"})
+        self.assertEqual((dry["plugin_only_parts"], dry["license"], dry["skills"][0]["scripts"]), (["hooks"], "MIT License", ["run.sh"]))
+        self.assertFalse((self.root / ".claude/skills/a").exists())
+        self.run_import("kit@m", "--yes")
+        self.assertIn("use b", (self.root / ".claude/skills/a/SKILL.md").read_text())
+        self.assertIn("MIT License", (self.root / ".claude/skills/a/SOURCE.txt").read_text())
+        self.assertEqual(mine.read_text(), "mine")
+        self.assertIn(".claude/skills/a/SKILL.md", ctl(self.root, "reset")["delete"])
+        for bad in ("evil@m", "ssh@m", "nope@m", "../x@m"):
+            self.assertNotEqual(self.run_import(bad, "--yes").returncode, 0, bad)
+
+    def test_chosen_imports_are_not_installed_as_plugins(self):
+        ctl(self.root, "answer", "--phase", "agents", stdin='{"answers":{"Q28":["kit@m"]},"texts":{"skills.import":"kit@m"}}')
+        plan = db_setup(self.root)
+        acts = {a["kind"]: a for a in plan["post_actions"]}
+        self.assertIn("skill-import kit@m --yes", acts["skill_import"]["commands"][0])
+        self.assertNotIn("kit@m", (Path(plan["staging"]) / "files/.claude/settings.json").read_text())
 
 
 if __name__ == "__main__":

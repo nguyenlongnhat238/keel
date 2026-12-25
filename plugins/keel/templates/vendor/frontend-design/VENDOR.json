@@ -1,0 +1,11 @@
+{
+  "repo": "https://github.com/anthropics/claude-plugins-official (plugins/frontend-design)",
+  "commit": "30202c767cfaf325212b3921ab484f83adaec850",
+  "license": "Apache-2.0",
+  "copyright": "Copyright Anthropic",
+  "groups": {
+    "all": [
+      "frontend-design"
+    ]
+  }
+}

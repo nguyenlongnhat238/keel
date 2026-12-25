@@ -11,7 +11,7 @@ Reply to the user in {{lang_name}}. Follow `.claude/GIT.md` and `.claude/rules/s
 
 1. **Scope**: for each repo with changes, show `git status --short` and a summary of `git diff --stat`.
 2. **Quality**: run the lint and test commands of each affected repo (see the repo `CLAUDE.md` / root repo map). On failure, fix within scope or report and stop.
-3. **Review**: for non-trivial diffs, run the `reviewer` agent and address blockers.
+3. **Review**: for non-trivial diffs, run the `reviewer` agent and address blockers.{{#if experts.security}} If the diff touches auth, permissions, user input, uploads, payments or personal data, run `security-auditor` in parallel.{{/if}}
 4. **Secret scan**: the PreToolUse hook scans on commit/push; additionally make sure no `.env` or key files are staged. If anything is found, stop and warn the user.
 5. **Commit**: build the message per `.claude/GIT.md` (language: {{repo_lang_name}}{{#if security.no_ai}}, no AI attribution{{/if}}).
 {{#if git.autocommit}}

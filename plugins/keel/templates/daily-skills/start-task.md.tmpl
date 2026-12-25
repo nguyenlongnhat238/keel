@@ -45,4 +45,4 @@ Steps 1–4 are **read-only**: no edits, no branch, no commands that change anyt
 {{else}}
    - Add a WORKLOG entry: `## YYYY-MM-DD HH:mm, <ticket>, start: <title>`.
 {{/if}}
-7. Then implement following the plan: delegate edits to `coder`, verify, and finish with `/finish-task`.
+7. Then implement following the plan: delegate edits to {{#if engineers}}the stack's engineer ({{#each engineers as e}}`{{e.id}}`{{#if @last}}{{else}}, {{/if}}{{/each}}) or, for anything else, {{/if}}`coder`, verify, and finish with `/finish-task`.

@@ -31,6 +31,20 @@ _(chưa có repository)_
 ### Quan hệ giữa các repo
 {{context.relations}}
 {{/if}}
+{{#if facts.repos}}
+
+## Kỹ thuật (tự phát hiện từ source)
+{{#each facts.repos as f}}
+- **`{{f.path}}`**
+{{#each f.lines as l}}
+{{#if l.k == "versions"}}  - Phiên bản: {{l.v}}{{/if}}{{#if l.k == "libs"}}  - Thư viện chính: {{l.v}}{{/if}}{{#if l.k == "commands"}}  - Lệnh khác: {{l.v}}{{/if}}{{#if l.k == "env"}}  - Env mẫu (chỉ đọc tên key): {{l.v}}{{/if}}{{#if l.k == "migrations"}}  - Migration: {{l.v}}{{/if}}{{#if l.k == "specs"}}  - API/schema: {{l.v}}{{/if}}{{#if l.k == "ci"}}  - CI: {{l.v}}{{/if}}{{#if l.k == "owners"}}  - Code owners: {{l.v}}{{/if}}
+{{/each}}
+{{/each}}
+{{#if facts.services}}
+- **docker compose**: {{#each facts.services as s}}`{{s.label}}`{{#if @last}}{{else}}, {{/if}}{{/each}}
+
+{{/if}}
+{{/if}}
 
 ## Ticket
 {{#if tickets.any}}

@@ -17,10 +17,13 @@ Usage:
   keel_memdb.py stats
   keel_memdb.py save --kind memory|plan|worklog --title T [--tickets "A-1 B-2"] [--date "YYYY-MM-DD HH:mm"] < body
   keel_memdb.py update <id> [--title T] [--append] < body
+  keel_memdb.py ui [words] [--no-open]    browse and filter everything in the browser (127.0.0.1 only, read-only)
+  keel_memdb.py ui --static FILE.html     the same page as one self-contained file with the data inside
   keel_memdb.py export [--out DIR]        write db entries as markdown (default .claude/export/<timestamp>/)
 Python 3.8+ stdlib only. Secrets that look like tokens/keys are redacted before indexing.
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -28,7 +31,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 # FTS5 strips accents but "đ" is its own letter, so "diem" would never find "điểm": fold it ourselves
 FOLD = str.maketrans("đĐ", "dD")
 SOURCES = [("memory", "memories"), ("plan", "plans"), ("decision", "decisions")]
@@ -36,6 +39,8 @@ KINDS = ["memory", "plan", "decision", "worklog"]
 SAVE_KINDS = ["memory", "plan", "worklog"]  # decisions (ADRs) stay files: they are reviewed like code
 STORE_REL = ".claude/data/history.db"
 MAX_SAVE = 200_000
+MAX_IMPORT = 2_000_000  # existing files may be longer than what an agent is allowed to save
+PAGE = 20_000  # characters memory_get returns per call
 MAX_BODY = 20_000_000  # WORKLOG grows forever; entries are split, so size is fine
 DATE_RE = re.compile(r"(20\d\d)[-_.]?(\d\d)[-_.]?(\d\d)")
 TICKET_RE = re.compile(r"\b[A-Z][A-Z0-9]{1,9}-\d+\b")
@@ -60,6 +65,53 @@ def redact(text):
     return text
 
 
+def find_date(*texts):
+    for t in texts:
+        m = DATE_RE.search(t or "")
+        if m:
+            return f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+    return None
+
+
+def doc_title(text, fallback):
+    fm = re.match(r"^---\n(.*?)\n---", text, re.S)
+    if fm:
+        t = re.search(r"(?m)^(title|name):\s*(.+)$", fm.group(1))
+        if t:
+            return t.group(2).strip().strip("'\"")
+        text = text[fm.end():]
+    return next((ln.lstrip("# ").strip() for ln in text.splitlines() if ln.startswith("#") and ln.strip("# ")), fallback)
+
+
+def split_worklog(text):
+    """[(heading, body)] of a worklog in any common shape: entries under "## ", or under the heading level that has dates."""
+    dated = {n: len(re.findall(r"(?m)^#{%d} .*20\d\d[-_./]?\d\d" % n, text)) for n in (1, 2, 3)}
+    level = 2 if dated[2] or not any(dated.values()) else max(dated, key=dated.get)
+    parts = re.split(r"(?m)^(?=#{%d} )" % level, text)
+    mark = "#" * level + " "
+    entries = [(p.splitlines()[0][len(mark):].strip(), "\n".join(p.splitlines()[1:]).strip()) for p in parts if p.startswith(mark)]
+    head = "" if not parts or parts[0].startswith(mark) else parts[0]
+    return head, entries
+
+
+def file_entries(kind, name, text):
+    """What one history file becomes in the store: dicts with kind, title, date, body. Nothing of the text is dropped."""
+    text = text.lstrip("\ufeff").replace("\r\n", "\n")
+    if not text.strip():
+        return []
+    if kind != "worklog":
+        return [{"kind": kind, "title": doc_title(text, Path(name).stem), "date": find_date(name, text[:400]), "body": text.strip()}]
+    head, entries = split_worklog(text)
+    out = [{"kind": "worklog", "title": t or "—", "date": find_date(t) or find_date(name), "body": b} for t, b in entries]
+    # keep an introduction that says something beyond the title line and keel's own "Each entry: ..." hint
+    intro = [ln for ln in head.splitlines() if ln.strip() and not ln.startswith("# ")
+             and not re.match(r"^(Each entry|Mỗi mục): `## YYYY", ln)]
+    if intro:
+        out.insert(0, {"kind": "memory" if entries else "worklog", "title": doc_title(head, Path(name).stem),
+                       "date": find_date(name, head), "body": head.strip()})
+    return out
+
+
 class Store:
     """The persistent history database used in 'db' mode. Unlike the index it is never rebuilt or deleted."""
 
@@ -72,7 +124,45 @@ class Store:
             self.c.row_factory = sqlite3.Row
             self.c.execute("CREATE TABLE IF NOT EXISTS entries(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL,"
                            " title TEXT NOT NULL, date TEXT, tickets TEXT, body TEXT, created_at REAL, updated_at REAL)")
+            cols = {r[1] for r in self.c.execute("PRAGMA table_info(entries)")}
+            for col in ("source", "src_sha"):  # added in 1.3: where an imported entry came from
+                if col not in cols:
+                    self.c.execute(f"ALTER TABLE entries ADD COLUMN {col} TEXT")
             self.c.commit()
+
+    def imported_shas(self):
+        return {r[0] for r in self.c.execute("SELECT DISTINCT src_sha FROM entries WHERE src_sha IS NOT NULL")} if self.c else set()
+
+    def import_file(self, kind, source, raw):
+        """Import one history file (bytes). All or nothing; entries already stored are not added twice."""
+        import time
+        entries, added, redacted = file_entries(kind, Path(source).name, raw.decode("utf-8")), 0, False
+        sha, now = hashlib.sha256(raw).hexdigest(), time.time()
+        if sha in self.imported_shas():  # imported before; its entries may have been updated since
+            return {"entries": len(entries), "added": 0, "redacted": False}
+        for e in entries:
+            title, body = redact(e["title"]), redact(e["body"])
+            redacted = redacted or (title, body) != (e["title"], e["body"])
+            if len(body) > MAX_IMPORT:
+                raise ValueError(f"entry too long ({len(body)} chars, max {MAX_IMPORT})")
+            e.update(title=title, body=body)
+        with self.c:  # one transaction per file
+            for e in entries:
+                same = self.c.execute("SELECT id FROM entries WHERE kind=? AND title=? AND body=?",
+                                      (e["kind"], e["title"], e["body"])).fetchone()
+                if same:
+                    self.c.execute("UPDATE entries SET src_sha=?, source=coalesce(source, ?) WHERE id=?", (sha, source, same[0]))
+                    continue
+                tickets = " ".join(dict.fromkeys(TICKET_RE.findall(f"{e['title']}\n{e['body']}")))
+                self.c.execute("INSERT INTO entries(kind,title,date,tickets,body,created_at,updated_at,source,src_sha)"
+                               " VALUES(?,?,?,?,?,?,?,?,?)",
+                               (e["kind"], e["title"], e["date"], tickets, e["body"], now, now, source, sha))
+                added += 1
+            for e in entries:  # read back before anyone deletes the file
+                if not self.c.execute("SELECT 1 FROM entries WHERE kind=? AND title=? AND body=?",
+                                      (e["kind"], e["title"], e["body"])).fetchone():
+                    raise ValueError("import verification failed")
+        return {"entries": len(entries), "added": added, "redacted": redacted}
 
     def rows(self):
         return list(self.c.execute("SELECT * FROM entries ORDER BY id")) if self.c else []
@@ -127,6 +217,12 @@ class Store:
         root = Path(root)
         out = Path(out) if out else root / ".claude" / "export" / dt.datetime.now().strftime("%Y%m%d-%H%M%S")
         written, worklog = [], []
+
+        def shown_path(p):
+            try:
+                return str(p.resolve().relative_to(root.resolve()))
+            except ValueError:  # --out outside the project
+                return str(p)
         for r in self.rows():
             if r["kind"] == "worklog":
                 worklog.append(f"## {r['title']}\n{(r['body'] or '').strip()}\n")
@@ -134,19 +230,17 @@ class Store:
             slug = re.sub(r"[^a-z0-9]+", "-", r["title"].lower().translate(FOLD)).strip("-")[:48] or f"entry-{r['id']}"
             sub = {"memory": "memories", "plan": "plans"}.get(r["kind"], r["kind"] + "s")
             f = out / sub / f"{(r['date'] or 'undated')}_{r['id']:04d}-{slug}.md"
+            if r["source"] and not (out / sub / Path(r["source"]).name).exists():
+                f = out / sub / Path(r["source"]).name  # imported from a file: give it its own name back
             f.parent.mkdir(parents=True, exist_ok=True)
             text = r["body"] or ""
-            f.write_text(text if text.lstrip().startswith("#") else f"# {r['title']}\n\n{text}", encoding="utf-8")
-            written.append(str(f.relative_to(root)))
+            f.write_text(text if text.lstrip().startswith(("#", "---")) else f"# {r['title']}\n\n{text}", encoding="utf-8")
+            written.append(shown_path(f))
         if worklog:
             out.mkdir(parents=True, exist_ok=True)
             (out / "WORKLOG.md").write_text("# Worklog\n\n" + "\n".join(worklog), encoding="utf-8")
-            written.append(str((out / "WORKLOG.md").relative_to(root)))
-        try:
-            shown = str(out.resolve().relative_to(root.resolve()))
-        except ValueError:
-            shown = str(out)
-        return {"out": shown, "files": written}
+            written.append(shown_path(out / "WORKLOG.md"))
+        return {"out": shown_path(out), "files": written}
 
 
 class Index:
@@ -156,8 +250,19 @@ class Index:
         db = self.claude / ".cache" / "keel" / "memory.db"
         db.parent.mkdir(parents=True, exist_ok=True)
         self.db_path = db
-        self.c = sqlite3.connect(str(db))
+        try:
+            self._open()
+        except sqlite3.OperationalError:  # locked, read-only disk...: not a reason to throw the index away
+            raise
+        except sqlite3.DatabaseError:  # damaged index: it only mirrors the files and the store, so start over
+            self.c.close()
+            db.unlink()
+            self._open()
+
+    def _open(self):
+        self.c = sqlite3.connect(str(self.db_path), timeout=10)
         self.c.row_factory = sqlite3.Row
+        self.c.execute("PRAGMA synchronous=OFF")  # rebuildable data: do not wait for the disk
         self.c.executescript("""
             CREATE TABLE IF NOT EXISTS files(path TEXT PRIMARY KEY, mtime REAL, size INTEGER);
             CREATE TABLE IF NOT EXISTS docs(id INTEGER PRIMARY KEY, kind TEXT, path TEXT, anchor INTEGER,
@@ -190,28 +295,16 @@ class Index:
             out[wl] = "worklog"
         return out
 
-    @staticmethod
-    def _date(*texts):
-        for t in texts:
-            m = DATE_RE.search(t or "")
-            if m:
-                return f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
-        return None
-
     def _entries(self, path, kind, text):
         rel = path.relative_to(self.root).as_posix()
         if kind == "worklog":
             parts = re.split(r"(?m)^(?=## )", text)
             for i, part in enumerate(p for p in parts if p.startswith("## ")):
                 head = part.splitlines()[0][3:].strip()
-                yield rel, i, head, self._date(head), part
+                yield rel, i, head, find_date(head), part
             return
-        title = next((ln.lstrip("# ").strip() for ln in text.splitlines() if ln.startswith("#")), path.stem)
-        fm = re.match(r"^---\n(.*?)\n---", text, re.S)
-        if fm:
-            t = re.search(r"(?m)^(title|name):\s*(.+)$", fm.group(1))
-            title = t.group(2).strip() if t else title
-        yield rel, 0, title, self._date(path.name, text[:400]), text
+        title = doc_title(text, path.stem)
+        yield rel, 0, title, find_date(path.name, text[:400]), text
 
     def _add(self, kind, rel, anchor, title, date, body, extra_tickets=""):
         tickets = " ".join(dict.fromkeys(extra_tickets.split() + TICKET_RE.findall(title + "\n" + body)))
@@ -227,7 +320,11 @@ class Index:
         wanted = self._wanted()
         known = {r["path"]: (r["mtime"], r["size"]) for r in self.c.execute("SELECT * FROM files")}
         seen, changed = set(), 0
-        for r in Store(self.root).rows():  # db mode: stored entries are indexed like files, as db:<id>
+        store = Store(self.root)
+        imported = store.imported_shas()
+        if imported:  # a file whose exact content is already in the store must not show up twice
+            wanted = {p: k for p, k in wanted.items() if hashlib.sha256(p.read_bytes()).hexdigest() not in imported}
+        for r in store.rows():  # db mode: stored entries are indexed like files, as db:<id>
             rel = f"db:{r['id']}"
             seen.add(rel)
             stamp = (r["updated_at"], len(r["body"] or ""))
@@ -304,12 +401,30 @@ class Index:
         return [{"id": r["id"], "kind": r["kind"], "date": r["date"], "tickets": r["tickets"], "path": r["path"],
                  "title": r["title"], "snippet": re.sub(r"\s+", " ", r["snip"] or "")[:240]} for r in rows]
 
-    def get(self, doc_id):
+    def get(self, doc_id, offset=0):
         self.refresh()
         r = self.c.execute("SELECT * FROM docs WHERE id=?", (int(doc_id),)).fetchone()
         if not r:
             return None
-        return dict({k: r[k] for k in ("id", "kind", "date", "tickets", "path", "title")}, body=r["body"][:20000])
+        return dict({k: r[k] for k in ("id", "kind", "date", "tickets", "path", "title")}, body=r["body"][offset:offset + PAGE],
+                    total=len(r["body"]), next=offset + PAGE if len(r["body"]) > offset + PAGE else None)
+
+    def everything(self):
+        """All entries for the viewer, newest first."""
+        self.refresh()
+        updated = {f"db:{r['id']}": r["updated_at"] for r in Store(self.root).rows()}
+        return [{"id": r["path"] + (f"#{r['anchor']}" if r["kind"] == "worklog" and not r["path"].startswith("db:") else ""),
+                 "kind": r["kind"], "date": r["date"], "tickets": r["tickets"], "title": r["title"], "body": r["body"],
+                 "updated": updated.get(r["path"])}
+                for r in self.c.execute("SELECT * FROM docs ORDER BY date DESC, id DESC")]
+
+    def stamp(self):
+        """Changes whenever an indexed entry changes."""
+        self.refresh()
+        h = hashlib.sha256()
+        for r in self.c.execute("SELECT path, mtime, size FROM files ORDER BY path"):
+            h.update(repr(tuple(r)).encode())
+        return h.hexdigest()[:16]
 
     def stats(self):
         self.refresh()
@@ -335,7 +450,10 @@ TOOLS = [
          "until": {"type": "string", "description": "YYYY-MM-DD"},
          "limit": {"type": "integer", "minimum": 1, "maximum": 25}}}},
     {"name": "memory_get", "description": "Full text of one history entry found with memory_search.",
-     "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}},
+     "inputSchema": {"type": "object", "properties": {
+         "id": {"type": "integer"},
+         "offset": {"type": "integer", "minimum": 0, "description": "Start character, to continue a long entry"}},
+         "required": ["id"]}},
     {"name": "memory_stats", "description": "Size and date range of the indexed work history.",
      "inputSchema": {"type": "object", "properties": {}}},
 ]
@@ -385,10 +503,11 @@ def call_tool(idx, name, args, store_mode="files"):
         return _fmt_hits(idx.search(args.get("query", ""), args.get("kind"), args.get("ticket"),
                                     args.get("since"), args.get("until"), args.get("limit", 8)))
     if name == "memory_get":
-        d = idx.get(args["id"])
+        d = idx.get(args["id"], max(0, int(args.get("offset") or 0)))
         if not d:
             raise ValueError(f"no entry {args['id']}")
-        return f"{d['path']} ({d['kind']}, {d['date'] or '?'}{', ' + d['tickets'] if d['tickets'] else ''})\n\n{d['body']}"
+        return f"{d['path']} ({d['kind']}, {d['date'] or '?'}{', ' + d['tickets'] if d['tickets'] else ''})\n\n{d['body']}" + (
+            f"\n\n[… {d['total']} characters in total; continue with offset={d['next']}]" if d["next"] else "")
     if name == "memory_stats":
         return json.dumps(idx.stats(), ensure_ascii=False)
     if name == "memory_save" and store_mode == "db":
@@ -447,6 +566,112 @@ def serve(root, store_mode="files"):
             send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32603, "message": str(e)}})
 
 
+# ---------------------------------------------------------------------- viewer
+def _viewer_data(root, static=False):
+    import datetime as dt
+    idx = Index(root)
+    try:
+        answers = json.loads((Path(root) / ".claude/setup/answers.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        answers = {}
+    try:
+        return {"project": Path(root).resolve().name, "lang": answers.get("lang") or "en", "static": static,
+                "at": dt.datetime.now().strftime("%Y-%m-%d %H:%M"), "stamp": idx.stamp(), "entries": idx.everything()}
+    finally:
+        idx.c.close()
+
+
+def _viewer_html():
+    return (Path(__file__).resolve().parent / "viewer.html").read_text(encoding="utf-8")
+
+
+def static_ui(root, out):
+    # "<" is escaped so no stored text can close the script element
+    data = json.dumps(_viewer_data(root, static=True), ensure_ascii=False).replace("<", "\\u003c")
+    marker = '<script id="data" type="application/json">null</script>'
+    html = _viewer_html()
+    if marker not in html:
+        raise SystemExit("viewer.html has no data element")
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(html.replace(marker, marker[:-len("null</script>")] + data + "</script>"),
+                   encoding="utf-8")
+    return out
+
+
+def ui(root, words="", port=0, open_browser=True, idle=900):
+    """Local web page over the history. Loopback only, secret path, read-only; stops by itself when no page is open."""
+    import secrets
+    import threading
+    import time
+    import urllib.parse
+    import webbrowser
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    token, last, lock = secrets.token_urlsafe(16), [time.time()], threading.Lock()
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            # the Host check stops other web sites from reaching this server through DNS tricks
+            ok_host = self.headers.get("Host") in (f"127.0.0.1:{srv.server_port}", f"localhost:{srv.server_port}")
+            path = self.path.split("?")[0]
+            if not ok_host or not secrets.compare_digest(path[:len(token) + 2].encode(), f"/{token}/".encode()):
+                return self.reply(404, "text/plain", b"not found")
+            last[0] = float("inf")  # never stop while a request is being answered
+            try:
+                self.answer(path[len(token) + 2:])
+            finally:
+                last[0] = time.time()
+
+        def answer(self, what):
+            try:
+                with lock:
+                    if what == "":
+                        return self.reply(200, "text/html; charset=utf-8", _viewer_html().encode())
+                    if what == "api/all":
+                        return self.reply(200, "application/json", json.dumps(_viewer_data(root), ensure_ascii=False).encode())
+                    if what == "api/stamp":
+                        idx = Index(root)
+                        try:
+                            return self.reply(200, "application/json", json.dumps({"stamp": idx.stamp()}).encode())
+                        finally:
+                            idx.c.close()
+            except (sqlite3.Error, OSError) as e:
+                return self.reply(500, "text/plain; charset=utf-8", str(e).encode())
+            self.reply(404, "text/plain", b"not found")
+
+        def reply(self, code, ctype, body):
+            self.send_response(code)
+            for k, v in (("Content-Type", ctype), ("Content-Length", str(len(body))), ("Cache-Control", "no-store"),
+                         ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer"), ("X-Frame-Options", "DENY")):
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    srv.daemon_threads = True
+
+    def watch():
+        while time.time() - last[0] < idle:
+            time.sleep(min(5, idle / 4))
+        srv.shutdown()
+    threading.Thread(target=watch, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_port}/{token}/" + (f"#q={urllib.parse.quote(words)}&sort=best" if words else "")
+    print(f"History viewer: {url}\nStops by itself {idle // 60} minutes after the page is closed (Ctrl+C to stop now).", flush=True)
+    if open_browser:
+        try:
+            webbrowser.open(url)
+        except webbrowser.Error:
+            pass
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    srv.server_close()
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="keel_memdb")
     p.add_argument("--project")
@@ -464,6 +689,7 @@ def main(argv=None):
     sp.add_argument("--limit", type=int, default=8)
     sp = sub.add_parser("get")
     sp.add_argument("id", type=int)
+    sp.add_argument("--offset", type=int, default=0)
     sub.add_parser("stats")
     sp = sub.add_parser("save")
     sp.add_argument("--kind", choices=SAVE_KINDS, required=True)
@@ -476,10 +702,22 @@ def main(argv=None):
     sp.add_argument("--append", action="store_true")
     sp = sub.add_parser("export")
     sp.add_argument("--out")
+    sp = sub.add_parser("ui")
+    sp.add_argument("words", nargs="*")
+    sp.add_argument("--port", type=int, default=0)
+    sp.add_argument("--no-open", action="store_true")
+    sp.add_argument("--static", metavar="FILE")
+    sp.add_argument("--idle", type=int, default=900, help=argparse.SUPPRESS)
     a = p.parse_args(argv)
     root = Path(a.project) if a.project else project_root()
     if a.cmd == "serve":
         return serve(root, a.store)
+    if a.cmd == "ui":
+        if a.static:
+            print(f"wrote {static_ui(root, a.static)}")
+            return 0
+        ui(root, " ".join(a.words), a.port, not a.no_open, a.idle)
+        return 0
     if a.cmd == "save":
         print(f"saved db:{Store(root, create=True).save(a.kind, a.title, sys.stdin.read(), a.tickets, a.date)}")
         return 0
@@ -502,7 +740,7 @@ def main(argv=None):
     elif a.cmd == "search":
         print(_fmt_hits(idx.search(" ".join(a.words), a.kind, a.ticket, a.since, a.until, a.limit)))
     elif a.cmd == "get":
-        print(call_tool(idx, "memory_get", {"id": a.id}))
+        print(call_tool(idx, "memory_get", {"id": a.id, "offset": a.offset}))
     elif a.cmd == "stats":
         print(json.dumps(idx.stats(), ensure_ascii=False, indent=2))
 
