@@ -53,6 +53,9 @@ Steps 1–4 are **read-only**: no edits, no branch, no commands that change anyt
 {{/if}}
    - Branch (per affected repo): show the commands, then run them after the user confirms:
      `git -C <repo> switch {{git.base}} && git -C <repo> pull --ff-only`, then `git -C <repo> switch -c <branch>`.
+{{#if git.own_flow}}
+     Other base branch for: {{#each git.own_flow as x}}`{{x.path}}` → `{{x.base}}`{{#if @last}}{{else}}, {{/if}}{{/each}}.
+{{/if}}
 {{#if workflow.memdb}}
    - Save a worklog entry with `memory_save` (kind `worklog`, title `start: <title>`, ticket).
 {{else}}

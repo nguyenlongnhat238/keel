@@ -736,23 +736,28 @@ def post_actions(root, scan, ctx, tidy_pv):
                 acts.append({"kind": "git_config", "repo": r["path"], "confirm": True,
                              "commands": [f'git -C "{r["path"]}" config --local user.name "{m.group(1)}"',
                                           f'git -C "{r["path"]}" config --local user.email "{m.group(2)}"']})
-    if ctx["git"]["strategy"] in ("master_testing", "gitflow"):
-        base, main = ctx["git"]["base"], ctx["git"]["main"]
-        for r in ctx["repos"]:
-            if not r.get("has_commits") or base in (r.get("branches") or []):
-                continue
-            stale = "Remote branches are read from the last fetch and may be out of date; keel does not fetch: run `git fetch` first."
-            upstream = (r.get("remote_branches") or {}).get(base)
-            if upstream:  # never branch from main: the two histories would diverge
-                also = f" Also on: {', '.join(upstream[1:])}." if upstream[1:] else ""
-                acts.append({"kind": "git_branch", "repo": r["path"], "confirm": True,
-                             "info": f"{base} exists on the remote as {upstream[0]}, not locally.{also} {stale}",
-                             "commands": [f'git -C "{r["path"]}" branch --track {base} {upstream[0]}']})
-            else:
-                src = main if main in (r.get("branches") or []) else (r.get("current_branch") or "HEAD")
-                acts.append({"kind": "git_branch", "repo": r["path"], "confirm": True,
-                             "info": f"{base} was found neither locally nor on a remote. {stale}",
-                             "commands": [f'git -C "{r["path"]}" branch {base} {src}']})
+    for r in ctx["repos"]:
+        base, main, own = r["git"]["base"], r["git"]["main"], r["git"]["own"]
+        if base == main or not (own or ctx["git"]["strategy"] in ("master_testing", "gitflow")):
+            continue
+        if not r.get("has_commits") or base in (r.get("branches") or []):
+            continue
+        stale = "Remote branches are read from the last fetch and may be out of date; keel does not fetch: run `git fetch` first."
+        upstream = (r.get("remote_branches") or {}).get(base)
+        missing = f"{base} was found neither locally nor on a remote."
+        if upstream:  # never branch from main: the two histories would diverge
+            also = f" Also on: {', '.join(upstream[1:])}." if upstream[1:] else ""
+            acts.append({"kind": "git_branch", "repo": r["path"], "confirm": True,
+                         "info": f"{base} exists on the remote as {upstream[0]}, not locally.{also} {stale}",
+                         "commands": [f'git -C "{r["path"]}" branch --track {base} {upstream[0]}']})
+        elif own or len(ctx["repos"]) == 1:
+            src = main if main in (r.get("branches") or []) else (r.get("current_branch") or "HEAD")
+            acts.append({"kind": "git_branch", "repo": r["path"], "confirm": True, "info": f"{missing} {stale}",
+                         "commands": [f'git -C "{r["path"]}" branch {base} {src}']})
+        else:  # one of several repos: a docs or static site repo may have a single branch on purpose
+            acts.append({"kind": "git_branch", "repo": r["path"],
+                         "info": f"{missing} Nothing is proposed: this repo may follow another flow. If so, declare it with "
+                                 f"`repos.{r['id']}.strategy` (e.g. `trunk`). {stale}"})
     if ctx["security"]["precommit"]:
         for r in ctx["repos"]:
             hook = git_path(root / r["path"], "hooks/pre-commit")

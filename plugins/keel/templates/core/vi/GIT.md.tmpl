@@ -26,6 +26,12 @@
 - Ghi chú: {{git.strategy_note}}
 {{/if}}
 {{/if}}
+{{#if git.own_flow}}
+- Repo có quy trình riêng (thắng các dòng trên):
+{{#each git.own_flow as x}}
+- `{{x.path}}`: {{#if x.has_base}}tạo từ `{{x.base}}` và merge lại vào đó, production `{{x.main}}`{{else}}`{{x.main}}` duy nhất{{/if}} ({{x.merge}})
+{{/each}}
+{{/if}}
 - Quy tắc đặt tên: `{{git.branch_naming}}` (chữ thường, gạch ngang; `<slug>` ngắn gọn).
 {{#if security.no_ai}}
 - Tên branch **không** chứa `claude`, `ai`, `bot`.

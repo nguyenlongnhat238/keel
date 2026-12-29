@@ -60,6 +60,22 @@ def parse_strategy(text, detected=None):
             "merge": st.get("merge", "squash")}
 
 
+def repo_strategy(text, repo, default):
+    """{main, base, merge, own} of one repo: its own strategy (`repos.<id>.strategy`) or the project's."""
+    t = str(text or "").strip()
+    if not t:
+        return dict(default, own=False)
+    known = {"trunk-based": "trunk", "github flow": "github_flow", "master + testing": "master_testing"}
+    st = STRATEGIES.get(known.get(t.lower(), t.lower()))
+    if st and st["main"] == st["base"]:  # one long-lived branch: whichever this repo really has
+        have = [*(repo.get("branches") or []), *(repo.get("remote_branches") or {})]
+        main = next((b for b in ("main", "master") if b in have), st["main"])
+        st = dict(st, main=main, base=main)
+    elif not st:
+        st = parse_strategy(f"{t} only" if re.fullmatch(BRANCH_TOKEN, t) else t)
+    return dict(st, own=True)
+
+
 def parse_kv(text, seps=r"[;,\n]"):
     out = {}
     for part in re.split(seps, text or ""):
@@ -279,6 +295,10 @@ def build_context(scan, answers):
 
     strategy = vals.get("git.strategy", "master_testing")
     st = STRATEGIES.get(strategy) or parse_strategy(strategy, scan.get("git_detected"))
+    for r in repos:
+        r["git"] = repo_strategy(vals.get(f"repos.{r['id']}.strategy"), r, st)
+    own_flow = [{"path": r["path"], **r["git"], "has_base": r["git"]["base"] != r["git"]["main"]} for r in repos
+                if (r["git"]["main"], r["git"]["base"], r["git"]["merge"]) != (st["main"], st["base"], st["merge"])]
     models, efforts = dict(DEFAULT_MODELS), dict(DEFAULT_EFFORTS)
     if vals.get("agents.mode") == "custom":
         for k, v in parse_kv(vals.get("agents.models")).items():
@@ -342,6 +362,7 @@ def build_context(scan, answers):
             "base": st["base"],
             "merge": st["merge"],
             "has_base": st["base"] != st["main"],
+            "own_flow": own_flow,  # repos whose branches differ from the project's
             "strategy_note": None if strategy in STRATEGIES or re.fullmatch(
                 rf"{BRANCH_TOKEN}( \+ {BRANCH_TOKEN}| only) \(merge: [\w -]+\)", str(strategy)) else strategy,
             "branch_naming": vals.get("git.branch_naming", "feature/<ticket>-<slug>"),

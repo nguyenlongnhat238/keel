@@ -553,6 +553,37 @@ class BaseBranchTest(unittest.TestCase):
             subject = subprocess.run(["git", "log", "-1", "--format=%s", "testing"], cwd=repo, capture_output=True, text=True)
             self.assertEqual(subject.stdout.strip(), "testing")
 
+    def test_missing_branch_in_a_workspace_is_only_reported(self):
+        self.clone("a", "testing")
+        self.clone("docs")
+        act = self.actions()["docs"]
+        self.assertNotIn("commands", act)                                     # this repo may have one branch on purpose
+        self.assertNotIn("confirm", act)
+        self.assertIn("repos.docs.strategy", act["info"])
+
+    def test_missing_branch_in_a_single_repo_is_still_offered(self):
+        self.clone("a")
+        self.assertEqual(self.actions()["a"]["commands"], ['git -C "a" branch testing master'])
+
+    def test_strategy_of_one_repo(self):
+        self.clone("a", "testing"), self.clone("docs"), self.clone("site"), self.clone("lib")
+        ctl(self.root, "answer", "--phase", "language", stdin="@@ answer Q1\nEnglish\n")
+        ctl(self.root, "answer", "--phase", "git", stdin="@@ text repos.docs.strategy\nTrunk-based\n@@ text repos.site.strategy\nmaster\n"
+            "@@ text repos.lib.strategy\nmaster + staging (merge: rebase)\n")
+        acts = self.actions()
+        self.assertEqual(set(acts), {"a", "lib"})
+        self.assertEqual(acts["lib"]["commands"], ['git -C "lib" branch staging master'])   # asked for by name: offered
+        files = self.tmp / "s/files"
+        git_md = (files / ".claude/GIT.md").read_text()
+        self.assertIn("- `docs`: `master` only (squash)", git_md)             # trunk: the branch this repo really has
+        self.assertIn("- `site`: `master` only (squash)", git_md)
+        self.assertIn("- `lib`: from `staging` and back into it, production `master` (rebase)", git_md)
+        for skill in ("start-task", "finish-task"):
+            self.assertIn("`docs` → `master`", (files / f".claude/skills/{skill}/SKILL.md").read_text())
+        ctl(self.root, "answer", "--phase", "git", stdin="@@ text repos.docs.strategy\n\n@@ text repos.site.strategy\n\n@@ text repos.lib.strategy\n\n")
+        self.actions()
+        self.assertNotIn("own flow (", (files / ".claude/GIT.md").read_text())
+
     def test_same_branch_on_two_remotes(self):
         a = self.clone("a", "testing", remote="fork")
         sh("git", "remote", "add", "origin", str(self.tmp / "a-src"), cwd=a)

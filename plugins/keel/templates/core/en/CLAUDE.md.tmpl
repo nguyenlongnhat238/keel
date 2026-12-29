@@ -38,7 +38,7 @@ Relationships between repos: see the "Repositories" section in `.claude/CONTEXT.
 ## Git
 @.claude/GIT.md
 
-Summary: branch from `{{git.base}}`, merge style {{git.merge}}, naming `{{git.branch_naming}}`. {{#if git.autocommit}}Claude may commit on its own; push/MR still require asking.{{else}}Claude only proposes commit messages and does not commit on its own.{{/if}}
+Summary: branch from `{{git.base}}`, merge style {{git.merge}}, naming `{{git.branch_naming}}`{{#if git.own_flow}} (some repos differ, see GIT.md){{/if}}. {{#if git.autocommit}}Claude may commit on its own; push/MR still require asking.{{else}}Claude only proposes commit messages and does not commit on its own.{{/if}}
 
 ## Docs (read when needed, not auto-loaded)
 {{#if arch.enabled}}

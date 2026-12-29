@@ -26,6 +26,12 @@
 - Note: {{git.strategy_note}}
 {{/if}}
 {{/if}}
+{{#if git.own_flow}}
+- Repos with their own flow (this wins over the lines above):
+{{#each git.own_flow as x}}
+- `{{x.path}}`: {{#if x.has_base}}from `{{x.base}}` and back into it, production `{{x.main}}`{{else}}`{{x.main}}` only{{/if}} ({{x.merge}})
+{{/each}}
+{{/if}}
 - Naming: `{{git.branch_naming}}` (lowercase, hyphen-separated; keep `<slug>` short).
 {{#if security.no_ai}}
 - Branch names must **not** contain `claude`, `ai`, `bot`.

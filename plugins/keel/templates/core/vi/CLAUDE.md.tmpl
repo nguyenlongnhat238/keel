@@ -38,7 +38,7 @@ Quan hệ giữa các repo: xem mục "Repository" trong `.claude/CONTEXT.md`.
 ## Git
 @.claude/GIT.md
 
-Tóm tắt: branch tạo từ `{{git.base}}`, merge kiểu {{git.merge}}, đặt tên `{{git.branch_naming}}`. {{#if git.autocommit}}Claude được tự commit; push/MR vẫn phải hỏi.{{else}}Claude chỉ đề xuất commit message, không tự commit.{{/if}}
+Tóm tắt: branch tạo từ `{{git.base}}`, merge kiểu {{git.merge}}, đặt tên `{{git.branch_naming}}`{{#if git.own_flow}} (vài repo khác, xem GIT.md){{/if}}. {{#if git.autocommit}}Claude được tự commit; push/MR vẫn phải hỏi.{{else}}Claude chỉ đề xuất commit message, không tự commit.{{/if}}
 
 ## Tài liệu (đọc khi cần, không tự nạp)
 {{#if arch.enabled}}

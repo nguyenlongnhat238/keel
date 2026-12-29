@@ -30,6 +30,9 @@ Reply to the user in {{lang_name}}. Follow `.claude/GIT.md` and `.claude/rules/s
    Show the exact `git add …` / `git commit -m …` commands and let the user run or approve them.
 {{/if}}
 6. **Push & MR/PR**: ask the user first. Then push and create the MR/PR targeting `{{git.base}}` ({{git.merge}} merge){{#if git.has_gitlab}} with `glab mr create`{{/if}}{{#if git.has_github}} with `gh pr create`{{/if}}. Title/description in {{repo_lang_name}}.
+{{#if git.own_flow}}
+   Other target branch for: {{#each git.own_flow as x}}`{{x.path}}` → `{{x.base}}`{{#if @last}}{{else}}, {{/if}}{{/each}}.
+{{/if}}
 7. **Record**:
 {{#if workflow.memdb}}
    - Save a worklog entry with `memory_save` (kind `worklog`, title = summary, ticket, body = key points and MR/PR link).
