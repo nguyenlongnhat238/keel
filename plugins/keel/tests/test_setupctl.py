@@ -690,6 +690,26 @@ class CodeInSubfolderTest(unittest.TestCase):
         self.assertNotIn("Q8s", str([b["id"] for b in ctl(self.root, "questions", "--phase", "repos")["batch"]]))
 
 
+class DocTitleTest(unittest.TestCase):
+    def test_order(self):
+        sys.path.insert(0, str(MEMDB.parent))
+        try:
+            from keel_memdb import doc_title
+        finally:
+            sys.path.pop(0)
+        long = "Rotate the shared secrets of every service " * 5
+        cases = [("---\nname: project-secrets-669\ntitle: Real title\ndescription: d\n---\n# H\n", "Real title"),
+                 ("---\nname: project-secrets-669\ndescription: \"Rotate secrets\"\n---\n# H\n", "Rotate secrets"),
+                 ("---\nname: project-secrets-669\n---\ntext\n## Heading\n", "Heading"),
+                 ("---\nname: project-secrets-669\n---\nno heading\n", "project-secrets-669"),
+                 ("---\ndescription: >-\n  Folded text\n  goes on\nname: x\n---\n", "Folded text goes on"),
+                 ("---\ndescription:\nname: x\nmetadata:\n  title: nested\n---\n# H\n", "H"), ("no frontmatter\n", "file-stem"), ("# Only\n", "Only")]
+        for text, want in cases:
+            self.assertEqual(doc_title(text, "file-stem"), want)
+        short = doc_title(f"---\nname: x\ndescription: {long}\n---\n", "f")
+        self.assertTrue(len(short) <= 101 and short.endswith("…") and long.startswith(short[:-1]), short)
+
+
 class RepoCommandsTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())

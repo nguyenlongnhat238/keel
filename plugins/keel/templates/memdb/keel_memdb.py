@@ -86,13 +86,19 @@ def find_date(*texts):
 
 
 def doc_title(text, fallback):
+    """title, then description, then the first heading; `name` is last because it is usually a slug."""
     fm = re.match(r"^---\n(.*?)\n---", text, re.S)
-    if fm:
-        t = re.search(r"(?m)^(title|name):\s*(.+)$", fm.group(1))
-        if t:
-            return t.group(2).strip().strip("'\"")
-        text = text[fm.end():]
-    return next((ln.lstrip("# ").strip() for ln in text.splitlines() if ln.startswith("#") and ln.strip("# ")), fallback)
+
+    def field(key):
+        m = re.search(r"(?m)^%s:[ \t]*(.*)((?:\n[ \t]+.*)*)" % key, fm.group(1)) if fm else None
+        if not m:
+            return ""
+        first = "" if re.match(r"[|>][+-]?\d*$", m.group(1).strip()) else m.group(1)
+        value = " ".join((first + " " + m.group(2)).split()).strip("'\"")
+        return value if len(value) <= 100 else value[:100].rsplit(" ", 1)[0].rstrip(" ,;:.") + "…"
+    body = text[fm.end():] if fm else text
+    heading = next((ln.lstrip("# ").strip() for ln in body.splitlines() if ln.startswith("#") and ln.strip("# ")), "")
+    return field("title") or field("description") or heading or field("name") or fallback
 
 
 def split_worklog(text):
