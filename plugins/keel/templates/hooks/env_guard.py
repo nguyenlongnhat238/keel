@@ -5,7 +5,8 @@ Exit 2 (stderr shown to Claude) blocks the call. Only key names may be listed,
 via the keys helper (.claude/hooks/env-keys.sh).
 
 This lowers the risk of the usual ways of reading these files; it is not a sandbox. Variables, eval, scripts,
-encodings and symlinks are not followed.
+encodings and symlinks are not followed. Text that is certainly data (a note in a heredoc, a commit message, `ls .env`) may
+name these files; see mask_data.
 """
 import fnmatch
 import glob as globlib
@@ -455,6 +456,222 @@ def grep_tool_hit(ti, guard, cwd):
     return next((f for f in guard.env_files(folder) if rg_reads(f, folder, globs, True, False, parents=False)), None)
 
 
+# ------------------------------------------------------------------ text that is certainly data
+# A heredoc written to a note, a commit message or `ls .env` only mentions a file. Such text is masked before the checks.
+# The reader below knows a small part of the shell grammar and gives up (nothing is masked) on anything else: where it
+# succeeds, the shell reads the command the same way. When in doubt, the mention stays blocked.
+_SQ, _VAR = r"'[^']*'", r"\$(?:[A-Za-z]\w*|\{[A-Za-z]\w*\})"
+_DQ = r'"(?:[^"\\$`]|\\[\\"$`]|%s)*"' % _VAR
+_PLAIN = r"[\w./:=@%%+,~*?\[\]!^-]|%s" % _VAR
+WORD_RE = re.compile(r"(?:%s|%s|%s)(?:%s|%s|%s|#)*" % (_PLAIN, _SQ, _DQ, _PLAIN, _SQ, _DQ))
+MESSAGE_DOC = re.compile(r"\"\$\(cat <<(['\"]?)(\w+)\1\n")
+HEREDOC_RE = re.compile(r"<<(-?)[ \t]*(?:'(\w+)'|\"(\w+)\"|(\w+))(?=[ \t\n;|&>]|$)")
+REDIRECT_RE = re.compile(r"\d?>&\d(?=[\s;|&]|$)|(\d?>>?|<)(?![<>&|(])[ \t]*")
+RESERVED = {"if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac", "select", "function", "coproc",
+            "time", "!", "alias", "unalias", "hash", "eval", "exec", "source", ".", "trap", "enable", "builtin", "command", "shopt",
+            "set", "setopt", "emulate"}
+SHOW = {"cat", "head", "tail", "wc", "sort", "uniq"}
+# with these, a file written in the same command is not executed
+INERT = NAMES_ONLY | SHOW | {"tee", "cd", "mkdir", "touch", "true", "pwd", "chmod", "rm"}
+GIT_INERT = {"add", "commit", "status", "diff", "log", "show", "push", "rev-parse"}
+COMMIT_VALUE = {"-F", "-C", "-c", "-t", "--file", "--author", "--date", "--template", "--reuse-message", "--reedit-message", "--fixup",
+                "--squash", "--cleanup", "--trailer", "--pathspec-from-file"}
+KEEL_SCRIPT = re.compile(r"(?:^|/)(?:\.claude/memdb/keel_memdb|scripts/setupctl)\.py$")
+
+
+class Simple:
+    """One simple command of the strict reader: words as (text, start, end), files it writes, spans of its heredoc bodies."""
+
+    def __init__(self):
+        self.words, self.writes, self.reads, self.bodies, self.message_docs = [], [], False, [], {}
+
+    @property
+    def name(self):
+        t = self.words[0][0] if self.words else ""
+        return t[t.rindex("/") + 1:] if re.match(r"/(?:usr/)?bin/\w+$", t) else t
+
+    @property
+    def git(self):
+        """(sub-command, words after it), or (None, [])."""
+        w = self.words[1:] if self.name == "git" else []
+        while len(w) > 1 and w[0][0] == "-C":
+            w = w[2:]
+        return (w[0][0], w[1:]) if w else (None, [])
+
+
+def unquote(raw):
+    raw = re.sub(r"'([^']*)'", r"\1", raw) if '"' not in raw else raw
+    return re.sub(r'"([^"\\]*)"', r"\1", raw)
+
+
+def read_strict(s):
+    """Pipelines ([[Simple, ...], ...]) of the whole command, or None when any part of it is outside the known grammar."""
+    pipes, i, n, waiting, joined = [[Simple()]], 0, len(s), [], False
+    if re.search(r"\$\{?_\b", s):
+        return None
+
+    def body(at, delim, dash):
+        """(start of the closing line, position after it); None without one."""
+        j = at
+        while j < n:
+            end = s.find("\n", j)
+            end = n if end < 0 else end
+            if (s[j:end].lstrip("\t") if dash else s[j:end]) == delim:
+                return j, end
+            j = end + 1
+        return None
+
+    while i < n:
+        cur, c = pipes[-1][-1], s[i]
+        if c in " \t":
+            i += 1
+        elif s.startswith("\\\n", i) and i and s[i - 1] in " \t":
+            i += 2
+        elif c == "\n":
+            i += 1
+            for cmd, delim, dash, literal in waiting:
+                found = body(i, delim, dash)
+                if not found or (not literal and re.search(r"[$`\\]", s[i:found[0]])):
+                    return None
+                cmd.bodies.append((i, found[0]))
+                i = min(n, found[1] + 1)
+            waiting = []
+            if not joined:  # after | && || the command goes on in the next line
+                pipes.append([Simple()])
+        elif c == "#" and (i == 0 or s[i - 1] in " \t\n;|&"):
+            i = s.find("\n", i)
+            i = n if i < 0 else i
+        elif s.startswith(("&&", "||"), i) or c in ";|":
+            if not cur.words or s.startswith((";;", "|&"), i):
+                return None
+            joined = c != ";"
+            double = s[i:i + 2] in ("&&", "||")
+            pipes.append([Simple()]) if double or c == ";" else pipes[-1].append(Simple())
+            i += 2 if double else 1
+        elif c in "<>" or re.match(r"\d[<>]", s[i:i + 2]):
+            m = HEREDOC_RE.match(s, i)
+            if m:
+                quoted = m.group(2) or m.group(3)
+                waiting.append((cur, quoted or m.group(4), bool(m.group(1)), bool(quoted)))
+                cur.reads = joined = False
+                i = m.end()
+                continue
+            m = REDIRECT_RE.match(s, i)
+            if not m:
+                return None
+            i = m.end()
+            if m.group(1):
+                w = WORD_RE.match(s, i)
+                if not w or not re.match(r"[\s;|&<>]|$", s[w.end():w.end() + 1]):
+                    return None
+                if m.group(1) == "<":
+                    cur.reads = True
+                else:
+                    cur.writes.append(unquote(w.group()))
+                i = w.end()
+        else:
+            m, start = MESSAGE_DOC.match(s, i), i
+            if m:
+                found = body(m.end(), m.group(2), False)
+                close = re.compile(r"\s*\)\"").match(s, found[1]) if found else None
+                if not close or (not m.group(1) and re.search(r"[$`\\]", s[m.end():found[0]])):
+                    return None
+                cur.message_docs[start] = (m.end(), found[0])
+                i, text = close.end(), "$("
+            else:
+                m = WORD_RE.match(s, i)
+                if not m:
+                    return None
+                i, text = m.end(), unquote(m.group())
+            if not re.match(r"[\s;|&<>]|$", s[i:i + 1]) or (not cur.words and (text in RESERVED or "=" in text or "$" in text[:1])):
+                return None
+            cur.words.append((text, start, i))
+            joined = False
+    return None if waiting or joined else [[c for c in p if c.words] for p in pipes]
+
+
+def reads_stdin_as_data(cmd):
+    """Does the command only store or show what it reads? A commit message, keel's own scripts, tee, cat."""
+    args = [t for t, _, _ in cmd.words[1:]]
+    sub, rest = cmd.git
+    if cmd.name in SHOW:  # no file operands, long options or output options: `wc --files0-from=-`, `sort -ox`, `uniq - x`
+        return not cmd.reads and all(re.match(r"-(?![A-Za-z]*[oST])[A-Za-z]+\d*$|-\d+$", a) or (a == "-" and cmd.name == "cat")
+                                     or (a.isdigit() and b in ("-n", "-c") and cmd.name in ("head", "tail"))
+                                     for a, b in zip(args, [""] + args))
+    if cmd.name == "tee":
+        return not cmd.reads and all(a in ("-a", "-i", "-ai") or not a.startswith("-") for a in args)
+    if sub == "commit":
+        words = [t for t, _, _ in rest]
+        return "--file=-" in words or any(a in ("-F", "--file") and b == "-" for a, b in zip(words, words[1:]))
+    return bool(re.match(r"python3?$", cmd.name) and args and KEEL_SCRIPT.search(args[0]))
+
+
+def runs_nothing(cmd):
+    return cmd.name in INERT or cmd.git[0] in GIT_INERT or (reads_stdin_as_data(cmd) and cmd.name.startswith("python"))
+
+
+def targets(cmd):
+    return cmd.writes + ([t for t, _, _ in cmd.words[1:] if not t.startswith("-")] if cmd.name == "tee" else [])
+
+
+def plain_file(path):
+    """A file whose content nothing picks up by itself: no unknown variable, device or git hook."""
+    known = re.sub(r"^\$\{?(?:CLAUDE_PROJECT_DIR|PWD)\}?/", "", path)
+    return path == "/dev/null" or not (re.search(r"[$*?\[`~\"'\\]", known) or re.match(r"/+(?:dev|proc)/", known)
+                                       or re.search(r"(?:^|/)\.(?:git|husky|githooks)(?:/|$)", known))
+
+
+def message_words(cmd):
+    """Words of `git commit` and `keel_memdb.py save` that are a message or a title."""
+    out, (sub, rest) = [], cmd.git
+    if sub == "commit":
+        k = 0
+        while k < len(rest) and rest[k][0] != "--":
+            t = rest[k][0]
+            if t in COMMIT_VALUE:
+                k += 1
+            elif re.match(r"-[aqsvne]*m$|--message$", t):
+                out += rest[k + 1:k + 2]
+                k += 1
+            elif t.startswith("--message="):
+                out.append(rest[k])
+            k += 1
+    elif cmd.name.startswith("python") and reads_stdin_as_data(cmd):
+        out = [b for a, b in zip(cmd.words, cmd.words[1:]) if a[0] == "--title"]
+    return out
+
+
+def mask_data(s):
+    """The command with text that is certainly data replaced. Everything else, and every unclear command, stays as it is."""
+    pipes = read_strict(s) if len(s) < 200_000 else None
+    if not pipes:
+        return s
+    cmds = [c for p in pipes for c in p]
+    spans, words = [], []
+    written = [t for c in cmds for t in targets(c)]
+    files_ok = all(plain_file(t) for t in written) and all(runs_nothing(c) for c in cmds)
+    if any(c.git[0] in ("commit", "push") for c in cmds):  # their hooks may run project files
+        files_ok = files_ok and all(t == "/dev/null" or t.lower().endswith((".md", ".txt", ".rst")) for t in written)
+    for p in pipes:
+        for k, cmd in enumerate(p):
+            rest = p[k + 1:]
+            if not all(reads_stdin_as_data(c) for c in rest) or (any(targets(c) for c in [cmd] + rest) and not files_ok):
+                continue
+            if reads_stdin_as_data(cmd):
+                spans += cmd.bodies
+            if cmd.name in NAMES_ONLY and not (
+                    cmd.name == "du" and any(w[0].startswith("--") for w in cmd.words)  # --files0-from
+                    or cmd.name == "printf" and len(cmd.words) > 1 and cmd.words[1][0].startswith("-")):  # printf -v name
+                words += [w for w in cmd.words[1:] if not w[0].startswith("-")]
+            for w in message_words(cmd):
+                spans.append(cmd.message_docs[w[1]]) if w[1] in cmd.message_docs else words.append(w)
+    for a, b in spans:
+        s = s[:a] + re.sub(r"[^\n]", " ", s[a:b]) + s[b:]
+    for _, a, b in words:
+        s = s[:a] + "x" * (b - a) + s[b:]
+    return s
+
+
 # ------------------------------------------------------------------ commands
 def analyse(command, guard, cwd, level):
     """(env target, (searched env file, hint), command without the parts that were judged here)."""
@@ -502,6 +719,8 @@ def bash_hit(command, guard, cwd, level=0):
     cfg = guard.cfg
     if level == 0 and "\n" not in command and HELPER_CMD.match(command):
         return None, None
+    if level == 0:
+        command = mask_data(command)
     env, search, rest = cfg["env"], None, command
     try:
         target, search, rest = analyse(command, guard, cwd, level)

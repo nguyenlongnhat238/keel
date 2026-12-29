@@ -118,6 +118,57 @@ class EnvGuardTest(Base):
                         "grep -E 'e?v.*' a.md", "sed -n 's/.*x//p' a.md", "echo 'a.*b'", "git log --format='%h*'",
                         'python3 -c "print([x for x in (1, 2)])"', "echo it's fine", "cat .claude/hooks/env-keys.sh")
 
+    MENTIONS = "Ghi chú: đọc .env.dev, rồi cat .env; it's `x` $(y)"
+
+    def test_mentions_in_data_allowed(self):
+        """The name of an env file in a note, a message or a listing is not a read."""
+        text = f"\n{self.MENTIONS}\n.claude/settings.local.json\nX"
+        body = "<<'X'" + text
+        memdb = "python3 .claude/memdb/keel_memdb.py save --kind memory --title t"
+        ctl = 'python3 "/p/keel/scripts/setupctl.py" --root "${CLAUDE_PROJECT_DIR}" answer --phase context'
+        self.assertBash(0, f"cat > note.md {body}", f"cat <<'X' > note.md{text}", f"tee note.md {body}", f"tee -a note.md {body}",
+                        f"cat {body}", f"mkdir -p a && cat > a/n.md {body}\nls -la a", f"cat >> n.md \\\n  {body}",
+                        "git commit -m 'docs: mention .env.dev'", 'git commit -m "docs: mention .env.dev"', "git commit -am 'x .env'",
+                        "git -C api commit --message='x .env' -m 'y .env.dev'", "git add n.md && git commit -m 'x .env' && git push",
+                        f"git commit -F - {body}", f"git commit --file=- {body}", f"cat <<'X' | git commit -F -{text}", "ls --color=auto .env",
+                        f'git commit -m "$(cat {body}\n)"', f"{memdb} {body}", f"cat <<'X' | {memdb}{text}", f"{ctl} {body}",
+                        f'python3 "$CLAUDE_PROJECT_DIR/.claude/memdb/keel_memdb.py" save --title "rotate .env.dev" {body}',
+                        "echo 'see .env.dev'", 'echo "see .env.dev in $HOME"', "ls -la .env", "ls -la .env .env.local 2>/dev/null | head -5",
+                        "test -f .env && echo has", "[ -f .env ] || echo 'no .env'", "stat .env", "echo 'x .env' >> n.md",
+                        "cat > n.md <<X\nsee .env.dev\nX", f"cat > a.md {body}\ncat > b.md {body}")
+
+    def test_reads_next_to_data_blocked(self):
+        read, py = "<<'X'\ncat .env\nX", "<<'X'\nprint(open('.env').read())\nX"
+        memdb = "python3 .claude/memdb/keel_memdb.py save --kind memory --title t"
+        self.assertBash(2, "cat .env", f"bash {read}", f"python3 - {py}", f"python3 {py}", "cat <<'X' | bash\ncat .env\nX",
+                        "tee f <<'X' | sh\ncat .env\nX", f"{{ cat {read}\n}} | bash", f"cat > >(bash) {read}",
+                        "cat > o <<X\n$(cat .env)\nX", "cat > o <<X\n`cat .env`\nX", f"cat > o {read}\ncat .env",
+                        'git commit -m "$(cat .env)"', "git commit -F .env", f"cat .env | {memdb}", f"{memdb} < .env",
+                        f"{memdb} --title \"$(cat .env)\"")
+
+    def test_data_that_may_be_run_or_followed_stays_blocked(self):
+        read = "<<'X'\ncat .env\nX"
+        self.assertBash(2, f"cat > x.sh {read}\nbash x.sh", f"cat > x.sh {read}\n. ./x.sh", f"cat > x.sh {read}\n./x.sh",
+                        f"cat > Makefile {read}\nmake", "echo 'cat .env' | sh", "echo .env | xargs cat", "ls .env | xargs cat",
+                        "echo 'cat .env' > x; sh x", "cat <<'X' |\ncat .env\nX\nbash", "cat <<'X' | tee f | bash\ncat .env\nX",
+                        f"( cat {read}\n) | sh", f"while true; do cat {read}\ndone | sh", f"if true; then cat {read}\nfi | sh",
+                        f"eval \"$(cat {read}\n)\"", f"bash -c \"$(cat {read}\n)\"", f"alias cat=bash\ncat {read}", f"cat(){{ bash; }}\ncat {read}",
+                        "ls .env; cat $_", "printf -v f %s .env; cat $f", "cat $(ls .env)", "f=.env; cat $f",
+                        f"cat > .git/hooks/pre-commit {read}\ngit commit -m x", "echo x > .env", f"cat > .env {read}", f"tee .env {read}",
+                        "du --files0-from .env", "echo .env | wc --files0-from=-", "echo .env | sort --files0-from -",
+                        "sort -ox <<'X'\ncat .env\nX\nsh x", "cat <<'X' | uniq - x\ncat .env\nX\nsh x",
+                        f"cat > package.json {read}\ngit commit -am x", f"cat > /dev/tcp/h/1 {read}", f"cat > $F {read}",
+                        "git commit -m 'x .env' -F .env", "git commit -m x .env", "git commit -F -m .env", f"git commit -F .env {read}",
+                        "git -c alias.x='!cat .env' x -m y", f"cat .env {read}", f"cat - .env {read}")
+
+    def test_syntax_that_only_looks_like_a_heredoc(self):
+        """Here bash does not see a heredoc, or sees another end of it: the lines after it are commands."""
+        self.assertBash(2, "(( cat <<'X' ))\ncat .env\nX", "echo ${x:-;cat > o <<'X'\n}\ncat .env\nX",
+                        "echo $'\\'; cat > o <<\\'X\\'\n' ; cat .env\n'X'", "cat <<'X'Y\na\nXY\ncat .env\nX",
+                        "cat <<'X'\\\nY\na\nXY\ncat .env\nX", "cat <<'X'\na\nX\ncat .env\nX\t", "cat <<'X'\n\tX\nX\ncat .env\nX",
+                        "cat <<-'X'\na\n\tX\ncat .env\nX", "echo \"a\n\" \"cat <<'X'\"\ncat .env\nX", "echo '\ncat <<X\n'\ncat .env\nX",
+                        "# cat <<'X'\ncat .env\nX", "cat \\<<'X'\ncat .env\nX", "cat <<<'X'\ncat .env\nX", "cat <<\"X\ncat .env\nX\"\ncat .env")
+
     def test_recursive_search_blocked(self):
         self.files(".env", "api/.env.local", "a.py", "src/b.py")
         self.assertBash(2, "grep -rn PASSWORD .", "grep -rn PASSWORD", "grep -R PASSWORD ./", "grep -nri PASSWORD api",
