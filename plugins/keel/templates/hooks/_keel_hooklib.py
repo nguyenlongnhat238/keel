@@ -28,6 +28,7 @@ DEFAULTS = {
                        "start_task": ".claude/skills/start-task/SKILL.md",
                        "history_dirs": [".claude/memories", ".claude/plans", ".claude/decisions"],
                        "worklog": ".claude/WORKLOG.md"},
+    "history_recall": {"enabled": False, "max_hits": 3},
 }
 
 MESSAGES = {
@@ -89,6 +90,10 @@ MESSAGES = {
     "tc_head": {"en": "[keel] Ticket in this prompt: {tickets}", "vi": "[keel] Prompt có ticket: {tickets}"},
     "tc_hits": {"en": "Related project history (keel-memory, read with memory_get <id> if relevant):",
                 "vi": "Lịch sử liên quan của dự án (keel-memory, đọc chi tiết bằng memory_get <id> nếu cần):"},
+    "hr_hits": {"en": "[keel] Project history that may be about the same topic (found automatically; read with the keel-memory "
+                      "tool memory_get <id> if it helps, otherwise ignore it):",
+                "vi": "[keel] Lịch sử dự án có thể cùng chủ đề (tự tìm; đọc bằng tool memory_get <id> của keel-memory nếu có ích, "
+                      "không thì bỏ qua):"},
     "tc_none": {"en": "No project history mentions it yet.", "vi": "Chưa có lịch sử nào của dự án nhắc tới ticket này."},
     "tc_guide": {
         "en": ("If the user wants to work on this ticket (not just ask about it): read the ticket through the ticket MCP "

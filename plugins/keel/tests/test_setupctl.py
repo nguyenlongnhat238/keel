@@ -601,10 +601,68 @@ class MemDbTest(unittest.TestCase):
         out = {d["id"]: d for d in map(json.loads, r.stdout.splitlines())}
         self.assertEqual(set(out), {1, 2, 3, 4, 5})                             # no reply to the notification
         self.assertEqual(out[1]["result"]["serverInfo"]["name"], "keel-memory")
-        self.assertEqual([t["name"] for t in out[2]["result"]["tools"]], ["memory_search", "memory_get", "memory_stats"])
+        self.assertEqual([t["name"] for t in out[2]["result"]["tools"]], ["memory_search", "memory_get", "memory_stats", "memory_save", "memory_update"])
         self.assertIn("quiz timer", out[3]["result"]["content"][0]["text"])
         self.assertTrue(out[4]["result"]["isError"])
         self.assertEqual(out[5]["error"]["code"], -32601)
+
+    def test_files_store(self):
+        """files mode: memory_save writes markdown into the history folders only, and never replaces anything."""
+        (self.root / ".claude/setup").mkdir()
+        (self.root / ".claude/setup/answers.json").write_text('{"values": {"workflow.memory_store": "sqlite"}}')
+        def call(name, **args):
+            r = subprocess.run([sys.executable, str(MEMDB), "--project", str(self.root), "serve"], capture_output=True, text=True,
+                               input=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}}) + "\n")
+            res = json.loads(r.stdout)["result"]
+            return res["isError"], res["content"][0]["text"]
+        c = self.root / ".claude"
+        new = dict(kind="memory", title="Sửa điểm / danh", body="## Kết quả\nok password=hunter2xyz", tickets="lms-70", date="2026-12-01 09:05")
+        self.assertEqual(call("memory_save", **new), (False, "saved .claude/memories/2026-12-01_0905-sua-diem-danh.md"))
+        self.assertEqual(call("memory_save", **new)[1], "saved .claude/memories/2026-12-01_0905-sua-diem-danh-2.md")
+        f = c / "memories/2026-12-01_0905-sua-diem-danh.md"
+        self.assertEqual(f.read_text(), "# Sửa điểm / danh\n\n## Kết quả\nok [REDACTED]\n\nTicket: LMS-70\n")
+        self.assertIn("sua-diem-danh.md", call("memory_search", ticket="LMS-70")[1])
+        self.assertIn("Kết quả", call("memory_get", id=".claude/memories/2026-12-01_0905-sua-diem-danh.md")[1])
+        before = (c / "WORKLOG.md").read_text()
+        self.assertEqual(call("memory_save", kind="worklog", title="xong", body="## a\n- b", tickets="LMS-70", date="2026-12-01 09:06")[1],
+                         "saved .claude/WORKLOG.md")
+        self.assertEqual((c / "WORKLOG.md").read_text(), before + "\n## 2026-12-01 09:06, LMS-70, xong\n### a\n- b\n")
+        rel = call("memory_save", kind="plan", title="../../etc/x", body="Status: draft")[1][6:]
+        self.assertRegex(rel, r"^\.claude/plans/[\d_-]+-etc-x\.md$")
+        self.assertEqual(call("memory_update", id=rel, body="Status: done")[0], False)
+        self.assertEqual((self.root / rel).read_text(), "Status: done\n")
+        self.assertIn("draft", next((c / ".backup/history").iterdir()).read_text())     # the earlier version is kept
+        (self.root / "README.md").write_text("mine")
+        for bad in ("README.md", ".claude/memories/../../README.md", ".claude/WORKLOG.md", "/etc/hosts", ".claude/settings.json", "3"):
+            self.assertTrue(call("memory_update", id=bad, body="x")[0], bad)
+        self.assertEqual((self.root / "README.md").read_text(), "mine")
+        self.assertTrue(call("memory_save", kind="decision", title="x", body="y")[0])
+        r = subprocess.run([sys.executable, str(MEMDB), "--project", str(self.root), "save", "--kind", "memory", "--title", "cli"],
+                           input="x", capture_output=True, text=True, check=True)
+        self.assertIn("saved .claude/memories/", r.stdout)                              # the CLI follows the chosen storage
+        self.assertFalse((c / "data").exists())
+
+    def test_folder_trust(self):
+        """An untrusted folder makes Claude Code ignore the allow rules, so setup has to say it."""
+        cfg = self.tmp / "cfg"
+        cfg.mkdir()
+        def acts(projects):
+            (cfg / ".claude.json").write_text(json.dumps({"projects": projects}))
+            old = os.environ.get("CLAUDE_CONFIG_DIR")
+            os.environ["CLAUDE_CONFIG_DIR"] = str(cfg)
+            try:
+                plan = ctl(self.root, "plan", "--out", str(self.tmp / "tr"))
+                return [a["kind"] for a in plan["post_actions"]], ctl(self.root, "status")["folder_trusted"]
+            finally:
+                os.environ.pop("CLAUDE_CONFIG_DIR") if old is None else os.environ.update(CLAUDE_CONFIG_DIR=old)
+        ctl(self.root, "answer", "--phase", "language", stdin='{"answers":{"Q1":"English"}}')
+        ctl(self.root, "autofill")
+        kinds, state = acts({str(self.tmp): {"hasTrustDialogAccepted": True}})              # a trusted parent does not count
+        self.assertIn("trust", kinds)
+        self.assertIs(state, False)
+        kinds, state = acts({str(self.root): {"hasTrustDialogAccepted": True}})
+        self.assertNotIn("trust", kinds)
+        self.assertIs(state, True)
 
     def test_db_store_cli_and_mcp(self):
         def save(*a, body=""):
@@ -631,9 +689,10 @@ class MemDbTest(unittest.TestCase):
             r = subprocess.run([sys.executable, str(MEMDB), "--project", str(self.root), "serve", *extra],
                                input="\n".join(json.dumps(m) for m in msgs) + "\n", capture_output=True, text=True)
             return {d["id"]: d for d in map(json.loads, r.stdout.splitlines())}
-        ro = serve()                                                              # files mode: read-only
-        self.assertNotIn("memory_save", [t["name"] for t in ro[1]["result"]["tools"]])
-        self.assertTrue(ro[2]["result"]["isError"])
+        files = serve()                                                           # files mode: same tools, no database entry
+        self.assertIn("saved .claude/plans/", files[2]["result"]["content"][0]["text"])
+        self.assertTrue(files[3]["result"]["isError"])                            # there is no db:3
+        next((self.root / ".claude/plans").glob("*plan-lms-71*")).unlink()
         out = serve("--store", "db")
         self.assertIn("memory_save", [t["name"] for t in out[1]["result"]["tools"]])
         self.assertEqual(out[2]["result"]["content"][0]["text"], "saved db:3")
@@ -693,6 +752,9 @@ class MemDbTest(unittest.TestCase):
         self.assertTrue((out / "files/.claude/memdb/keel_memdb.py").is_file())
         self.assertIn("mcp__keel-memory__memory_search", (out / "files/.claude/settings.json").read_text())
         self.assertIn("memory_search", (out / "files/.claude/rules/workflow.md").read_text())
+        self.assertIs(mcp["mcpServers"]["keel-memory"]["alwaysLoad"], True)
+        self.assertIn("mcp__keel-memory__memory_search", (out / "files/.claude/agents/planner.md").read_text().split("---")[1])
+        self.assertTrue(json.loads((out / "files/.claude/hooks/keel-hooks.json").read_text())["history_recall"]["enabled"])
         # opting out removes all of it
         ctl(self.root, "phase-reset", "--phase", "workflow")
         ctl(self.root, "answer", "--phase", "workflow", stdin='{"answers":{"Q30":"Yes","Q31":"Yes"}}')
@@ -702,6 +764,8 @@ class MemDbTest(unittest.TestCase):
         ctl(self.root, "plan", "--out", str(out2))
         self.assertFalse((out2 / "files/.claude/memdb/keel_memdb.py").exists())
         self.assertFalse((out2 / "files/.mcp.json").exists())
+        self.assertNotIn("keel-memory", (out2 / "files/.claude/agents/planner.md").read_text())
+        self.assertFalse(json.loads((out2 / "files/.claude/hooks/keel-hooks.json").read_text())["history_recall"]["enabled"])
 
 
 HOOKS = Path(__file__).resolve().parents[1] / "templates/hooks"
@@ -753,6 +817,26 @@ class TicketContextTest(unittest.TestCase):
         self.assertIsNone(self.run_hook("convert to UTF-8 and SHA-256, ABC-12"))  # ABC is not a project prefix
         self.cfg.write_text(json.dumps({"lang": "en", "ticket_context": {"enabled": False}}))
         self.assertIsNone(self.run_hook("LMS-7", sid="s3"))
+
+    def test_recall_by_topic(self):
+        """Without a ticket, clearly related history is named by itself: once per session, and never for unrelated prompts."""
+        self.cfg.write_text(json.dumps({"lang": "en", "ticket_context": {"prefixes": ["LMS"]}, "history_recall": {"enabled": True}}))
+        m = self.root / ".claude/memories"
+        (m / "2026-11-05_1000-login.md").write_text("# Sửa lỗi đăng nhập Google\nToken hết hạn sớm\n")
+        (m / "2026-11-06_1000-export.md").write_text("# Export báo cáo điểm ra Excel\nDùng openpyxl\n")
+        ctx = self.run_hook("sao đăng nhập google lại hỏng nữa rồi?")
+        self.assertIn("login.md", ctx)
+        self.assertNotIn("export.md", ctx)
+        self.assertIsNone(self.run_hook("đăng nhập google vẫn chưa được"))        # named already in this session
+        self.assertIn("login.md", self.run_hook("dang nhap google", sid="s2"))     # no accents, new session
+        for quiet in ("tiếp tục đi", "ok", "đang sửa lỗi này cho tôi nhé", "/start-task quiz timer", "refactor the navbar component",
+                      "thêm trang giới thiệu công ty"):
+            self.assertIsNone(self.run_hook(quiet, sid="s3"), quiet)
+        self.assertIn("timer.md", self.run_hook("LMS-41 quiz timer", sid="s4"))    # a ticket still takes the ticket path
+        self.cfg.write_text(json.dumps({"lang": "en", "ticket_context": {"enabled": False}, "history_recall": {"enabled": True}}))
+        self.assertIn("timer.md", self.run_hook("quiz timer timezone", sid="s5"))  # works with ticket detection off
+        self.cfg.write_text(json.dumps({"lang": "en"}))
+        self.assertIsNone(self.run_hook("quiz timer timezone", sid="s6"))          # files only: off
 
     def test_grep_fallback_without_memdb(self):
         shutil.rmtree(self.root / ".claude/memdb")

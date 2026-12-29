@@ -89,6 +89,9 @@ The main session consolidates results, makes decisions and reports to the user.
 {{#if workflow.memories}}
 - Memory (change history): `.claude/memories/YYYY-MM-DD_HHmm-<slug>.md` (template `.claude/templates/memory.md`)
 {{/if}}
+{{#if workflow.memdb}}
+- Write and find these with the tools `memory_save`, `memory_update`, `memory_search` (MCP `keel-memory`), without asking.
+{{/if}}
 - Worklog: `.claude/WORKLOG.md`, each entry `## YYYY-MM-DD HH:mm, <ticket>, <summary>`
 {{/if}}
 {{#if workflow.any_daily}}

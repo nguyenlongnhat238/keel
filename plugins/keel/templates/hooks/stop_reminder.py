@@ -38,7 +38,7 @@ def main():
         db_same = old.get("history_db") == new.get("history_db")
         if code_changed and worklog_same and not new_mem and (db_same or not db_mode):
             open(flag, "w").close()
-            msg = (lib.t(cfg, "stop_block_db") if db_mode else
+            msg = (lib.t(cfg, "stop_block_db") if db_mode or sr.get("mcp_save") else
                    lib.t(cfg, "stop_block", worklog=sr["worklog"], memories=sr["memories_dir"]))
             print(json.dumps({"decision": "block", "reason": msg}, ensure_ascii=False))
     except Exception:

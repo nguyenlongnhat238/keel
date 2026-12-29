@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""UserPromptSubmit hook: when the prompt mentions a ticket (id or link), inject related project history and a
-pointer to the start-task flow, so Claude does it even without /start-task. Never blocks; silent otherwise."""
+"""UserPromptSubmit hook, so project history is used without anybody asking for it:
+- the prompt mentions a ticket (id or link): inject its history and a pointer to the start-task flow;
+- otherwise: name the history entries that are clearly about the same topic, if there are any.
+Never blocks; silent when there is nothing to say."""
 import json
 import os
 import re
@@ -36,17 +38,48 @@ def find_tickets(prompt, prefixes):
     return list(dict.fromkeys(found)), list(dict.fromkeys(links))
 
 
-def history_memdb(project, ticket, limit):
+def open_index(project):
     memdb = os.path.join(project, ".claude", "memdb")
     if not os.path.isfile(os.path.join(memdb, "keel_memdb.py")):
         return None
     sys.path.insert(0, memdb)
+    import keel_memdb  # noqa
+    return keel_memdb.Index(project)
+
+
+def show(h):
+    return f"- [{h['id']}] {h['kind']} · {h['date'] or '?'} · {h['path']}: {h['title'][:160]}"
+
+
+def history_memdb(project, ticket, limit):
     try:
-        import keel_memdb  # noqa
-        return [f"- [{h['id']}] {h['kind']} · {h['date'] or '?'} · {h['path']}: {h['title']}"
-                for h in keel_memdb.Index(project).search(ticket=ticket, limit=limit)]
+        idx = open_index(project)
+        return None if idx is None else [show(h) for h in idx.search(ticket=ticket, limit=limit)]
     except Exception:
         return None
+
+
+def recall(project, cfg, prompt, sid):
+    """History on the same topic as the prompt; each entry is named once per session."""
+    if not cfg["history_recall"].get("enabled") or prompt.lstrip().startswith("/"):
+        return []
+    idx = open_index(project)
+    limit = int(cfg["history_recall"].get("max_hits", 3))
+    found = idx.related(prompt, limit * 3) if idx else []
+    if not found:
+        return []
+    path = os.path.join(lib.cache_dir(project), "recall-%s.json" % sid)
+    try:
+        with open(path) as f:
+            seen = set(json.load(f))
+    except (OSError, ValueError):
+        seen = set()
+    key = {h["id"]: "%s#%s" % (h["path"], h["title"]) for h in found}  # row ids change when a file is indexed again
+    new = [h for h in found if key[h["id"]] not in seen][:limit]
+    if new:
+        with open(path, "w") as f:
+            json.dump(sorted(seen | {key[h["id"]] for h in new}), f)
+    return [lib.t(cfg, "hr_hits")] + [show(h) for h in new] if new else []
 
 
 def history_grep(project, ticket, cfg, limit):
@@ -74,6 +107,12 @@ def _read(p):
         return ""
 
 
+def emit(lines):
+    if lines:
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
+                                                 "additionalContext": "\n".join(lines)}}, ensure_ascii=False))
+
+
 def main():
     try:
         data = json.load(sys.stdin)
@@ -83,13 +122,13 @@ def main():
         project = lib.project_dir()
         cfg = lib.load_config(project)
         tc = cfg["ticket_context"]
-        if not tc.get("enabled", True):
-            return 0
-        tickets, links = find_tickets(str(data.get("prompt") or ""), set(tc.get("prefixes") or []))
+        prompt, sid = str(data.get("prompt") or ""), lib.safe_sid(data.get("session_id"))
+        tickets, links = find_tickets(prompt, set(tc.get("prefixes") or [])) if tc.get("enabled", True) else ([], [])
         if not tickets and not links:
+            emit(recall(project, cfg, prompt, sid))
             return 0
         # once per ticket per session: later prompts about the same ticket stay quiet
-        seen_path = os.path.join(lib.cache_dir(project), "tickets-%s.json" % lib.safe_sid(data.get("session_id")))
+        seen_path = os.path.join(lib.cache_dir(project), "tickets-%s.json" % sid)
         try:
             seen = set(json.load(open(seen_path)))
         except (OSError, ValueError):
@@ -108,8 +147,7 @@ def main():
             lines += [lib.t(cfg, "tc_hits")] + hits[: tc["max_hits"] * 2] if hits else [lib.t(cfg, "tc_none")]
         if os.path.isfile(os.path.join(project, tc["start_task"])):
             lines.append(lib.t(cfg, "tc_guide", skill=tc["start_task"]))
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
-                                                 "additionalContext": "\n".join(lines)}}, ensure_ascii=False))
+        emit(lines)
     except Exception:
         pass  # context helper only: never block the prompt
     return 0

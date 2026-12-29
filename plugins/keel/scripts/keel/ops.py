@@ -188,11 +188,10 @@ def build_settings(scan, ctx):
                   "Bash(git show *)", "Bash(git branch)", "Bash(git branch --list *)", "Bash(git rev-parse *)",
                   "Bash(git remote -v)", "Bash(git fetch *)", "Bash(ls *)", "Bash(pwd)"]
     allow.append("Bash(.claude/hooks/env-keys.sh *)")
-    if ctx["workflow"]["memdb"]:  # read-only tools over the project's own history
-        allow += ["mcp__keel-memory__memory_search", "mcp__keel-memory__memory_get", "mcp__keel-memory__memory_stats",
-                  f'Bash({ctx["python"]} .claude/memdb/keel_memdb.py *)']
-        if ctx["workflow"]["db"]:  # db mode: saving history writes only to the local .claude/data/history.db
-            allow += ["mcp__keel-memory__memory_save", "mcp__keel-memory__memory_update"]
+    if ctx["workflow"]["memdb"]:
+        # saving writes only to the local history: .claude/data/history.db, or markdown in the history folders
+        allow += [f"mcp__keel-memory__memory_{t}" for t in ("search", "get", "stats", "save", "update")]
+        allow += [f'Bash({ctx["python"]} .claude/memdb/keel_memdb.py *)']
     if "permissions" in ctx["legacy"]["carry"]:  # deny > ask > allow, so keel's ask/deny still win over old allows
         l_allow, l_ask, l_deny = legacy.legacy_permissions(scan.get("root"), (scan.get("legacy") or {}).get("sources", []))
         allow += [r for r in l_allow if not re.search(r"\.env|settings\.local|sudo|git push", r)]
@@ -242,7 +241,7 @@ def build_settings(scan, ctx):
     }
     if ctx["workflow"]["session_start"]:
         hooks["SessionStart"] = [{"hooks": [{"type": "command", "command": _hook_cmd(ctx, "session_start.py")}]}]
-    if ctx["workflow"]["ticket_context"]:
+    if ctx["workflow"]["ticket_context"] or ctx["workflow"]["memdb"]:  # memdb: also recalls history by topic
         hooks["UserPromptSubmit"] = [{"hooks": [{"type": "command", "command": _hook_cmd(ctx, "ticket_context.py"),
                                                  "timeout": 10}]}]
     if ctx["workflow"]["stop_reminder"]:
@@ -283,7 +282,8 @@ def build_mcp(scan, ctx):
         servers["trello"] = {"type": "http", "url": "https://mcp.trello.com/v1"}
     if ctx["workflow"]["memdb"]:
         py = ctx["python"].split()
-        servers["keel-memory"] = {"type": "stdio", "command": py[0],
+        # alwaysLoad: its few tools are in the prompt from the start instead of hidden behind tool search
+        servers["keel-memory"] = {"type": "stdio", "command": py[0], "alwaysLoad": True,
                                   "args": py[1:] + ["${CLAUDE_PROJECT_DIR:-.}/.claude/memdb/keel_memdb.py", "serve"]
                                   + (["--store", "db"] if ctx["workflow"]["db"] else [])}
     return {"mcpServers": servers} if servers else None
@@ -304,8 +304,9 @@ def build_hooks_config(scan, ctx):
         "session_start": {"enabled": ctx["workflow"]["session_start"], "memories_dir": ".claude/memories",
                           "worklog": ".claude/WORKLOG.md", "max_memories": 3, "history_db": hdb},
         "stop_reminder": {"enabled": ctx["workflow"]["stop_reminder"], "worklog": ".claude/WORKLOG.md",
-                          "memories_dir": ".claude/memories", "history_db": hdb},
+                          "memories_dir": ".claude/memories", "history_db": hdb, "mcp_save": ctx["workflow"]["memdb"]},
         "ticket_context": {"enabled": ctx["workflow"]["ticket_context"], "prefixes": _ticket_prefixes(scan, ctx)},
+        "history_recall": {"enabled": ctx["workflow"]["memdb"]},
     }
 
 
@@ -758,9 +759,14 @@ def post_actions(root, scan, ctx, tidy_pv):
                              "files in its own cache. Restart to load them.",
                      "commands": [f"claude plugin install {p} --scope project" for p in ids],
                      "check": "claude plugin list --json"})
+    if folder_trusted(root) is False:
+        acts.append({"kind": "trust", "info": "This folder is not trusted in Claude Code yet, so Claude Code ignores the project's "
+                     "allow rules and still asks, for keel-memory too. Trusting a parent folder does not count. The user has to do "
+                     "this: open a terminal in this folder, run `claude`, choose \"Yes, I trust this folder\", then restart the "
+                     "session (also when working in the VS Code extension)."})
     if ctx["tickets"]["mcp"] or ctx["workflow"]["memdb"]:
         parts = (["keel-memory (local SQLite, no network) is already approved in .claude/settings.json: it starts by itself once the "
-                  "folder is trusted, and its search never asks."] if ctx["workflow"]["memdb"] else [])
+                  "folder is trusted, and searching and saving never ask."] if ctx["workflow"]["memdb"] else [])
         parts += (["Approve the ticket servers from .mcp.json when asked (or run /mcp) and sign in (OAuth)."] if ctx["tickets"]["mcp"] else [])
         acts.append({"kind": "mcp", "info": "Restart Claude Code. " + " ".join(parts)})
     if ctx["docs"]["cleanup_active"]:
@@ -1060,6 +1066,8 @@ def list_backups(root):
         return []
     out = []
     for d in sorted(b.iterdir()):
+        if d.name == "history":  # earlier versions of entries changed by memory_update
+            continue
         m = read_json(d / "manifest.json", {}) or {}
         out.append({"ts": d.name, "kind": m.get("kind"), "files": sum(1 for x in (d / "files").rglob("*") if x.is_file()) if (d / "files").is_dir() else 0})
     return out
@@ -1096,6 +1104,17 @@ def restore(root, ts, dry_run=True):
 
 
 # ======================================================================= status / validate
+def folder_trusted(root):
+    """Did the user accept Claude Code's trust dialog for exactly this folder? None when unknown. Only reads that one flag."""
+    d = os.environ.get("CLAUDE_CONFIG_DIR")
+    cfg = read_json((Path(d) if d else Path.home()) / ".claude.json", None)
+    projects = cfg.get("projects") if isinstance(cfg, dict) else None
+    if not isinstance(projects, dict):
+        return None
+    keys = {str(Path(root).absolute()), str(Path(root).resolve())}
+    return any(isinstance(projects.get(k), dict) and projects[k].get("hasTrustDialogAccepted") is True for k in keys)
+
+
 def status(root, scan):
     from .questions import load_bank
     root = Path(root)
@@ -1127,6 +1146,7 @@ def status(root, scan):
         "files": files,
         "last_apply": st.get("last_apply"),
         "backups": list_backups(root)[-5:],
+        "folder_trusted": folder_trusted(root),
         "validate": validate(root, scan) if state_exists(root) else None,
     }
 

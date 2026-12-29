@@ -89,6 +89,9 @@ Session chính tổng hợp kết quả, quyết định và báo cáo cho ngư�
 {{#if workflow.memories}}
 - Memory (lịch sử thay đổi): `.claude/memories/YYYY-MM-DD_HHmm-<slug>.md` (template `.claude/templates/memory.md`)
 {{/if}}
+{{#if workflow.memdb}}
+- Ghi và tìm các mục trên bằng tool `memory_save`, `memory_update`, `memory_search` (MCP `keel-memory`), không cần hỏi.
+{{/if}}
 - Worklog: `.claude/WORKLOG.md`, mỗi mục `## YYYY-MM-DD HH:mm, <ticket>, <tóm tắt>`
 {{/if}}
 {{#if workflow.any_daily}}
