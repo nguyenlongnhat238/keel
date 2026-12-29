@@ -70,7 +70,7 @@
     {"generated": "hooks_config", "dest": ".claude/hooks/keel-hooks.json", "mode": "generated", "section": "hooks", "phase": "security", "keys": ["security.*", "workflow.hooks", "lang.chat"]},
     {"generated": "settings", "dest": ".claude/settings.json", "mode": "generated", "section": "settings", "phase": "security", "keys": ["security.*", "git.autocommit", "plugins.*", "workflow.hooks", "agents.codemap"]},
     {"generated": "settings_local", "dest": ".claude/settings.local.json", "mode": "generated", "section": "settings-local", "phase": "git", "keys": ["git.token", "security.sudo"]},
-    {"generated": "mcp", "dest": ".mcp.json", "mode": "generated", "section": "mcp", "phase": "tickets", "keys": ["tickets.*", "workflow.memory_store"], "when": [{"any": [["tickets.mcp", "truthy"], ["workflow.memdb", "truthy"]]}]},
+    {"generated": "mcp", "dest": ".mcp.json", "mode": "generated", "section": "mcp", "phase": "tickets", "keys": ["tickets.*", "workflow.memory_store"]},
     {"generated": "ignore", "dest": "*", "mode": "generated", "section": "ignore", "phase": "security", "keys": ["security.ai_presence", "security.push_claude", "docs.dir"]}
   ]
 }

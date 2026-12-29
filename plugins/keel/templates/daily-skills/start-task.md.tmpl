@@ -14,7 +14,11 @@ Steps 1–4 are **read-only**: no edits, no branch, no commands that change anyt
 {{#if tickets.mcp}}
    Read the ticket through the configured MCP server ({{tickets.platforms}}): description, acceptance criteria, comments, linked tickets. If the server is unavailable or not signed in, say so (suggest `/mcp`) and ask the user for a short description.
 {{else}}
+{{#if tickets.connector}}
+   Read the ticket through the connector the user already has for {{#if tickets.platforms}}{{tickets.platforms}}{{else}}{{tickets.other}}{{/if}} (user level, not in `.mcp.json`): description, acceptance criteria, comments, linked tickets. Look for its tools first; they may be deferred, so search for them by platform name. If there are none or they are not signed in, say so (suggest `/mcp`) and ask the user for a short description.
+{{else}}
    Ask the user for a short description if the arguments do not contain one (do not fetch private ticket links).
+{{/if}}
 {{/if}}
 2. **History**:
 {{#if workflow.memdb}}

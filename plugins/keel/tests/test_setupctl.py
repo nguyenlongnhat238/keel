@@ -359,6 +359,63 @@ class LifecycleTest(unittest.TestCase):
         self.assertFalse((r / ".claude/agents/pk-explorer.md").exists())
 
 
+class TicketMcpTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.root = self.tmp / "p"
+        make_multi(self.root)
+        ctl(self.root, "answer", "--phase", "language", stdin="@@ answer Q1\nEnglish\n")
+        ctl(self.root, "autofill")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def setup_with(self, **values):
+        """Set answers, then plan and apply. Returns (servers or None, start-task text)."""
+        p = self.root / ".claude/setup/answers.json"
+        a = json.loads(p.read_text())
+        a["values"].update({k.replace("__", "."): v for k, v in values.items()})
+        p.write_text(json.dumps(a))
+        plan = ctl(self.root, "plan", "--out", str(self.tmp / "stage"))
+        self.assertTrue(ctl(self.root, "apply", "--staging", plan["staging"], stdin="")["ok"])
+        f = self.root / ".mcp.json"
+        return (set(json.loads(f.read_text())["mcpServers"]) if f.exists() else None,
+                (self.root / ".claude/skills/start-task/SKILL.md").read_text())
+
+    def test_only_mcp_json_adds_ticket_servers(self):
+        every = {"tickets__platforms": ["jira", "gitlab", "github", "linear"], "tickets__other": "Trello"}
+        servers = {"atlassian", "gitlab", "github", "linear", "trello"}
+        for store, memory in (("db", {"keel-memory"}), ("files", set())):
+            for choice in ("have_connector", "none", "mcp_json"):
+                got, task = self.setup_with(tickets__mcp=choice, workflow__memory_store=store, **every)
+                self.assertEqual(got or set(), memory | (servers if choice == "mcp_json" else set()), (store, choice))
+                self.assertEqual("connector" in task, choice == "have_connector")
+                self.assertEqual("configured MCP server" in task, choice == "mcp_json")
+                self.assertEqual("Ask the user for a short description if the arguments" in task, choice == "none")
+
+    def test_servers_added_by_mistake_are_withdrawn(self):
+        """0.11.1 wrote atlassian whatever the answer was; what the user added stays."""
+        for store in ("db", "files"):
+            got, _ = self.setup_with(tickets__platforms=["jira"], tickets__mcp="mcp_json", workflow__memory_store=store)
+            self.assertIn("atlassian", got)
+            f = self.root / ".mcp.json"
+            data = json.loads(f.read_text())
+            data["mcpServers"]["mine"] = {"type": "http", "url": "https://example.com/mcp"}
+            f.write_text(json.dumps(data))
+            got, _ = self.setup_with(tickets__mcp="have_connector")
+            self.assertEqual(got, {"mine"} | ({"keel-memory"} if store == "db" else set()))
+        self.assertIn("unchanged", ctl(self.root, "plan", "--out", str(self.tmp / "again"))["summary"])
+        self.assertEqual(self.setup_with()[0], {"mine"})
+
+    def test_other_platform_alone_is_asked_about_mcp(self):
+        root = self.tmp / "no-remote"
+        (root / "app").mkdir(parents=True)
+        sh(*GIT, "init", "-q", cwd=root / "app")
+        ctl(root, "answer", "--phase", "language", stdin="@@ answer Q1\nEnglish\n")
+        q = ctl(root, "answer", "--phase", "tickets", stdin="@@ choices Q20\nTrello\n")
+        self.assertIn("Q21", [b["id"] for b in q["batch"]])
+
+
 class RootRepoTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())

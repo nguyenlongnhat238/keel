@@ -269,8 +269,9 @@ def build_settings(scan, ctx):
 
 def build_mcp(scan, ctx):
     servers = {}
-    plats = ctx["tickets"]["platforms"]
-    other = (ctx["tickets"]["other"] or "").lower()
+    add = ctx["tickets"]["mcp"]  # "already connected" and "no" add nothing; keel-memory does not depend on this answer
+    plats = ctx["tickets"]["platforms"] if add else []
+    other = (ctx["tickets"]["other"] or "").lower() if add else ""
     gitlab_host = next((r["remote_host"] for r in scan.get("repos", []) if r.get("remote_kind") == "gitlab"), "gitlab.com")
     if "jira" in plats:
         servers["atlassian"] = {"type": "http", "url": "https://mcp.atlassian.com/v2/mcp"}
@@ -386,6 +387,8 @@ def _generated(kind, root, scan, ctx, meta):
         return [dict(meta, dest=".claude/settings.json", mode="json_merge", json=build_settings(scan, ctx))]
     if kind == "mcp":
         d = build_mcp(scan, ctx)
+        if not d and (Path(root) / ".mcp.json").is_file() and load_state(root)["contributions"].get(".mcp.json"):
+            d = {"mcpServers": {}}  # nothing wanted any more: let the merge withdraw what keel added earlier
         return [dict(meta, dest=".mcp.json", mode="json_merge", json=d)] if d else []
     if kind == "hooks_config":
         return [dict(meta, dest=".claude/hooks/keel-hooks.json", mode="file", content=js(build_hooks_config(scan, ctx)))]

@@ -357,6 +357,7 @@ def build_context(scan, answers):
             "details": vals.get("tickets.details"),
             "any": bool(platforms or tickets_other),
             "mcp": vals.get("tickets.mcp") == "mcp_json",
+            "connector": vals.get("tickets.mcp") == "have_connector",  # signed in at user level: readable, nothing to add
         },
         "context": {
             "summary": vals.get("context.summary"),

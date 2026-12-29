@@ -2497,10 +2497,18 @@
           ],
           "default": "mcp_json",
           "when": [
-            [
-              "a.tickets.platforms",
-              "truthy"
-            ]
+            {
+              "any": [
+                [
+                  "a.tickets.platforms",
+                  "truthy"
+                ],
+                [
+                  "a.tickets.other",
+                  "truthy"
+                ]
+              ]
+            }
           ]
         }
       ]
