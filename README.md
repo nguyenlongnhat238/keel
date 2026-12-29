@@ -32,6 +32,7 @@ Generated (depending on your answers):
 │   │                          + curated skills from Matt Pocock, superpowers, frontend-design
 │   ├── THIRD-PARTY-NOTICES.md licence notices for the copied skills
 │   ├── memdb/                 keel-memory: SQLite FTS5 index + MCP server + history viewer
+│   ├── codemap/               optional: function-level code map over graphify
 │   ├── hooks/                 .env guard, secret scan (gitleaks or built-in), SessionStart, ticket detection, Stop reminder
 │   ├── templates/ memories/ plans/ decisions/
 │   └── setup/                 answers.json, state.json (resume, upgrade, status)
@@ -73,6 +74,16 @@ Generated (depending on your answers):
   **It works by itself, without questions.** The server and all its tools are approved in the project's `.claude/settings.json`, its tools are always loaded, and a prompt about something the project has dealt with before gets the matching history entries attached automatically (at most three titles, each once per session). One condition is outside keel's control: Claude Code ignores a project's allow rules until you trust that folder. Run `claude` in it once and choose "Yes, I trust this folder"; trusting a parent folder does not count. Setup and `/keel:setup-status` tell you when this is missing. To turn the automatic lookup off, set `"history_recall": {"enabled": false}` in `.claude/hooks/keel-hooks.json`.
 
   Search never asks: the server is pre-approved in the project's `.claude/settings.json` and its tools are allowed, so it works as soon as you trust the folder.
+- **Optional code map: which function calls which.** Off unless you choose it. keel uses [graphify](https://github.com/Graphify-Labs/graphify) (Apache-2.0) to parse the code into a graph, and answers from it across every repository:
+
+  ```
+  python3 .claude/codemap/codemap.py callers NAME [--depth N]   # also: callees NAME, def NAME, outline FILE, build, status
+  ```
+
+  - A static graph misses calls it cannot resolve, such as Celery's `task.delay()`, decorators and names in strings. `callers` therefore always adds a text search and lists what only that search found separately.
+  - It works on code only: no AI calls, no API key, nothing sent. Graphs live compressed in `.claude/.cache/codemap/`, never inside a repo, and refresh on the first lookup after the code changes.
+  - `explorer`, `code-analyst`, `impact-analyst` and `debugger` use it instead of grepping a name. It saves tokens when it means fewer files are read; against a single grep the difference is small, so it suits larger or multi-repo projects.
+  - Each person needs `graphify` (`uv tool install graphifyy==0.9.137`, about 200 MB); setup asks before installing it. Without it, lookups fall back to the text search. keel does not run `graphify install`, which edits `CLAUDE.md` and adds its own hooks.
 - **Browse the history yourself with `/view-history`.** It opens a local page over the database (or the files): type, ticket and date filters, accent-insensitive search with highlights, `"exact phrase"` and `-exclude`, sorting, formatted Markdown, related entries of the same ticket, and download of the filtered result. New entries appear while it is open. The page is read-only, listens on `127.0.0.1` behind a random address, and stops 15 minutes after you close it. `python3 .claude/memdb/keel_memdb.py ui --static history.html` writes the same page as one file with the data inside.
 - **Ticket-aware without commands.** When a prompt mentions a ticket id or link (Jira, GitLab, GitHub, Linear), a `UserPromptSubmit` hook injects related history from `keel-memory`, plus a pointer to the start-task flow. This happens once per ticket per session. Ticket prefixes are learned from git history, so `UTF-8` is never taken for a ticket. `/start-task` explores read-only, plans in real **plan mode** (approval via `ExitPlanMode`) and creates the branch only after approval.
 - **Curated skills from [mattpocock/skills](https://github.com/mattpocock/skills) (MIT).** These are skills, not agents. They are copied into `.claude/skills/` in groups you choose, and the upstream commit is pinned in `THIRD-PARTY-NOTICES.md`:
@@ -115,7 +126,7 @@ Generated (depending on your answers):
 
 ## Install
 
-Requirements: Claude Code, Python 3.8+ on `PATH` (stdlib only) and git. `gitleaks` is optional.
+Requirements: Claude Code, Python 3.8+ on `PATH` (stdlib only) and git. `gitleaks` is optional, and so is `graphify` (only for the code map).
 
 In Claude Code:
 ```

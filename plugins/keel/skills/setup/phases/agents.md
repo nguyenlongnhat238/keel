@@ -46,4 +46,6 @@ Print only the rows that apply to this project (`questions` offers only those). 
   
   Say that third-party skills and plugins are not vetted by Anthropic; the user should look at what they contain.
 
+- **Q35 (code map)**: print `explain` first. No option is marked as recommended: in one line, say which fits this project, from the number of code files and repos (`git ls-files | wc -l` per repo is enough). Installing graphify comes later, as a post action with its own confirmation. If the project already has graphify's own setup (`graphify-out/`, a `## graphify` section in `CLAUDE.md`, `graphify hook-guard` in `settings.json`), say that both would run side by side and suggest `graphify claude uninstall --project` to the user; do not run it.
+
 **Previous setup:** if `legacy.mode` is not `none`, start every draft from the legacy comparison (see `legacy.md`), and correct it against the current code.

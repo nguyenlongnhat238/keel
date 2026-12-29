@@ -345,6 +345,8 @@ def build_ask(q, ctx, lang, bank):
     default = resolve_default(q, ctx, opts)
     defaults = default if isinstance(default, list) else [default]
     marked = [o["value"] for o in opts if o.get("recommend")] if q.get("opt_in") else defaults
+    if q.get("neutral") and q["key"] not in ctx["_flat"]:
+        marked = []  # a real either/or: the explanation says when each fits, nothing is pre-recommended
     opts.sort(key=lambda o: 0 if o["value"] in marked else 1)
     suffix = L(bank["recommended_suffix"], "en" if q.get("bilingual") else lang)
     ask_opts = []

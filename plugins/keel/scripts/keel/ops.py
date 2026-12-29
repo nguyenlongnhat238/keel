@@ -1,6 +1,7 @@
 """plan / apply / reset / restore / status / validate."""
 import copy
 import difflib
+import importlib.util
 import json
 import os
 import re
@@ -192,6 +193,8 @@ def build_settings(scan, ctx):
         # saving writes only to the local history: .claude/data/history.db, or markdown in the history folders
         allow += [f"mcp__keel-memory__memory_{t}" for t in ("search", "get", "stats", "save", "update")]
         allow += [f'Bash({ctx["python"]} .claude/memdb/keel_memdb.py *)']
+    if ctx["codemap"]["enabled"]:  # reads code, writes only its own cache in .claude/.cache/codemap
+        allow += [f'Bash({ctx["codemap"]["cmd"]} *)']
     if "permissions" in ctx["legacy"]["carry"]:  # deny > ask > allow, so keel's ask/deny still win over old allows
         l_allow, l_ask, l_deny = legacy.legacy_permissions(scan.get("root"), (scan.get("legacy") or {}).get("sources", []))
         allow += [r for r in l_allow if not re.search(r"\.env|settings\.local|sudo|git push", r)]
@@ -791,11 +794,38 @@ def post_actions(root, scan, ctx, tidy_pv):
         acts.append({"kind": "memdb", "confirm": True, "info": "Build the history index now (also refreshed automatically on every search). Browse "
                      "it in the browser with /view-history",
                      "commands": [f'{ctx["python"]} .claude/memdb/keel_memdb.py index']})
+    if ctx["codemap"]["enabled"]:
+        acts.append(_codemap_action(ctx))
     if ctx["security"]["sudo"] != "no":
         acts.append({"kind": "sudo", "mode": ctx["security"]["sudo"]})
     if ctx["git"]["token"] == "cli_auth":
         acts.append({"kind": "cli_auth", "info": "Run `! gh auth login` and/or `! glab auth login` yourself if not done"})
     return acts
+
+
+def _codemap():
+    spec = importlib.util.spec_from_file_location("keel_codemap", TEMPLATES / "codemap/codemap.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _codemap_action(ctx):
+    cm = _codemap()
+    build = f'{ctx["codemap"]["cmd"]} build'
+    if cm.find_graphify():
+        return {"kind": "codemap", "confirm": True, "installed": True, "commands": [build],
+                "info": "Build the code map now (local, no AI calls; seconds to tens of seconds per repo)."}
+    pkg = f"graphifyy=={cm.TESTED_GRAPHIFY}"  # double y: other graphify* packages on PyPI are not related
+    tool = next((t for t in ("uv", "pipx") if shutil.which(t)), None)
+    act = {"kind": "codemap", "confirm": True, "installed": False, "package": pkg,
+           "info": "graphify is not on this machine. It installs into the user's account (not the project) in its own "
+                   "environment, about 200 MB from PyPI. Until then the code map answers with a text search only."}
+    if tool:
+        act["commands"] = [f"uv tool install {pkg}" if tool == "uv" else f"pipx install {pkg}", build]
+    else:
+        act["user_steps"] = ["Install uv: https://docs.astral.sh/uv/getting-started/installation/", f"uv tool install {pkg}", build]
+    return act
 
 
 # ======================================================================= apply
@@ -1186,6 +1216,9 @@ def validate(root, scan):
         for imp in re.findall(r"(?:^|\s)@([\w./-]+\.md)\b", text):
             if not (md.parent / imp).is_file():
                 problems.append(f"{md.relative_to(root)}: @{imp} does not exist")
+    if (root / ".claude/codemap/codemap.py").is_file() and not _codemap().find_graphify():
+        warnings.append("code map: graphify is not installed on this machine, so lookups use text search only "
+                        f"(uv tool install graphifyy=={_codemap().TESTED_GRAPHIFY})")
     agents_dir = root / ".claude/agents"
     if agents_dir.is_dir():
         for a in agents_dir.glob("*.md"):

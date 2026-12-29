@@ -2946,6 +2946,65 @@
               ]
             ]
           ]
+        },
+        {
+          "id": "Q35",
+          "key": "agents.codemap",
+          "since": "0.11.0",
+          "neutral": true,
+          "header": {
+            "vi": "Bản đồ code",
+            "en": "Code map"
+          },
+          "question": {
+            "vi": "Bật bản đồ code (graphify) để Claude tra hàm nào gọi hàm nào? (xem bảng ở trên)",
+            "en": "Turn on the code map (graphify) so Claude can look up which function calls which? (see the table above)"
+          },
+          "options": [
+            {
+              "value": "graphify",
+              "label": {
+                "vi": "Bật graphify",
+                "en": "Use graphify"
+              },
+              "desc": {
+                "vi": "Cần cài thêm công cụ graphify (setup sẽ hỏi trước khi cài). Hợp với dự án lớn hoặc nhiều repo",
+                "en": "Needs the graphify tool (setup asks before installing it). Suits large or multi-repo projects"
+              }
+            },
+            {
+              "value": "no",
+              "label": {
+                "vi": "Không",
+                "en": "No"
+              },
+              "desc": {
+                "vi": "Claude tìm bằng Grep như bình thường, không cài gì thêm",
+                "en": "Claude searches with Grep as usual, nothing to install"
+              }
+            }
+          ],
+          "default": "no",
+          "when": [
+            {
+              "any": [
+                [
+                  "scan.code_repo_count",
+                  "gt",
+                  0
+                ],
+                [
+                  "a.scaffold.mode",
+                  "==",
+                  "scaffold"
+                ]
+              ]
+            }
+          ],
+          "explain": {
+            "vi": "**Bản đồ code (graphify)**\n\n| | Có bản đồ | Không |\n|---|---|---|\n| Hỏi \"ai gọi hàm này\" | Một lệnh cho mọi repo, trả về `file:line` kèm tên hàm gọi | Grep rồi mở từng file |\n| Token | Lợi khi nhờ vậy Claude đọc ít file hơn; so với một lần grep thì chênh ít | Như hiện tại |\n| Độ chính xác | Bắt tốt lời gọi trực tiếp, hook, component; sót lời gọi gián tiếp (Celery `.delay()`, decorator, tên trong chuỗi), nên keel luôn tìm chữ thêm một lượt và ghi riêng phần đó | Tuỳ từ khoá |\n| Cần cài | `graphify` (Python, khoảng 200 MB, mã nguồn mở Apache-2.0) ở máy từng người; thiếu thì vẫn chạy bằng tìm chữ | Không |\n| Riêng tư | Đọc code trên máy, không gọi AI, không gửi đi đâu; kết quả nằm trong `.claude/.cache/`, không đụng vào repo | |\n| Chi phí thời gian | Dựng lần đầu vài giây tới vài chục giây mỗi repo; tự cập nhật ở lần tra đầu tiên sau khi code đổi | |\n\nNên bật khi dự án có vài trăm file code trở lên hoặc nhiều repo. Dự án nhỏ thì Grep là đủ.",
+            "en": "**Code map (graphify)**\n\n| | With the map | Without |\n|---|---|---|\n| \"Who calls this?\" | One command for all repos, returns `file:line` with the calling function | Grep, then open each file |\n| Tokens | Saves when Claude reads fewer files because of it; compared with a single grep the difference is small | As today |\n| Accuracy | Good at direct calls, hooks and components; misses indirect calls (Celery `.delay()`, decorators, names in strings), so keel always adds a text search and lists those separately | Depends on the keywords |\n| To install | `graphify` (Python, about 200 MB, open source, Apache-2.0) on each person's machine; without it the text search still works | Nothing |\n| Privacy | Reads the code locally, no AI calls, nothing is sent; the result lives in `.claude/.cache/`, never inside a repo | |\n| Time | First build takes seconds to tens of seconds per repo; it refreshes itself on the first lookup after a code change | |\n\nWorth it from a few hundred code files, or with several repos. For a small project Grep is enough."
+          }
         }
       ]
     },

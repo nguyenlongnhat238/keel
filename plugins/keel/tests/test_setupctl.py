@@ -1331,6 +1331,156 @@ class FactsAndGapsTest(unittest.TestCase):
             self.assertTrue(pack and traps, st["id"])
 
 
+FAKE_GRAPHIFY = """#!%s
+import json, os, sys
+out = os.environ["GRAPHIFY_OUT"]
+with open(os.path.join(os.path.dirname(out), "calls.log"), "a") as f:
+    f.write(json.dumps([sys.argv[1:], os.environ.get("GRAPHIFY_BACKEND")]) + "\\n")
+if os.path.exists("BREAK"):
+    sys.exit("boom")
+def node(i, label, f, line, kind="code"):
+    return {"id": i, "label": label, "source_file": f, "source_location": "L%%d" %% line, "file_type": kind}
+if os.path.exists("tasks.py"):
+    nodes = [node("t", "tasks.py", "tasks.py", 1), node("send", "send_mail()", "tasks.py", 2), node("V", "View", "views.py", 3),
+             node("Vp", ".post()", "views.py", 4), node("h", "helper()", "views.py", 9), node("w", "why send_mail", "tasks.py", 1, "rationale")]
+    edges = [{"source": "V", "target": "Vp", "relation": "method"},
+             {"source": "Vp", "target": "h", "relation": "calls", "confidence": "EXTRACTED", "source_file": "views.py",
+              "source_location": "L6", "also_seen": [{"source_file": "views.py", "source_location": "L7"}]},
+             {"source": "w", "target": "send", "relation": "references", "source_file": "tasks.py", "source_location": "L1"}]
+else:
+    nodes, edges = [node("a", "App()", "app.tsx", 1)], []
+json.dump({"nodes": nodes, "edges": edges}, open(os.path.join(out, "graph.json"), "w"))
+"""
+
+
+class CodeMapTest(unittest.TestCase):
+    """The code map answers from graphify's graph plus a text search over all repositories."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.root, self.bin = self.tmp / "proj", self.tmp / "bin"
+        self.bin.mkdir()
+        be, fe = self.root / "be", self.root / "fe"
+        (self.root / ".claude/hooks").mkdir(parents=True)
+        (self.root / ".claude/codemap").mkdir()
+        (self.root / ".claude/hooks/keel-hooks.json").write_text('{"repos": ["be", "fe"]}')
+        self.script = self.root / ".claude/codemap/codemap.py"
+        shutil.copy(HERE.parent / "templates/codemap/codemap.py", self.script)
+        for d in (be, fe):
+            d.mkdir()
+            sh(*GIT, "init", "-q", cwd=d)
+        (be / "tasks.py").write_text("@shared_task\ndef send_mail(to):\n    pass\n")
+        (be / "views.py").write_text("from tasks import send_mail\n\nclass View:\n    def post(self):\n        send_mail.delay(1)\n"
+                                     "        helper()\n        helper()\n\ndef helper():\n    pass\n")
+        (be / ".env").write_text("send_mail=topsecret\n")
+        (be / ".gitignore").write_text("ignored.py\n")
+        (be / "ignored.py").write_text("send_mail()\n")
+        (fe / "app.tsx").write_text("export function App() { return call('send_mail') }\n")
+        for d in (be, fe):
+            sh("git", "add", "-A", cwd=d)
+            sh(*GIT, "commit", "-qm", "x", cwd=d)
+        self.be = be
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def install(self):
+        g = self.bin / "graphify"
+        g.write_text(FAKE_GRAPHIFY % sys.executable)
+        g.chmod(0o755)
+
+    def run_map(self, *args, code=0):
+        env = dict(os.environ, HOME=str(self.tmp), PATH=f"{self.bin}{os.pathsep}/usr/bin{os.pathsep}/bin")
+        r = subprocess.run([sys.executable, str(self.script), *args], capture_output=True, text=True, env=env)
+        self.assertEqual(r.returncode, code, r.stderr + r.stdout)
+        return r.stdout
+
+    def calls(self):
+        logs = sorted((self.root / ".claude/.cache/codemap").glob("*/calls.log"), key=lambda p: p.parent.name)
+        return [json.loads(x) for f in logs for x in f.read_text().splitlines()]
+
+    def test_graph_and_text_are_combined(self):
+        self.install()
+        out = self.run_map("callers", "send_mail")
+        self.assertIn("be/tasks.py:2  send_mail", out)
+        self.assertIn("Callers in the graph: 0", out)
+        found = out.split("Only found by text search")[1]
+        self.assertIn("be/views.py:5  send_mail.delay(1)", found)          # the call a static graph cannot resolve
+        self.assertIn("fe/app.tsx:1", found)                               # and a mention in another repository
+        self.assertIn("(+1 import lines)", found)
+        self.assertNotIn("topsecret", out)
+        self.assertNotIn("ignored.py", out)
+        out = self.run_map("callers", "helper")
+        self.assertIn("be/views.py:6  in View.post", out)
+        self.assertIn("be/views.py:7  in View.post", out)
+        self.assertNotIn("text search", out)                               # the same places are not listed twice
+        self.assertIn("L6  helper  be/views.py:9", self.run_map("callees", "View.post"))
+        self.assertIn("L4  View.post", self.run_map("outline", "views.py"))
+        self.assertIn("be/views.py:9", self.run_map("def", "views.py:helper"))
+        self.assertIn("not proof", self.run_map("callers", "no_such_thing"))
+
+    def test_refresh_only_after_changes_and_stays_out_of_the_repos(self):
+        self.install()
+        self.run_map("def", "helper")
+        self.run_map("def", "helper")
+        self.assertEqual([c[0][0] for c in self.calls()], ["extract", "extract"])      # one build per repository
+        self.assertTrue(all("--code-only" in c[0] and c[1] == "none" for c in self.calls()))
+        (self.be / "new.py").write_text("x = 1\n")
+        self.run_map("def", "helper")
+        self.assertEqual([c[0][0] for c in self.calls()], ["extract", "update", "extract"])     # only `be`, and incrementally
+        plain = subprocess.run(["grep", "-rlI", "helper", str(self.root / ".claude/.cache")], capture_output=True, text=True).stdout
+        self.assertEqual(plain, "")                                        # a plain grep over the project stays readable
+        self.assertEqual(subprocess.run(["git", "status", "--porcelain"], cwd=self.be, capture_output=True, text=True).stdout, "?? new.py\n")
+        self.assertIn("be: up to date", self.run_map("status"))
+        (self.be / "BREAK").write_text("")
+        out = self.run_map("callers", "helper")
+        self.assertIn("graph not refreshed (boom) [be]", out)
+        self.assertIn("in View.post", out)                                 # the previous graph still answers
+        self.run_map("build", code=1)
+
+    def test_without_graphify(self):
+        out = self.run_map("callers", "send_mail")
+        self.assertIn("graphify is not installed: text search only", out)
+        self.assertIn("be/views.py:5  send_mail.delay(1)", out)
+
+    def test_setup_is_opt_in(self):
+        root = self.tmp / "p2"
+        root.mkdir()
+        make_multi(root)
+        (root / "backend/main.ts").write_text("export const a = 1\n")
+        ctl(root, "answer", "--phase", "language", stdin='{"answers":{"Q1":"English"}}')
+        ctl(root, "autofill", "--phase", "language", "legacy", "context", "repos")
+        for _ in range(6):
+            batch = ctl(root, "questions", "--phase", "agents")["batch"]
+            q = next((b for b in batch if b["id"] == "Q35"), None)
+            if q:
+                break
+            ctl(root, "answer", "--phase", "agents", stdin=json.dumps({"skip": [b["id"] for b in batch]}))
+        self.assertIn("graphify", q["explain"])
+        self.assertFalse(any("Recommended" in o["label"] for o in q["ask"]["options"]))
+        ctl(root, "autofill")
+        plan = ctl(root, "plan", "--out", str(self.tmp / "s1"))
+        files = self.tmp / "s1/files/.claude"
+        self.assertFalse((files / "codemap").exists())
+        self.assertNotIn("codemap", (files / "settings.json").read_text() + (files / "rules/workflow.md").read_text()
+                         + (files / "agents/explorer.md").read_text())
+        self.assertNotIn("codemap", [a["kind"] for a in plan["post_actions"]])
+        ctl(root, "phase-reset", "--phase", "agents")
+        ctl(root, "answer", "--phase", "agents", stdin='{"answers":{"Q29":"Use suggested table"}}')
+        ctl(root, "answer", "--phase", "agents", stdin='{"answers":{"Q29c":["code-analyst","impact-analyst"],"Q29d":["debugger"],"Q35":"Use graphify"}}')
+        ctl(root, "autofill")
+        plan = ctl(root, "plan", "--out", str(self.tmp / "s2"))
+        files = self.tmp / "s2/files/.claude"
+        self.assertTrue((files / "codemap/codemap.py").is_file())
+        self.assertIn("Bash(python3 .claude/codemap/codemap.py *)", json.loads((files / "settings.json").read_text())["permissions"]["allow"])
+        self.assertIn("codemap.py callers NAME", (files / "rules/workflow.md").read_text())
+        for a in ("explorer", "code-analyst", "impact-analyst", "debugger"):
+            self.assertIn("codemap.py callers NAME", (files / f"agents/{a}.md").read_text(), a)
+        act = next(a for a in plan["post_actions"] if a["kind"] == "codemap")
+        self.assertTrue(act["confirm"])
+        self.assertIn("codemap.py build", " ".join(act.get("commands") or act["user_steps"]))
+
+
 class ViewerTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())

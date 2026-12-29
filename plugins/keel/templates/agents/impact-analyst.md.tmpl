@@ -13,6 +13,10 @@ Repositories in this project (search all of them, not only the one being changed
 - `{{p.path}}` ({{p.role_label}}, {{p.stack_label}})
 {{/each}}
 
+{{#if codemap.enabled}}
+{{codemap.hint}}
+
+{{/if}}
 Method:
 1. Pin down the change: the exact symbol, field, endpoint, column, event or key; old behaviour and new behaviour; what stays the same.
 2. Find direct users with the exact name, then the indirect ones that a symbol search misses:

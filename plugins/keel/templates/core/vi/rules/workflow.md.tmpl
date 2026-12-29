@@ -51,6 +51,12 @@
 - Người dùng xem toàn bộ lịch sử trên trình duyệt bằng `/view-history`.
 - Thiếu MCP thì dùng CLI: `{{python}} .claude/memdb/keel_memdb.py search <từ khoá> [--ticket X] [--since YYYY-MM-DD]`.
 {{/if}}
+{{#if codemap.enabled}}
+
+## Bản đồ code
+- Cần biết hàm, class hay component được gọi ở đâu, hoặc nó gọi gì: chạy `{{codemap.cmd}} callers NAME` (`callees`, `def`, `outline FILE`) **thay cho** grep tên đó. Lệnh này xem mọi repo, đã gồm cả tìm chữ, tự cập nhật khi code đổi và không cần hỏi quyền.
+- Phần chỉ tìm thấy bằng tìm chữ (`task.delay()`, decorator, tên trong chuỗi) được ghi riêng: đó thường là lời gọi thật, hãy mở ra xem. Kết quả rỗng không chứng minh code không được dùng. Bản đồ không nối front end với API: muốn biết thì tìm theo route.
+{{/if}}
 {{#if vendor.domain}}
 
 ## Glossary & ADR (cho các skill domain-modeling / grill-with-docs / improve-codebase-architecture)

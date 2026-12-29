@@ -389,6 +389,7 @@ def build_context(scan, answers):
             "models": models,
             "efforts": efforts,
         },
+        "codemap": _codemap_ctx(vals, scan.get("python_cmd", "python3")),
         "workflow": {
             "memories": vals.get("workflow.memories", "yes") == "yes",
             "plans": vals.get("workflow.plans", "yes") == "yes",
@@ -416,6 +417,19 @@ def build_context(scan, answers):
         "python": scan.get("python_cmd", "python3"),
     }
     return ctx
+
+
+def _codemap_ctx(vals, python):
+    cmd = f"{python} .claude/codemap/codemap.py"
+    return {
+        "enabled": vals.get("agents.codemap") == "graphify",
+        "cmd": cmd,
+        "hint": f"**Code map first.** When the question names a function, class, hook or component, your first command is "
+                f"`{cmd} callers NAME` (also `callees NAME`, `def NAME`, `outline FILE`; `Class.method` or `file.py:name` picks "
+                "one of several). It already includes a whole-word text search of every repository, so do not grep the same name "
+                "again: open the lines it lists, including those under \"Only found by text search\" (calls the graph could not "
+                "resolve). Use Grep for everything else: other spellings, strings, routes, config. An empty answer is not proof.",
+    }
 
 
 def stack_permissions(scan, ctx):

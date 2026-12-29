@@ -30,7 +30,7 @@ SENSITIVE = re.compile(r"h[ợo]p[\s_-]*[đd][ồo]ng|contract|nda|invoice|h[oó
 
 
 # parts of a .claude/ folder that are configuration, runtime data or work history, not documentation
-CLAUDE_NOT_DOCS = {"agents", "skills", "commands", "output-styles", "hooks", "setup", "templates", "memdb", "data", "export",
+CLAUDE_NOT_DOCS = {"agents", "skills", "commands", "output-styles", "hooks", "setup", "templates", "memdb", "codemap", "data", "export",
                    "decisions", "rules", "worktrees", "plugins", "projects", "todos", "agent-memory", "agent-memory-local",
                    "scripts", "statsig", "shell-snapshots", "logs"}
 HISTORY_DIRS = {"memories": "memory", "memory": "memory", "plans": "plan", "plan": "plan",

@@ -51,6 +51,12 @@
 - The user can browse everything in the browser with `/view-history`.
 - Without MCP, use the CLI: `{{python}} .claude/memdb/keel_memdb.py search <words> [--ticket X] [--since YYYY-MM-DD]`.
 {{/if}}
+{{#if codemap.enabled}}
+
+## Code map
+- To learn who calls a function, class or component, or what it calls, run `{{codemap.cmd}} callers NAME` (`callees`, `def`, `outline FILE`) **instead of** grepping the name. It covers every repository, already includes a text search, refreshes itself after code changes and needs no permission.
+- It lists separately what only a text search found (`task.delay()`, decorators, names in strings): those are often real calls, so open them. An empty answer does not prove that code is unused. It does not link the front end to the API: search the route for that.
+{{/if}}
 {{#if vendor.domain}}
 
 ## Glossary & ADRs (for the domain-modeling / grill-with-docs / improve-codebase-architecture skills)
