@@ -168,6 +168,19 @@ def _remote(repo):
     return url
 
 
+def remote_branches(repo):
+    """{branch: ["origin/branch", ...]} as of the last fetch; origin first. A remote's name may itself contain a slash."""
+    names = sorted((_git(repo, "remote") or "").split(), key=lambda r: (r != "origin", r))
+    refs = (_git(repo, "for-each-ref", "--format=%(refname)", "refs/remotes") or "").split()
+    out = {}
+    for name in names:
+        head = f"refs/remotes/{name}/"
+        for ref in refs:
+            if ref.startswith(head) and ref != head + "HEAD":
+                out.setdefault(ref[len(head):], []).append(f"{name}/{ref[len(head):]}")
+    return out
+
+
 NOT_CODE = re.compile(r"^(readme|license|licence|changelog|contributing|code_of_conduct|security|notice|authors)(\..*)?$"
                       r"|^\.(git|gitignore|gitattributes|gitmodules|editorconfig|github|gitlab|gitlab-ci\.yml|vscode|idea"
                       r"|claude|DS_Store|mcp\.json)$|^(docs?|\.claude(\.bk.*)?|CLAUDE(\.local)?\.md|AGENTS\.md)$", re.I)
@@ -213,6 +226,7 @@ def scan_repo(root, path, stacks, kind):
         "remote_host": host,
         "remote_kind": host_kind,
         "branches": branches,
+        "remote_branches": remote_branches(path),
         "current_branch": _git(path, "rev-parse", "--abbrev-ref", "HEAD"),
         "has_commits": _git(path, "rev-parse", "--verify", "HEAD") is not None,
         "git_user_local": bool(_git(path, "config", "--local", "user.email")),

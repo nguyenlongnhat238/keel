@@ -506,6 +506,62 @@ class AnswerAgainTest(unittest.TestCase):
         self.assertEqual(a["notes"]["Q29d"], "keep")
 
 
+class BaseBranchTest(unittest.TestCase):
+    """The integration branch may exist on the remote only: a fresh clone has just the default branch."""
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.root = self.tmp / "ws"
+        self.root.mkdir()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def clone(self, name, *branches, remote="origin"):
+        src, dst = self.tmp / f"{name}-src", self.root / name
+        src.mkdir()
+        (src / "app.py").write_text("x = 1\n")
+        sh(*GIT, "init", "-q", "-b", "master", cwd=src)
+        sh("git", "add", "-A", cwd=src)
+        sh(*GIT, "commit", "-qm", "init", cwd=src)
+        for b in branches:
+            sh(*GIT, "checkout", "-q", "-b", b, cwd=src)
+            sh(*GIT, "commit", "-q", "--allow-empty", "-m", b, cwd=src)
+        sh("git", "checkout", "-q", "master", cwd=src)
+        sh("git", "clone", "-q", "-o", remote, str(src), str(dst), cwd=self.tmp)
+        return dst
+
+    def actions(self):
+        ctl(self.root, "answer", "--phase", "language", stdin="@@ answer Q1\nEnglish\n")
+        ctl(self.root, "answer", "--phase", "git", stdin="@@ answer Q14\nmaster + testing\n")
+        ctl(self.root, "autofill")
+        plan = ctl(self.root, "plan", "--out", str(self.tmp / "s"))
+        return {a["repo"]: a for a in plan["post_actions"] if a["kind"] == "git_branch"}
+
+    def test_remote_branch_is_tracked_not_recreated(self):
+        a, b = self.clone("a", "testing"), self.clone("b", "testing", remote="company/git")
+        self.clone("c", "feature/testing")
+        local = self.clone("d", "testing")
+        sh("git", "branch", "-q", "testing", "origin/testing", cwd=local)
+        acts = self.actions()
+        self.assertEqual(set(acts), {"a", "b", "c"})
+        self.assertEqual(acts["a"]["commands"], ['git -C "a" branch --track testing origin/testing'])
+        self.assertEqual(acts["b"]["commands"], ['git -C "b" branch --track testing company/git/testing'])
+        for x in acts.values():
+            self.assertIn("git fetch", x["info"])                          # refs may be old, and keel does not fetch
+        for repo, name in ((a, "a"), (b, "b")):
+            sh("sh", "-c", acts[name]["commands"][0], cwd=self.root)
+            subject = subprocess.run(["git", "log", "-1", "--format=%s", "testing"], cwd=repo, capture_output=True, text=True)
+            self.assertEqual(subject.stdout.strip(), "testing")
+
+    def test_same_branch_on_two_remotes(self):
+        a = self.clone("a", "testing", remote="fork")
+        sh("git", "remote", "add", "origin", str(self.tmp / "a-src"), cwd=a)
+        sh("git", "fetch", "-q", "origin", cwd=a)
+        act = self.actions()["a"]
+        self.assertEqual(act["commands"], ['git -C "a" branch --track testing origin/testing'])
+        self.assertIn("fork/testing", act["info"])
+
+
 class RepoCommandsTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())

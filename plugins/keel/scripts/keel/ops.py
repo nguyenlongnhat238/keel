@@ -738,9 +738,19 @@ def post_actions(root, scan, ctx, tidy_pv):
     if ctx["git"]["strategy"] in ("master_testing", "gitflow"):
         base, main = ctx["git"]["base"], ctx["git"]["main"]
         for r in ctx["repos"]:
-            if r.get("has_commits") and base not in (r.get("branches") or []):
+            if not r.get("has_commits") or base in (r.get("branches") or []):
+                continue
+            stale = "Remote branches are read from the last fetch and may be out of date; keel does not fetch: run `git fetch` first."
+            upstream = (r.get("remote_branches") or {}).get(base)
+            if upstream:  # never branch from main: the two histories would diverge
+                also = f" Also on: {', '.join(upstream[1:])}." if upstream[1:] else ""
+                acts.append({"kind": "git_branch", "repo": r["path"], "confirm": True,
+                             "info": f"{base} exists on the remote as {upstream[0]}, not locally.{also} {stale}",
+                             "commands": [f'git -C "{r["path"]}" branch --track {base} {upstream[0]}']})
+            else:
                 src = main if main in (r.get("branches") or []) else (r.get("current_branch") or "HEAD")
                 acts.append({"kind": "git_branch", "repo": r["path"], "confirm": True,
+                             "info": f"{base} was found neither locally nor on a remote. {stale}",
                              "commands": [f'git -C "{r["path"]}" branch {base} {src}']})
     if ctx["security"]["precommit"]:
         for r in ctx["repos"]:
