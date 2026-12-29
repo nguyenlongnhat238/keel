@@ -38,6 +38,12 @@ MESSAGES = {
         "vi": ("BỊ CHẶN: '{target}' là file env/secret. Claude không được đọc hoặc sửa giá trị "
                "trong file này. Để xem danh sách tên key, chạy: {helper} <file>"),
     },
+    "env_search_blocked": {
+        "en": ("BLOCKED: this search would print values from '{target}', an env/secret file inside the searched "
+               "folder. Leave env files out and run it again: {hint}. A narrower folder also works."),
+        "vi": ("BỊ CHẶN: lệnh tìm này sẽ in ra giá trị trong '{target}', file env/secret nằm trong thư mục được "
+               "tìm. Hãy loại các file env ra rồi chạy lại: {hint}. Hoặc tìm trong thư mục hẹp hơn."),
+    },
     "bad_json": {
         "en": "BLOCKED: hook could not parse its JSON input (fail closed).",
         "vi": "BỊ CHẶN: hook không parse được JSON input (fail closed).",

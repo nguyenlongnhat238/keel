@@ -96,6 +96,108 @@ class EnvGuardTest(Base):
                   'bash "$CLAUDE_PROJECT_DIR"/.claude/hooks/env-keys.sh a/.env b/.env'):
             self.assertEqual(self.bash(c), 0, c)
 
+    def files(self, *names):
+        for n in names:
+            write(os.path.join(self.tmp, n), "PASSWORD=x\n")
+
+    def assertBash(self, code, *commands):
+        for c in commands:
+            self.assertEqual(self.bash(c), code, c)
+
+    def test_quotes_and_globs_blocked(self):
+        self.files("api/prod.env")
+        self.assertBash(2, "cat .e?v", "cat .en''v", 'cat .e""nv', "cat '.en'v", "cat .en\\v", "cat .[e]nv", "cat .en*",
+                        "cat .e*", "cat api/.e?v.local", "cat .{env,envrc}", "head -5 ./.??v", "cat <.e?v",
+                        "echo $(< .e?v)", 'echo "$(cat .e?v)"', "ls; cat .e?v", "cat api/*.e?v", "cat api/*",
+                        "cat .e?v.production", "bash -c 'cat .e?v'", "cp .en''v /tmp/x")
+
+    def test_quotes_and_globs_allowed(self):
+        self.files(".env", ".env.example", "a.md", "src/a.py")
+        self.assertBash(0, "cat *.md", "cat src/*", "cat *", "cat .env.exam*", "cat .env.example", "cat .env.sample",
+                        "cat .env.template", "cat a.md", "ls .e*", "ls -la *", "cat .g*", "cat package*.json",
+                        "grep -E 'e?v.*' a.md", "sed -n 's/.*x//p' a.md", "echo 'a.*b'", "git log --format='%h*'",
+                        'python3 -c "print([x for x in (1, 2)])"', "echo it's fine", "cat .claude/hooks/env-keys.sh")
+
+    def test_recursive_search_blocked(self):
+        self.files(".env", "api/.env.local", "a.py", "src/b.py")
+        self.assertBash(2, "grep -rn PASSWORD .", "grep -rn PASSWORD", "grep -R PASSWORD ./", "grep -nri PASSWORD api",
+                        "grep --recursive PASSWORD .", "egrep -r PASSWORD .", "command grep -r PASSWORD .",
+                        "/usr/bin/grep -r PASSWORD .", "grep -d recurse PASSWORD .", "rg --hidden PASSWORD", "rg -uu PASSWORD",
+                        "rg -uuu PASSWORD .", "rg -. PASSWORD", "ls && grep -r PASSWORD . | head",
+                        "cd api && grep -r PASSWORD .", "bash -c 'grep -r PASSWORD .'",
+                        "grep -r --exclude='.env' PASSWORD .",                                 # api/.env.local is left
+                        "grep -r --include='.env*' PASSWORD .", "grep -r PASSWORD " + self.tmp)
+
+    def test_recursive_search_allowed(self):
+        self.files(".env", ".env.example", "api/prod.env", "a.py", "src/b.py", "node_modules/x/a.js")
+        self.assertBash(0, "grep -rn PASSWORD src", "grep -rn PASSWORD src/ a.py", "grep -n PASSWORD a.py",
+                        "grep -rn --exclude='.env*' --exclude='*.env' PASSWORD .",
+                        "grep -rn PASSWORD . --exclude=.env* --exclude=*.env", "grep -rn --exclude '.env*' --exclude '*.env' P .",
+                        "grep -r --exclude='.env*' --exclude-dir=api PASSWORD .", "grep -rn --include='*.py' PASSWORD .",
+                        "grep -rl PASSWORD .", "grep -rc PASSWORD .", "rg PASSWORD src", "rg --hidden -g '*.py' PASSWORD",
+                        "rg --hidden -g '!.env*' -g '!*.env' PASSWORD", "rg -uu -t py PASSWORD", "cat a.py | grep -r x src",
+                        "grep -rn P * --exclude='.env*' --exclude='*.env' --exclude-dir=api",
+                        "git grep -n PASSWORD", "echo 'grep -r x .'", "grep PASSWORD .env.example",
+                        ".claude/hooks/env-keys.sh .env")
+
+    def test_recursive_search_no_env_in_scope(self):
+        self.files(".env.example", ".env.sample", ".env.template", "a.py")
+        self.assertBash(0, "grep -rn PASSWORD .", "rg -uu PASSWORD", "cat .env.*", "cat .env.example")
+        self.assertEqual(self.tool("Grep", pattern="P", output_mode="content").returncode, 0)
+
+    def test_rg_follows_gitignore(self):
+        init_repo(self.tmp)
+        self.files("prod.env", "a.py")
+        self.assertBash(2, "grep -n P *", "grep -n P * --exclude='*.py'")
+        self.assertBash(0, "grep -n P * --exclude='*.env'", "ls | rg PASSWORD")
+        self.assertBash(2, "rg PASSWORD")                                       # not hidden, not ignored: rg reads it
+        write(os.path.join(self.tmp, ".gitignore"), "*.env\n.env\n")
+        self.files(".env")
+        self.assertBash(0, "rg PASSWORD", "rg --hidden PASSWORD")
+        self.assertBash(2, "rg -uu PASSWORD", "rg --no-ignore PASSWORD", "grep -rn PASSWORD .")
+
+    def test_git_grep(self):
+        init_repo(self.tmp)
+        self.files(".env", "a.py")
+        git(self.tmp, "add", "a.py")
+        self.assertBash(0, "git grep PASSWORD", "git -C . grep PASSWORD")
+        self.assertBash(2, "git grep --untracked PASSWORD", "git grep --no-index PASSWORD")
+        git(self.tmp, "add", "-f", ".env")
+        self.assertBash(2, "git grep PASSWORD", "git -C . grep PASSWORD")
+        self.assertBash(0, "git grep PASSWORD -- ':!.env*' ':!*.env'", "git grep PASSWORD -- a.py")
+
+    def test_search_message_suggests_a_command_that_works(self):
+        self.files(".env", "a.py")
+        r = self.tool("Bash", command="grep -rn PASSWORD .")
+        self.assertIn("--exclude='.env*' --exclude='*.env'", r.stderr)
+        self.assertIn(".env", r.stderr)
+        self.assertNotIn("PASSWORD=x", r.stderr)
+
+    def test_grep_tool_directory(self):
+        """Checked against Claude Code 2.1.358: Grep reads hidden files and skips files matched by .gitignore."""
+        def grep(**kw):
+            return self.tool("Grep", pattern="PASSWORD", **kw).returncode
+        init_repo(self.tmp)
+        self.files(".env", ".env.example", "a.py", "src/b.py")
+        self.assertEqual(grep(path=self.tmp, output_mode="content"), 2)
+        self.assertEqual(grep(output_mode="content"), 2)
+        self.assertEqual(grep(path=".", output_mode="content", glob="*"), 2)
+        self.assertEqual(grep(output_mode="content", glob=".e?v"), 2)
+        self.assertEqual(grep(path="src", output_mode="content"), 0)
+        self.assertEqual(grep(path="a.py", output_mode="content"), 0)
+        self.assertEqual(grep(output_mode="content", glob="*.py"), 0)
+        self.assertEqual(grep(output_mode="content", glob="*.{py,ts}"), 0)
+        self.assertEqual(grep(output_mode="content", glob="!.env*"), 0)
+        self.assertEqual(grep(output_mode="content", type="py"), 0)
+        self.assertEqual(grep(output_mode="files_with_matches"), 0)
+        self.assertEqual(grep(), 0)                                             # the default lists file names only
+        self.files("api/.env")
+        write(os.path.join(self.tmp, ".gitignore"), ".env\n")
+        self.assertEqual(grep(output_mode="content"), 0)
+        self.assertEqual(grep(output_mode="content", glob="!*.py"), 0)
+        self.assertEqual(grep(output_mode="content", glob="*"), 2)               # a glob overrides .gitignore
+        self.assertEqual(grep(output_mode="content", path="api"), 2)             # .gitignore of a parent is not read
+
     def test_bad_json(self):
         r = run_hook("env_guard.py", None, self.tmp, raw="{not json")
         self.assertEqual(r.returncode, 2)
