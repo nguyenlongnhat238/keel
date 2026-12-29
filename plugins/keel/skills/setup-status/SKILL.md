@@ -2,7 +2,7 @@
 name: setup-status
 description: Show the state of the project's /keel:setup - which phases are done, pending or deferred, which generated files are intact, modified or missing and which answers produced them, available upgrades and validation problems.
 disable-model-invocation: true
-allowed-tools: Bash(python3 *), Read
+allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" *), Read
 ---
 
 # /keel:setup-status

@@ -70,6 +70,19 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(render('{{#if k == "v"}}yes{{/if}}', {"k": "v"}), "yes")
 
 
+class SkillPermissionsTest(unittest.TestCase):
+    def test_allowed_tools_name_exact_commands(self):
+        """A rule matches the literal command, quotes included, so it must look like the command in the skill."""
+        for name in ("setup", "setup-status", "setup-reset"):
+            text = (SETUPCTL.parent.parent / "skills" / name / "SKILL.md").read_text()
+            allowed = text.split("allowed-tools: ")[1].split("\n")[0]
+            script = 'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" '
+            self.assertIn(f"Bash({script}*)", allowed)
+            self.assertIn(f"`{script}--root", text.split("---\n", 2)[2])
+            for wide in ("Bash(python3 *)", "Bash(claude plugin *)", "Bash(*)"):
+                self.assertNotIn(wide, allowed)
+
+
 class ScanQuestionsTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())

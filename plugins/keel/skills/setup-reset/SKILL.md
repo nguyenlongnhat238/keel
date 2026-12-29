@@ -3,7 +3,7 @@ name: setup-reset
 description: Remove what /keel:setup generated (with a timestamped backup) so the project can be set up again, or restore a previous backup. Keeps memories, plans, WORKLOG and settings.local.json unless explicitly asked.
 argument-hint: "[--dry-run] [--include-workdata] [--restore <timestamp>]"
 disable-model-invocation: true
-allowed-tools: Bash(python3 *), Read, AskUserQuestion
+allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" *), Read, AskUserQuestion
 ---
 
 # /keel:setup-reset

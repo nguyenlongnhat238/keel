@@ -3,7 +3,7 @@ name: setup
 description: Interactive project bootstrap. Scans the current root folder (one or many git repos), asks grouped questions with AskUserQuestion and generates a complete .claude/ setup (CLAUDE.md, rules, permissions, security hooks, subagents, git flow, worklog/memory/plan, daily commands). Re-run to continue, edit a part, upgrade or start over.
 argument-hint: "[--preset <team.json>] [--from <answers.json> --yes]"
 disable-model-invocation: true
-allowed-tools: Bash(python3 *), Bash(claude plugin *), Read, Glob, Grep, AskUserQuestion
+allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" *), Bash(claude plugin install *), Bash(claude plugin list *), Bash(claude plugin marketplace add *), Read, Glob, Grep, AskUserQuestion
 ---
 
 # /keel:setup
