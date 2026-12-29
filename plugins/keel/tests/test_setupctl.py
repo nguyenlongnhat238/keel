@@ -141,6 +141,38 @@ class LifecycleTest(unittest.TestCase):
     def plan(self, name):
         return ctl(self.root, "plan", "--out", str(self.tmp / name))
 
+    def test_compose_config_asks_and_upgrade_withdraws_only_our_allow(self):
+        full_setup(self.root)
+        rule, bare = "Bash(docker compose config *)", "Bash(docker compose config)"
+        sp, stp = self.root / ".claude/settings.json", self.root / ".claude/setup/state.json"
+        fresh = json.loads(sp.read_text())["permissions"]
+        self.assertFalse([r for r in fresh["allow"] if "compose config" in r])        # prints values interpolated from .env
+        self.assertLessEqual({rule, bare}, set(fresh["ask"]))
+        devops = SETUPCTL.parent.parent / "templates/agents/devops-engineer.md.tmpl"
+        self.assertIn("`docker compose config --quiet`", devops.read_text())
+
+        def upgrade(name, ours):
+            """Rewind to what 0.11.0 left behind; `ours` = the state file says keel added the allow rule."""
+            settings, state = json.loads(sp.read_text()), json.loads(stp.read_text())
+            perms, contrib = settings["permissions"], state["contributions"][".claude/settings.json"]
+            perms["ask"] = [r for r in perms["ask"] if r not in (rule, bare)]
+            perms["allow"] = [r for r in perms["allow"] if r != rule] + [rule, "Bash(docker compose config --images)"]
+            contrib = [c for c in contrib if c["value"] not in (rule, bare)]
+            if ours:
+                contrib.append({"op": "append", "path": ["permissions", "allow"], "value": rule})
+            state["contributions"][".claude/settings.json"] = contrib
+            sp.write_text(json.dumps(settings))
+            stp.write_text(json.dumps(state))
+            p = self.plan(name)
+            self.assertTrue(ctl(self.root, "apply", "--staging", p["staging"], stdin="{}")["ok"])
+            return json.loads(sp.read_text())["permissions"]
+
+        for ours in (True, False):
+            perms = upgrade(f"up-{ours}", ours)
+            self.assertEqual(rule in perms["allow"], not ours)                        # a rule the user wrote is not ours to remove
+            self.assertIn("Bash(docker compose config --images)", perms["allow"])
+            self.assertLessEqual({rule, bare}, set(perms["ask"]))                     # ask wins over any allow left behind
+
     def test_full_cycle(self):
         plan, res = full_setup(self.root)
         r = self.root

@@ -206,10 +206,10 @@ def build_settings(scan, ctx):
     if "deps_docker" in bundles:
         ask += s_ask + ["Bash(rm -rf *)", "Bash(rm -r *)"]
         if ctx["docker"]["enabled"]:
-            allow += ["Bash(docker compose ps *)", "Bash(docker compose logs *)", "Bash(docker ps *)",
-                      "Bash(docker compose config *)"]
-            ask += ["Bash(docker compose up *)", "Bash(docker compose down *)", "Bash(docker compose exec *)",
-                    "Bash(docker compose run *)", "Bash(docker exec *)", "Bash(docker rm *)",
+            allow += ["Bash(docker compose ps *)", "Bash(docker compose logs *)", "Bash(docker ps *)"]
+            # `config` prints values interpolated from .env. Ask wins over allow, so --quiet/--services are asked too
+            ask += ["Bash(docker compose config)", "Bash(docker compose config *)", "Bash(docker compose up *)",
+                    "Bash(docker compose down *)", "Bash(docker compose exec *)", "Bash(docker compose run *)", "Bash(docker exec *)", "Bash(docker rm *)",
                     "Bash(docker volume rm *)", "Bash(docker system prune *)"]
     if "git_write" in bundles:
         ask += ["Bash(git merge *)", "Bash(git rebase *)", "Bash(git reset --hard *)", "Bash(git branch -D *)",

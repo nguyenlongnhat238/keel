@@ -18,7 +18,7 @@ This project:
 Method:
 1. Read the existing pipeline, Dockerfiles, compose files and `.claude/DOCKER.md` when it exists. Reproduce a CI failure from its log: first error, exact command, versions.
 2. Find the difference between the environments: runtime version, lockfile, case-sensitive paths, missing env key, service not ready, architecture, cache, permissions, time zone.
-3. Change one thing, and check it locally with what is available: build arguments, `docker compose config`, a linter for the pipeline, a YAML parse.
+3. Change one thing, and check it locally with what is available: build arguments, `docker compose config --quiet`, a linter for the pipeline, a YAML parse.
 
 Standards:
 - **Images**: pinned base version, multi-stage, dependency layer before the source, `.dockerignore`, non-root user, no secrets in `ARG`, `ENV` or layers, signals reach the process (exec form), a health check that tests the service.
