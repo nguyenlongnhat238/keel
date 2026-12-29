@@ -83,6 +83,65 @@ class SkillPermissionsTest(unittest.TestCase):
                 self.assertNotIn(wide, allowed)
 
 
+class PlainInputTest(unittest.TestCase):
+    """Input without JSON: Claude Code asks for permission for any command that holds {" even in a quoted heredoc."""
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.root = self.tmp / "proj"
+        self.root.mkdir()
+        make_multi(self.root)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def refused(self, root, *args, stdin):
+        r = subprocess.run([sys.executable, str(SETUPCTL), "--root", str(root), *args], input=stdin, capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        return r.stderr
+
+    def test_same_result_as_json(self):
+        md = "# Title\n\nIt's `code`, $(x) | \"a\" && b\n\n@@ -1,3 +1 @@\n- item"
+        payload = {"answers": {"Q25": ["Cho phép: đọc an toàn", "allow Bash(make *)"]}, "notes": {"Q25": "a\nb"},
+                   "texts": {"context.summary": md, "docs.digest": ""}, "skip": ["Q25b"]}
+        plain = ("@@ choices Q25\nCho phép: đọc an toàn\nallow Bash(make *)\n@@ note Q25\na\nb\n"
+                 f"@@ text context.summary\n{md}\n\n@@ text docs.digest\n@@ skip Q25b\n")
+        saved = []
+        for i, text in enumerate((json.dumps(payload), plain)):
+            root = self.tmp / f"r{i}"
+            shutil.copytree(self.root, root)
+            ctl(root, "answer", "--phase", "language", stdin="@@ answer Q1\nTiếng Việt\n")
+            self.assertNotIn("errors", ctl(root, "answer", "--phase", "security", stdin=text))
+            saved.append(json.loads((root / ".claude/setup/answers.json").read_text()))
+        self.assertEqual(saved[0]["lang"], "vi")
+        self.assertEqual(saved[0]["values"]["context.summary"], md)
+        self.assertEqual(saved[0]["values"]["security.bundles"], ["read"])
+        for k in ("values", "notes", "asked", "custom", "defaults_used"):
+            self.assertEqual(saved[0][k], saved[1][k], k)
+
+    def test_mistakes_are_reported(self):
+        for text in ("English\n", "@@ anwser Q1\nEnglish\n", "@@ answer Q1\n", "@@ answer Q1\na\n@@ answer Q1\nb\n",
+                     "@@ skip Q1\ntext\n", '{"answers": '):
+            self.assertIn("stdin", self.refused(self.root, "answer", "--phase", "language", stdin=text), text)
+        self.assertFalse((self.root / ".claude/setup/answers.json").exists())
+
+    def test_apply_decisions(self):
+        (self.root / "CLAUDE.md").write_text("mine\n")
+        (self.root / ".claude/rules").mkdir(parents=True)
+        (self.root / ".claude/rules/security.md").write_text("mine\n")
+        ctl(self.root, "autofill")
+        out = str(self.tmp / "s")
+        ctl(self.root, "plan", "--out", out)
+        self.assertIn("stdin", self.refused(self.root, "apply", "--staging", out, stdin="maybe .claude/rules/security.md\n"))
+        self.assertTrue(ctl(self.root, "apply", "--staging", out, stdin="replace .claude/rules/security.md\n")["ok"])
+        self.assertNotEqual((self.root / ".claude/rules/security.md").read_text(), "mine\n")
+
+    def test_skill_uses_the_plain_form(self):
+        skill = (SETUPCTL.parent.parent / "skills/setup/SKILL.md").read_text()
+        self.assertNotIn("<<'JSON'", skill)
+        for marker in ("@@ answer ", "@@ choices ", "@@ note ", "@@ text ", "@@ skip "):
+            self.assertIn(marker, skill)
+
+
 class ScanQuestionsTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())

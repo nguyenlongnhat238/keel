@@ -18,7 +18,7 @@ If Q12 = "draft from code":
    - `## Open questions`
    
    Aim for 60–150 lines.
-3. Show it and let the user approve or adjust it, then send `texts["arch.body"]`.
+3. Show it and let the user approve or adjust it, then send `@@ text arch.body`.
 
 "skeleton" generates the sections with placeholders. No text is needed.
 

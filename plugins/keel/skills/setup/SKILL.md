@@ -16,7 +16,7 @@ Arguments: `$ARGUMENTS`
 ```
 CTL='python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" --root "${CLAUDE_PROJECT_DIR}"'
 ```
-Run it with Bash as `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" --root "${CLAUDE_PROJECT_DIR}" <command>`. Every command prints JSON. Commands that take input read JSON from stdin; pass it with a quoted heredoc (`<<'JSON' … JSON`). If `${CLAUDE_PLUGIN_ROOT}` is not expanded, use `${CLAUDE_SKILL_DIR}/../../scripts/setupctl.py`. If `python3` is missing, stop and tell the user Python 3.8+ is required.
+Run it with Bash as `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" --root "${CLAUDE_PROJECT_DIR}" <command>`. Every command prints JSON. `answer` and `apply` read plain text from stdin; pass it with a quoted heredoc (`<<'KEEL' … KEEL`) in the form shown below, one command per Bash call. Do not send JSON: Claude Code would ask the user before every such command. If `${CLAUDE_PLUGIN_ROOT}` is not expanded, use `${CLAUDE_SKILL_DIR}/../../scripts/setupctl.py`. If `python3` is missing, stop and tell the user Python 3.8+ is required.
 
 ## Hard rules
 - **Never write project files yourself.** All output goes through `plan` → user confirmation → `apply` (backups are automatic). The only file you may edit is a staged merge file under the staging dir, to resolve conflict markers. One exception: the **starter code** of section 3, written only inside the new part folders listed in `scaffold-plan.starter[*].path`, only as new files, after the user confirmed the scaffold.
@@ -29,7 +29,7 @@ Run it with Bash as `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" --root 
 ## 1. Start
 1. `version`, then `scan` (keep the JSON in mind: repos, stacks, docker, env files, existing config).
 2. Arguments:
-   - `--from <file> --yes` (non-interactive): `load-preset <file> --mode from`, `autofill`, then go to the plan step and apply with default decisions (`{}`); print the summary. No questions.
+   - `--from <file> --yes` (non-interactive): `load-preset <file> --mode from`, `autofill`, then go to the plan step and apply with default decisions (`</dev/null`); print the summary. No questions.
    - `--preset <file>`: `load-preset <file> --mode preset` (values become the recommended answers), then continue normally.
 3. **Language first** (skip with `--from`): `questions --phase language`. If the batch holds Q1 (fresh run, or the language was reset), ask **only Q1**, before anything else and before showing the scan summary. Pass its `ask` unchanged: it is in English on purpose, so anyone can choose. Record it at once with `answer --phase language` (Q1 only). From here on, use that language for every message, including the backup and resume questions below. If the user typed another language under Other, talk in it; generated docs then use English. If Q1 was answered in an earlier run, use the saved language (`status`/answers `lang`). Q2/Q3 come later in the normal phase loop.
 4. **Existing `.claude/` not made by keel** (`scan.pre_backup.suggested`): before anything else, ask (AskUserQuestion, header "Backup", in the user's language), mentioning the file count and any `existing_backups`:
@@ -58,16 +58,23 @@ Pick the next one with `next-phase` (`--include-deferred` when continuing; for a
 2. Otherwise, if `${CLAUDE_SKILL_DIR}/phases/<phase>.md` exists, Read it once: it says what to prepare (drafts, analyses, printed lists) **before** asking. Prepare only what the returned questions need. If `batch` is not empty: prepare what the phase guide asks for, then call AskUserQuestion with the list of `batch[*].ask`. If a batch entry has `explain` (e.g. the history storage choice), print it in full (it is markdown) right before the question, so the user can compare the options.
 3. Map the result back: for each batch entry, take the chosen label(s) or the user's free text, and any note the user added. Send
    ```
-   … answer --phase <id> <<'JSON'
-   {"answers": {"<id>": "<label or free text>", "<multi-id>": ["<label>", "<label>"]},
-    "notes": {"<id>": "<user note>"},
-    "texts": {"<text key>": "<markdown text>"}}
-   JSON
+   … answer --phase <id> <<'KEEL'
+   @@ answer <id>
+   <label or free text>
+   @@ choices <multi-id>
+   <label>
+   <label>
+   @@ note <id>
+   <user note>
+   @@ text <text key>
+   <markdown text, any number of lines>
+   @@ skip <id>
+   KEEL
    ```
-   If the user dismissed or skipped a question, put its id in `"skip": [...]` (the default is used and reported at the end). If they want to skip the rest of a phase: `autofill --phase <id>`.
+   Start every line at column 0. Use `answer` for one choice or free text, and `choices` (one label per line) for `multiSelect` questions. Leave out the sections you do not need. If the user dismissed or skipped a question, send `@@ skip <id>` (the default is used and reported at the end). If they want to skip the rest of a phase: `autofill --phase <id>`.
 4. The response contains the next `batch` and `pending_texts`. For each pending text:
    - the user chose a **draft** → send the draft you showed (apply their notes);
-   - the user chose **interview / enter in chat** → ask in one plain chat message for exactly what is needed, wait for the reply, then send it in `texts`.
+   - the user chose **interview / enter in chat** → ask in one plain chat message for exactly what is needed, wait for the reply, then send it as `@@ text <text key>`.
    Loop until `done: true`, then move to the next phase.
 
 ## 3. Scaffold (only when the repos phase answered Q10 = scaffold)
@@ -86,7 +93,7 @@ Q10 is offered when no repo has source code yet (no repo, or only README/docs). 
 
 ## 4. Complete from the source, review & write
 0. **Fill the gaps yourself.** Run `gaps`. It lists sections that are still empty although the source may hold the answer, links found in the source's documents, and facts not documented yet. Without asking new questions:
-   - look up what is missing (documents first, then code; `explorer`-style searches in parallel for several repos) and send it with `answer --phase <phase>` in `texts`, using the listed `text_key`;
+   - look up what is missing (documents first, then code; `explorer`-style searches in parallel for several repos) and send it with `answer --phase <phase>` as `@@ text <text_key>`;
    - write only what the source supports, naming the file it came from when that helps. Leave the rest empty; never invent, and never overrule a "no"/"none" answer;
    - run `gaps` once more, then mention in the review what was completed automatically.
    Tool versions, key libraries, extra commands, env samples, migrations, API specs, CI and compose services are rendered into `CONTEXT.md` by the helper itself.
@@ -101,7 +108,7 @@ Q10 is offered when no repo has source code yet (no repo, or only README/docs). 
 3. For each entry of `needs_decision`, ask (≤4 per AskUserQuestion call) with its `options`:
    `keep` = keep my version · `new` = use the new version · `merge` = 3-way merge (if `merge_clean` is false, Read the staged file `<staging>/merged/<dest>`, show the conflicts, resolve them with the user and Edit that staged file so no `<<<<<<<` markers remain) · `rename` = install ours as `pk-<name>` · `skip` · `replace` (a backup is made).
 4. Final confirmation (AskUserQuestion): **Write files** (Recommended) / **Edit a phase** (back to step 2 with `phase-reset`) / **Cancel** (nothing written; answers are kept for next time).
-5. `apply --staging <dir>` with stdin `{"<dest>": "<decision>", …}`. If it reports stale files, run `plan` again.
+5. `apply --staging <dir>` with one `<decision> <dest>` per line on stdin (`<<'KEEL' … KEEL`), only for the files the user decided on. With no decisions, use `</dev/null`: the defaults apply. If it reports stale files, run `plan` again.
 
 ## 5. After writing
 0. **Tidy** (post action `tidy`): the user already approved it in the review, so run `tidy --auto` right after a successful `apply`, without another question. History is imported into `.claude/data/history.db` and read back; then the imported files and integrated documents are removed, each copied to `.claude/.backup/<timestamp>/` first.

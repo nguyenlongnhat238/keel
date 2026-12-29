@@ -7,7 +7,7 @@
   - the status flow (e.g. `To Do → In Progress → Review → Testing → Done`);
   - who moves tickets: the user or Claude, which always asks first.
   
-  Send the answer as Markdown in `texts["tickets.details"]`.
+  Send the answer as Markdown in `@@ text tickets.details`.
 - **Q21 (MCP)**: the helper writes the official remote MCP servers into `.mcp.json`, with OAuth and no token in the file:
   - Atlassian: `https://mcp.atlassian.com/v2/mcp`
   - GitLab: `https://<host>/api/v4/mcp`

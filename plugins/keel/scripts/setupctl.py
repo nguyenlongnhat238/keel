@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """setupctl — deterministic backend for /keel:setup, /keel:setup-reset, /keel:setup-status.
 
-All commands print JSON. Commands that take structured input read JSON from stdin.
+All commands print JSON. Commands that take structured input read it from stdin, as plain text (see _answers and
+_decisions) or as JSON. Plain text is what the skills use: Claude Code asks before running any command that contains {".
 Usage: python3 setupctl.py <command> [--root DIR] [options]
 """
 import argparse
 import json
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -17,14 +19,63 @@ from keel.state import load_answers, load_state, save_answers, state_exists  # n
 from keel.util import emit, plugin_version  # noqa: E402
 
 
-def _stdin_json():
+KINDS = {"answer": "answers", "choices": "answers", "note": "notes", "text": "texts", "skip": "skip"}
+MARKER = re.compile(r"^@@ ([A-Za-z]+) (.+?)\s*$")
+DECISIONS = ("keep", "new", "merge", "rename", "skip", "replace")
+
+
+def _stdin(parse):
     data = sys.stdin.read()
     if not data.strip():
         return {}
+    if not data.lstrip().startswith("{"):
+        return parse(data)
     try:
         return json.loads(data)
     except json.JSONDecodeError as e:
         raise SystemExit(f"stdin is not valid JSON: {e}")
+
+
+def _answers(data):
+    """Sections `@@ answer|choices|note|text <id>` followed by their content, and `@@ skip <id>`.
+    choices = one label per line, for questions with several answers."""
+    out, sections = {}, []
+    for line in data.splitlines():
+        m = MARKER.match(line)
+        if m and m.group(1) not in KINDS:
+            raise SystemExit(f"stdin: unknown section '{line}'; use one of: {', '.join(KINDS)}")
+        if m:
+            sections.append((m.group(1), m.group(2), []))
+        elif sections:
+            sections[-1][2].append(line)
+        elif line.strip():
+            raise SystemExit("stdin: expected a line like '@@ answer <id>' first")
+    for kind, key, lines in sections:
+        body = "\n".join(lines).strip("\n")
+        if kind == "skip":
+            if body.strip():
+                raise SystemExit(f"stdin: '@@ skip {key}' takes no content")
+            out.setdefault("skip", []).append(key)
+            continue
+        if kind in ("answer", "choices") and not body.strip():
+            raise SystemExit(f"stdin: '@@ {kind} {key}' is empty; use '@@ skip {key}' for the default")
+        group = out.setdefault(KINDS[kind], {})
+        if key in group:
+            raise SystemExit(f"stdin: {key} is given twice")
+        group[key] = [x.strip() for x in lines if x.strip()] if kind == "choices" else body
+    return out
+
+
+def _decisions(data):
+    """One `<decision> <file>` per line."""
+    out = {}
+    for line in data.splitlines():
+        if line.strip():
+            word, _, dest = line.strip().partition(" ")
+            if word not in DECISIONS or not dest.strip():
+                raise SystemExit(f"stdin: '{line}' is not '<decision> <file>'; decisions: {', '.join(DECISIONS)}")
+            out[dest.strip()] = word
+    return out
 
 
 def main(argv=None):
@@ -61,7 +112,7 @@ def main(argv=None):
     sp.add_argument("--include-deferred", action="store_true")
     sp = sub.add_parser("questions")
     sp.add_argument("--phase", required=True)
-    sp = sub.add_parser("answer", help="stdin: {answers:{qid:label}, notes:{}, texts:{key:text}, skip:[qid]}")
+    sp = sub.add_parser("answer", help="stdin: @@ sections, or {answers:{qid:label}, notes:{}, texts:{key:text}, skip:[qid]}")
     sp.add_argument("--phase", required=True)
     sp = sub.add_parser("set-lang")
     sp.add_argument("lang", choices=["vi", "en"])
@@ -72,7 +123,7 @@ def main(argv=None):
     sp.add_argument("--phase", nargs="*")
     sp = sub.add_parser("plan")
     sp.add_argument("--out")
-    sp = sub.add_parser("apply", help="stdin: {dest: keep|new|merge|rename|skip|replace}")
+    sp = sub.add_parser("apply", help="stdin: lines `keep|new|merge|rename|skip|replace <file>`, or {file: decision}")
     sp.add_argument("--staging", required=True)
     sp = sub.add_parser("reset")
     sp.add_argument("--yes", action="store_true", help="actually delete (default: dry run)")
@@ -176,7 +227,7 @@ def main(argv=None):
     if a.cmd == "questions":
         return emit(questions.next_batch(root, sc, a.phase))
     if a.cmd == "answer":
-        return emit(questions.record_answers(root, sc, a.phase, _stdin_json()))
+        return emit(questions.record_answers(root, sc, a.phase, _stdin(_answers)))
     if a.cmd == "set-lang":
         ans = load_answers(root)
         ans["lang"] = a.lang
@@ -195,7 +246,7 @@ def main(argv=None):
             c.pop("contributions", None)
         return emit(res)
     if a.cmd == "apply":
-        return emit(ops.apply(root, a.staging, _stdin_json()))
+        return emit(ops.apply(root, a.staging, _stdin(_decisions)))
     if a.cmd == "reset":
         return emit(ops.reset(root, a.include_workdata, dry_run=not a.yes))
     if a.cmd == "backups":

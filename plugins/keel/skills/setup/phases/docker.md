@@ -2,7 +2,7 @@
 
 If docker files were detected, read the compose file(s) before asking: services, ports, volumes, `depends_on` and profiles. Never read `.env` files they reference.
 
-When the answer is "yes", draft the command table for `DOCKER.md` and send it as `texts["docker.commands"]` (Markdown):
+When the answer is "yes", draft the command table for `DOCKER.md` and send it as `@@ text docker.commands` (Markdown):
 - **Life cycle**: up, down, restart one service, rebuild.
 - **Observation**: ps, logs per service.
 - **Shell**: `exec <service> sh` (or `bash`).

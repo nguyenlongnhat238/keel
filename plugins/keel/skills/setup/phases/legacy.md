@@ -26,10 +26,10 @@ Goal: never lose what the team already taught Claude (or another assistant). Com
 5. Then ask the batch.
 
 ## After the answers
-- **L1 = other path**: if the user typed a path in Other, it is already stored. Otherwise ask for it in one message and send it as `texts["legacy.paths"]` (comma-separated, relative to the root or absolute). Then run `legacy` again and do step 3–4 for the new source.
+- **L1 = other path**: if the user typed a path in Other, it is already stored. Otherwise ask for it in one message and send it as `@@ text legacy.paths` (comma-separated, relative to the root or absolute). Then run `legacy` again and do step 3–4 for the new source.
 - **Documents inside `.claude/`**: see "Integrating the user's own .claude documents" in `context.md`. Rules (`rules/*.md`) can be integrated the same way, into `common-conventions.md` or a repo's conventions file. A rule that fits nowhere stays where it is.
 - **L2 (carry over)**: files are copied as-is into `.claude/`, only where keel has no file of the same name, and they are never overwritten on later runs. WORKLOG replaces the empty template. Permissions are merged, with keel's ask/deny still winning.
-- **L3 = save** → send `texts["legacy.notes"]`. It goes into CONTEXT.md under "Notes & history". Keep it ≤30 lines with the two lists below, and skip anything that a later phase will place better: project summary, glossary, conventions and docker commands go there.
+- **L3 = save** → send `@@ text legacy.notes`. It goes into CONTEXT.md under "Notes & history". Keep it ≤30 lines with the two lists below, and skip anything that a later phase will place better: project summary, glossary, conventions and docker commands go there.
   - Key notes and gotchas, each with its source.
   - History highlights, as `- YYYY-MM-DD: what/why`.
 

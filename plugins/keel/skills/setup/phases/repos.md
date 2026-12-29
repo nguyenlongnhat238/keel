@@ -2,7 +2,7 @@
 
 ## Existing repositories
 - **Q8 (role per repo)**: the options are already ordered by the detected stack. Ask all repos in one call when there are ≤4.
-- **Q8r (relations)**, only with 2+ repos: before asking, draft 2–6 lines on how the repos relate, from evidence such as API base URLs in env templates or config, shared packages, docker-compose `depends_on`, and proxy configs. Print the draft, then ask. Send the result as `texts["repos.relations"]`.
+- **Q8r (relations)**, only with 2+ repos: before asking, draft 2–6 lines on how the repos relate, from evidence such as API base URLs in env templates or config, shared packages, docker-compose `depends_on`, and proxy configs. Print the draft, then ask. Send the result as `@@ text repos.relations`.
 - **Q9 (conventions)**: if the answer is "analyse":
   1. For every repo, launch an `Explore`/`explorer` subagent in parallel. Give it the repo path and the `convention_hints` from `${CLAUDE_PLUGIN_ROOT}/templates/stacks/<stack>.json`. Ask it to report, with file:line evidence:
      - folder structure
@@ -14,11 +14,11 @@
      - import style
      - anything unusual
   2. Turn each report into a convention document of 25–60 lines, written in the `.claude` language. Use the sections `## Structure`, `## Naming`, `## Patterns`, `## Errors & validation`, `## Tests`, `## Lint & format`, `## Do / Don't`. Write rules, not observations ("Put new modules under `src/modules/<name>/`").
-  3. Show the documents, at most 2 per message, and ask per repo with AskUserQuestion. Use header = repo name and the options "Use" (Recommended) and "Adjust" (the user adds notes). Then send `texts["repos.<id>.conventions"]`.
+  3. Show the documents, at most 2 per message, and ask per repo with AskUserQuestion. Use header = repo name and the options "Use" (Recommended) and "Adjust" (the user adds notes). Then send `@@ text repos.<id>.conventions`.
 - **Q11 (commands)**: if the user typed custom commands, they arrive as free text such as `build=...; test=...`, which the helper parses.
 
 ## No source code yet (Q10: no repo, or only empty repos)
-- **"Enter conventions"**: ask in chat for a shared convention or one per planned repo, then send `texts["conventions.common"]`.
+- **"Enter conventions"**: ask in chat for a shared convention or one per planned repo, then send `@@ text conventions.common`.
 - **"Plan & set up source"**: the helper asks layout and parts, then per part: language (backend only; Other accepts .NET, PHP…), framework, folder name, package manager, runtime version, framework version, structure, test, lint, ORM, database (backend), API style, auth (backend), extra libraries (multi-select; Other = more package names, comma-separated), then Docker once. Before the libraries question, print one line per suggested library (name: what it is for). If the user picks Other for a framework, say no generator exists for it and that part must be scaffolded by hand.
 - Supported generators: Django, FastAPI, Flask, NestJS, Express, Next.js, React (Vite), Vue (Vite), plus Spring Boot, .NET, Go, Laravel, Flutter and generic Node/Python (fewer options).
 - After the scaffold questions, follow section 3 of the main skill (`scaffold-plan` → confirm → run → starter code → commit → `scan`). Then ask the convention questions for the new repos.
