@@ -1429,6 +1429,54 @@ class TidyTest(unittest.TestCase):
     def cli(self, *args):
         return subprocess.run([sys.executable, str(MEMDB), "--project", str(self.root), *args], capture_output=True, text=True, check=True).stdout
 
+    def test_references_to_removed_files_are_reported(self):
+        write = {"plans/2026-01-01-a.md": "# A\n", "backlog/README.md": "# Backlog\n\nSave under `.claude/plans/`.\nOld: [a](../plans/2026-01-01-a.md)\n",
+                 "skills/x/SKILL.md": "---\nname: x\n---\nSee plans/2026-01-01-a.md and @.claude/spec.md\nsrc/.claude/plans/ and "
+                                      "https://x.example/.claude/plans/ and docs/plans/ and memories/plans/worklog are other things\n",
+                 "settings.json": json.dumps({"permissions": {"allow": ["Edit(.claude/plans/**)"]}}, indent=2),
+                 "settings.local.json": '{"x": ".claude/plans/"}', "data/n.md": ".claude/plans/\n", ".cache/n.md": ".claude/plans/\n"}
+        for f, t in write.items():
+            p = self.root / ".claude" / f
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(t)
+        (self.root / "CLAUDE.md").write_text("# Mine\n\nPlans live in .claude/plans.\nThe worklog is $CLAUDE_PROJECT_DIR/.claude/WORKLOG.md\n")
+        ctl(self.root, "pre-backup", "--yes")
+        want = {(".claude/backlog/README.md", 3, ".claude/plans"), (".claude/backlog/README.md", 4, ".claude/plans/2026-01-01-a.md"),
+                (".claude/skills/x/SKILL.md", 4, ".claude/plans/2026-01-01-a.md"), (".claude/skills/x/SKILL.md", 4, ".claude/spec.md"),
+                ("CLAUDE.md", "Plans live in .claude/plans.", ".claude/plans"),
+                ("CLAUDE.md", "The worklog is $CLAUDE_PROJECT_DIR/.claude/WORKLOG.md", ".claude/WORKLOG.md"),
+                (".claude/settings.json", '"Edit(.claude/plans/**)"', ".claude/plans")}
+
+        def seen(refs):  # keel adds lines to CLAUDE.md and settings.json, so compare the text of the line there
+            out = set()
+            for r in refs:
+                text = (self.root / r["file"]).read_text().splitlines()[r["line"] - 1].strip().rstrip(",")
+                out.add((r["file"], text if r["file"] in ("CLAUDE.md", ".claude/settings.json") else r["line"], r["path"]))
+            return out
+        plan = db_setup(self.root, self.MAP)                                  # before the user approves
+        before = {(r["file"], r["path"]) for r in plan["tidy"]["stale_references"]}
+        self.assertEqual(before, {(f, p) for f, _, p in want})
+        self.assertTrue(ctl(self.root, "apply", "--staging", plan["staging"], stdin="")["ok"])
+        res = ctl(self.root, "tidy", "--auto")
+        self.assertIn(".claude/plans", res["removed_dirs"])
+        self.assertEqual(seen(res["stale_references"]), want)                 # none of keel's own sentences
+        spec = next(r for r in res["stale_references"] if r["path"] == ".claude/spec.md")
+        self.assertEqual(spec["now"], ".claude/docs/source/spec.md")
+        self.assertEqual((self.root / ".claude/backlog/README.md").read_text(), write["backlog/README.md"])   # report only
+        warn = [w for w in ctl(self.root, "validate")["warnings"] if "backlog/README.md:3" in w]
+        self.assertEqual(len(warn), 1)
+        (self.root / ".claude/backlog/README.md").write_text("fixed\n")
+        self.assertFalse([w for w in ctl(self.root, "validate")["warnings"] if "backlog" in w])
+
+    def test_text_the_user_typed_counts_as_theirs(self):
+        """keel's own 'do not create .claude/plans' is fine; the same path in a text the user gave is not."""
+        for f in ("memories/2026-01-02_1000-timer.md", "memories/img.png", "WORKLOG.md", "CONTEXT.md"):
+            (self.root / ".claude" / f).unlink()
+        ctl(self.root, "answer", "--phase", "language", stdin="@@ answer Q1\nEnglish\n")
+        ctl(self.root, "answer", "--phase", "context", stdin="@@ text context.summary\nA shop.\nWe keep plans in .claude/plan/\n")
+        refs = db_setup(self.root)["tidy"]["stale_references"]
+        self.assertEqual({(r["file"], r["path"]) for r in refs}, {(".claude/CONTEXT.md", ".claude/plan")})
+
     def test_auto_with_backup(self):
         ctl(self.root, "pre-backup", "--yes")
         plan = db_setup(self.root, self.MAP)

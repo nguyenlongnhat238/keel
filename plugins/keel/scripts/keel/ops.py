@@ -1229,6 +1229,11 @@ def validate(root, scan):
         for imp in re.findall(r"(?:^|\s)@([\w./-]+\.md)\b", text):
             if not (md.parent / imp).is_file():
                 problems.append(f"{md.relative_to(root)}: @{imp} does not exist")
+    refs = tidy.unfixed_references(root, load_state(root))
+    for r in refs[:10]:
+        warnings.append(f"{r['file']}:{r['line']}: still points to {r['path']}, which the clean-up removed")
+    if len(refs) > 10:
+        warnings.append(f"… and {len(refs) - 10} more references to files the clean-up removed")
     if (root / ".claude/codemap/codemap.py").is_file() and not _codemap().find_graphify():
         warnings.append("code map: graphify is not installed on this machine, so lookups use text search only "
                         f"(uv tool install graphifyy=={_codemap().TESTED_GRAPHIFY})")
