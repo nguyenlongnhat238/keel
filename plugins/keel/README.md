@@ -1,9 +1,38 @@
 # keel
 
-Install:
+keel sets up Claude Code for a project. `/keel:setup` scans one or several git repositories under a folder, asks grouped questions and writes a reviewed `.claude/` setup: `CLAUDE.md`, rules, permissions, security hooks, subagents, skills and a searchable work history. It is for developers and teams who want the same careful setup in every project. Questions and docs come in English or Vietnamese.
+
+## Requirements
+
+Claude Code, Python 3.8+ (standard library only) and git. [gitleaks](https://github.com/gitleaks/gitleaks) is optional; without it a built-in secret scanner runs.
+
+## Install
 
 ```
-/plugin install keel --marketplace nguyenlongnhat238/keel
+/plugin marketplace add nguyenlongnhat238/keel
+/plugin install keel@keel
 ```
 
-See the [repository README](../../README.md) for usage. Commands: `/keel:setup`, `/keel:setup-status`, `/keel:setup-reset`.
+- `/keel:setup`: create, continue, edit or upgrade the setup
+- `/keel:setup-status`: read-only state, validation and backups
+- `/keel:setup-reset`: remove what setup generated, or restore a backup
+
+## What it runs, reads and writes
+
+- **Runs:** a local Python helper and git. Your answers are saved in `.claude/setup/` as you go; generated files are written only after you confirm.
+- **Writes:** `.claude/`, `CLAUDE.md`, `.mcp.json` and git ignore entries in the project; with your approval also local git config, branches and a pre-commit hook. Changed files are first copied to `.claude/.backup/<timestamp>/`.
+- **Permissions:** merges allow, ask and deny rules into `.claude/settings.json` and keeps yours. Push, merge requests and `sudo` always ask.
+- **Hooks (project level):** env-file guard and secret scan before tool calls; optionally session summary, ticket and history lookup, and a worklog reminder.
+- **`keel-memory`:** an optional local stdio MCP server over your project history, pre-approved in the project settings. No network; `/view-history` opens a read-only page on `127.0.0.1`.
+- **Reads outside the project:** the folder-trust flag in `~/.claude.json`, and installed marketplaces when you import a skill.
+- **Network, only if you choose it:** package downloads when scaffolding a new app (npm, uv, Composer and similar), plugin or skill downloads, the optional graphify tool, and remote MCP servers for Jira, GitLab, GitHub, Linear or Trello.
+
+keel sends no telemetry.
+
+## Limits
+
+The hooks block common ways of reading `.env` values and committing secrets. They reduce risk but are not a sandbox: scripts, shell variables or encoded commands can get past them.
+
+## License
+
+MIT. Bundled skills keep their own licenses: [mattpocock/skills](https://github.com/mattpocock/skills) (MIT), [obra/superpowers](https://github.com/obra/superpowers) (MIT) and Anthropic's [frontend-design](https://github.com/anthropics/claude-plugins-official) (Apache-2.0).

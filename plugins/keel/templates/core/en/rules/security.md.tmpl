@@ -5,7 +5,7 @@
 - You may only view **key names**, using: `.claude/hooks/env-keys.sh <file>`.
 - Do not `cat`/`less`/`grep`/`source`/`cp` env files, and do not print environment variables (`env`, `printenv`) to look for secrets.
 - `.claude/settings.local.json` holds personal info/tokens: do not read it, do not commit it.
-- The `PreToolUse` hook (`.claude/hooks/env_guard.py`) blocks the actions above. **If blocked, do not try to work around it**; ask the user.
+- The `PreToolUse` hook (`.claude/hooks/env_guard.py`) blocks the usual ways of reading these files, including recursive searches that would print them (leave env files out with `--exclude='.env*' --exclude='*.env'`). It is a safety net, not a sandbox: the rules above hold even when a command gets through. **If blocked, do not try to work around it**; ask the user.
 
 ## Do not leak secrets
 - Before `git commit`/`git push`, the hook `.claude/hooks/secret_scan.py` scans the diff (using gitleaks if available, otherwise regex).

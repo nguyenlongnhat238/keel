@@ -27,7 +27,7 @@ Quan hệ giữa các repo: xem mục "Repository" trong `.claude/CONTEXT.md`.
 {{/if}}
 
 ## Bảo mật (bắt buộc)
-- **Không đọc giá trị trong `.env`**: chỉ xem tên key bằng `.claude/hooks/env-keys.sh <file>`. Hook sẽ chặn mọi cách đọc khác.
+- **Không đọc giá trị trong `.env`**: chỉ xem tên key bằng `.claude/hooks/env-keys.sh <file>`. Hook chặn các cách đọc thông thường; đây là lớp giảm rủi ro, không phải sandbox, nên lệnh nào lọt qua hook thì vẫn không được dùng.
 - **Không commit/push secret**: hook quét secret trước `git commit`/`git push`. Nếu bị chặn thì dừng lại và báo người dùng, không tìm cách lách.
 - `sudo`, `git push`, tạo MR/PR: **luôn hỏi trước**.
 {{#if security.no_ai}}
