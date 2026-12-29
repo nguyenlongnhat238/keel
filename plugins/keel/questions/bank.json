@@ -1635,8 +1635,8 @@
                 "en": "Later"
               },
               "desc": {
-                "vi": "Bổ sung vào <repo>/CLAUDE.md sau (Other: build=…; test=…; lint=…)",
-                "en": "Fill in later (Other: build=…; test=…; lint=…)"
+                "vi": "Bổ sung vào <repo>/CLAUDE.md sau (Other: build=…; test=…; lint=…; `test=` để trống nghĩa là không có lệnh đó)",
+                "en": "Fill in later (Other: build=…; test=…; lint=…; an empty `test=` means there is no such command)"
               }
             }
           ],

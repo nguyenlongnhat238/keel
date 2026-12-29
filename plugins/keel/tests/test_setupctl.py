@@ -506,6 +506,61 @@ class AnswerAgainTest(unittest.TestCase):
         self.assertEqual(a["notes"]["Q29d"], "keep")
 
 
+class RepoCommandsTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def site(self, name, **scripts):
+        root = self.tmp / name
+        (root / "site").mkdir(parents=True)
+        (root / "site/package.json").write_text(json.dumps({"dependencies": {"express": "4"}, "scripts": scripts}))
+        (root / "site/package-lock.json").write_text("{}")
+        sh(*GIT, "init", "-q", cwd=root / "site")
+        return root
+
+    def staged(self, root, answer):
+        ctl(root, "answer", "--phase", "language", stdin="@@ answer Q1\nEnglish\n")
+        ctl(root, "answer", "--phase", "repos", stdin=f"@@ answer Q11@site\n{answer}\n")
+        ctl(root, "autofill")
+        out = Path(ctl(root, "plan", "--out", str(self.tmp / "stage" / root.name))["staging"]) / "files"
+        return {p: (out / p).read_text() for p in ("CLAUDE.md", "site/CLAUDE.md", ".claude/CONTEXT.md")}
+
+    def test_npm_placeholder_is_not_a_test_command(self):
+        fakes = ['echo "No test specified" && exit 0', 'echo "Error: no test specified" && exit 1', "echo 'no test specified'",
+                 'echo \\"Error: no test specified\\" && exit 1']
+        for i, fake in enumerate(fakes):
+            root = self.site(f"p{i}", test=fake, lint="eslint .")
+            repo = ctl(root, "scan")["repos"][0]
+            self.assertEqual(repo["commands"], {"install": "npm install", "lint": "npm run lint"}, fake)
+        for real in ("jest", 'echo "no test specified" && jest', "echo start; vitest run"):
+            i += 1
+            repo = ctl(self.site(f"p{i}", test=real), "scan")["repos"][0]
+            self.assertEqual(repo["commands"], {"install": "npm install", "test": "npm test"}, real)
+
+    def test_placeholder_never_reaches_the_documents(self):
+        root = self.site("p", test='echo "No test specified" && exit 0', build="b", lint="l")
+        files = self.staged(root, "dev=npm start; build=npm run build; lint=npm run lint")
+        for name, text in files.items():
+            self.assertNotRegex(text, r"npm test|run test\b", name)
+        self.assertIn("| `npm run lint` |", files["CLAUDE.md"])
+        self.assertIn("`npm start`", files["site/CLAUDE.md"])
+
+    def test_empty_value_removes_a_detected_command(self):
+        for i, word in enumerate(("", " ", "none")):
+            files = self.staged(self.site(f"p{i}", test="jest", build="b", lint="l"), f"test={word}; dev=npm start")
+            self.assertNotRegex(files["site/CLAUDE.md"], r"\| test \||``|none", word)
+            self.assertIn("| build | `npm run build` |", files["site/CLAUDE.md"])
+            self.assertIn("| `npm run lint` |", files["CLAUDE.md"])
+
+    def test_one_custom_command_keeps_the_detected_ones(self):
+        text = self.staged(self.site("p", test="jest", build="b", lint="l"), "test=make t")["site/CLAUDE.md"]
+        for cmd in ("make t", "npm run build", "npm run lint"):
+            self.assertIn(f"`{cmd}`", text)
+
+
 class RootRepoTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())

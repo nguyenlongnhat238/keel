@@ -127,13 +127,21 @@ def fill(cmd, pm):
     return cmd.replace("{{pm}}", pm or "").replace("{{pmx}}", pmx(pm))
 
 
+# the default test script of `npm init`: it runs nothing, and with `exit 0` it even looks like a passing test
+PLACEHOLDER = re.compile(r"""^\s*echo\s+[\\"']*[^"'&|;]*\bno tests? specified\b[^"'&|;]*[\\"']*\s*(?:(?:&&|;)\s*exit\s+\d+)?\s*$""", re.I)
+
+
+def package_scripts(repo):
+    return {k: v for k, v in _pkg_deps(repo)[1].items() if not PLACEHOLDER.match(str(v))}
+
+
 def repo_commands(repo, stack, pm):
     cmds = {}
     if stack:
         for k, v in (stack.get("commands") or {}).items():
             cmds[k] = fill(v, pm)
-    _, scripts = _pkg_deps(repo)
-    if scripts:
+    scripts = package_scripts(repo)
+    if _pkg_deps(repo)[1]:
         runner = pm or "npm"
         for k in ("dev", "build", "test", "lint", "format"):
             if k in scripts:

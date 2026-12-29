@@ -15,7 +15,7 @@
      - anything unusual
   2. Turn each report into a convention document of 25–60 lines, written in the `.claude` language. Use the sections `## Structure`, `## Naming`, `## Patterns`, `## Errors & validation`, `## Tests`, `## Lint & format`, `## Do / Don't`. Write rules, not observations ("Put new modules under `src/modules/<name>/`").
   3. Show the documents, at most 2 per message, and ask per repo with AskUserQuestion. Use header = repo name and the options "Use" (Recommended) and "Adjust" (the user adds notes). Then send `@@ text repos.<id>.conventions`.
-- **Q11 (commands)**: if the user typed custom commands, they arrive as free text such as `build=...; test=...`, which the helper parses.
+- **Q11 (commands)**: if the user typed custom commands, they arrive as free text such as `build=...; test=...`, which the helper parses. Keys that are not mentioned keep the detected command; an empty value (`test=`) says the repo has no such command. npm's placeholder script ("no test specified") is not reported as a test command: say the repo has no tests instead of suggesting `npm test`.
 
 ## No source code yet (Q10: no repo, or only empty repos)
 - **"Enter conventions"**: ask in chat for a shared convention or one per planned repo, then send `@@ text conventions.common`.

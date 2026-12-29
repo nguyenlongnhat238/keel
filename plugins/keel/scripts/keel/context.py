@@ -259,6 +259,7 @@ def build_context(scan, answers):
         cmds = {} if vals.get(f"repos.{rid}.commands_mode") == "later" else dict(r.get("commands") or {})
         if vals.get(f"repos.{rid}.commands_mode", "custom") == "custom":  # not a leftover of an earlier answer
             cmds.update(parse_kv(vals.get(f"repos.{rid}.commands_custom")))
+        cmds = {k: v for k, v in cmds.items() if v and v.lower() not in ("none", "không", "-")}  # `test=`: no such command
         conv = vals.get(f"repos.{rid}.conventions")
         path = r["path"]
         repos.append(dict(r, **{

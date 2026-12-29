@@ -9,7 +9,7 @@ import os
 import re
 from pathlib import Path
 
-from .scan import read_json_safe
+from .scan import package_scripts, read_json_safe
 from .util import read_text
 
 SAMPLE_ENV = re.compile(r"^(\.env\.(example|sample|template|dist)|env\.example|example\.env)$")
@@ -106,7 +106,7 @@ def _commands(repo, known):
     out += [f"just {t}" for t in dict.fromkeys(re.findall(r"(?m)^([A-Za-z][\w-]*)(?:\s+[^:=\n]*)?:(?!=)", just))]
     pkg = read_json_safe(repo / "package.json")
     if isinstance(pkg, dict):
-        out += [f"run {s}" for s in (pkg.get("scripts") or {}) if s not in known and not re.match(r"^(pre|post)", s)]
+        out += [f"run {s}" for s in package_scripts(repo) if s not in known and not re.match(r"^(pre|post)", s)]
     return out[:25]
 
 
