@@ -416,6 +416,96 @@ class TicketMcpTest(unittest.TestCase):
         self.assertIn("Q21", [b["id"] for b in q["batch"]])
 
 
+class AnswerAgainTest(unittest.TestCase):
+    """Answering a question again replaces the whole answer: options, the text under Other and the note."""
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.root = self.tmp / "p"
+        make_multi(self.root)
+        self.answer("language", "@@ answer Q1\nEnglish\n")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def answer(self, phase, text):
+        r = ctl(self.root, "answer", "--phase", phase, stdin=text)
+        self.assertNotIn("errors", r)
+        return r
+
+    def saved(self):
+        return json.loads((self.root / ".claude/setup/answers.json").read_text())
+
+    def ask_again(self, phase, qid):
+        ctl(self.root, "phase-reset", "--phase", phase)
+        return next(b for b in ctl(self.root, "questions", "--phase", phase)["batch"] if b["id"] == qid)
+
+    def test_other_and_note_are_replaced(self):
+        self.answer("security", "@@ choices Q25\nAllow: safe reads\nask Bash(foo *)\n@@ note Q25\nbecause of foo\n")
+        a = self.saved()
+        self.assertEqual((a["values"]["security.custom_rules"], a["notes"]["Q25"]), ("ask Bash(foo *)", "because of foo"))
+        b = self.ask_again("security", "Q25")
+        self.assertIn("ask Bash(foo *)", b["ask"]["question"])               # nothing is lost without the user seeing it
+        self.assertEqual((b["saved_other"], b["saved_note"]), ("ask Bash(foo *)", "because of foo"))
+        r = self.answer("security", "@@ choices Q25\nAllow: safe reads\n@@ note Q25\n")
+        self.assertEqual(r["dropped"], [{"id": "Q25", "other": "ask Bash(foo *)", "note": "because of foo"}])
+        a = self.saved()
+        self.assertNotIn("security.custom_rules", a["values"])
+        self.assertNotIn("Q25", {**a["custom"], **a["notes"]})
+        ctl(self.root, "autofill")
+        plan = ctl(self.root, "plan", "--out", str(self.tmp / "s"))
+        self.assertNotIn("foo", (Path(plan["staging"]) / "files/.claude/settings.json").read_text())
+
+    def test_skipping_keeps_the_previous_answer(self):
+        self.answer("security", "@@ choices Q25\nAllow: safe reads\nask Bash(foo *)\n@@ note Q25\nn\n")
+        ctl(self.root, "phase-reset", "--phase", "security")
+        self.answer("security", "@@ skip Q25\n")
+        a = self.saved()
+        self.assertEqual((a["values"]["security.custom_rules"], a["notes"]["Q25"]), ("ask Bash(foo *)", "n"))
+
+    def test_only_other_replaces_the_options(self):
+        self.answer("tickets", "@@ choices Q20\nGitLab Issues\n")
+        ctl(self.root, "phase-reset", "--phase", "tickets")
+        self.answer("tickets", "@@ choices Q20\nTrello\n")
+        v = self.saved()["values"]
+        self.assertEqual((v["tickets.platforms"], v["tickets.other"]), ([], "Trello"))
+
+    def test_repo_commands(self):
+        self.answer("repos", "@@ answer Q11@backend\ntest=make t\n")
+        ctl(self.root, "autofill")
+        ctl(self.root, "phase-reset", "--phase", "repos")
+        self.answer("repos", "@@ answer Q11@backend\nUse detected\n")
+        self.assertNotIn("repos.backend.commands_custom", self.saved()["values"])
+
+        def commands():
+            plan = ctl(self.root, "plan", "--out", str(self.tmp / "s"))
+            return (Path(plan["staging"]) / "files/backend/CLAUDE.md").read_text()
+        self.assertNotIn("make t", commands())
+        p = self.root / ".claude/setup/answers.json"                         # left behind by 0.11.1
+        a = self.saved()
+        a["values"]["repos.backend.commands_custom"] = "test=make t"
+        p.write_text(json.dumps(a))
+        self.assertNotIn("make t", commands())
+
+    def test_text_collected_in_chat_is_not_an_other_value(self):
+        """context.links is both the Other target of Q5 and the text asked for in chat."""
+        self.answer("context", "@@ text context.links\n- [a](https://a.example)\n@@ answer Q5\nLater\n")
+        ctl(self.root, "phase-reset", "--phase", "context")
+        self.answer("context", "@@ answer Q5\nLater\n")
+        self.assertIn("a.example", self.saved()["values"]["context.links"])
+
+    def test_new_options_after_an_upgrade_keep_the_rest(self):
+        self.answer("agents", "@@ answer Q29\nUse suggested table\n")
+        self.answer("agents", "@@ choices Q29d\ndebugger\n@@ note Q29d\nkeep\n")
+        p = self.root / ".claude/setup/answers.json"
+        a = self.saved()
+        a["offered"]["Q29d"] = [x for x in a["offered"]["Q29d"] if x != "upgrade-engineer"]   # as if it was added later
+        p.write_text(json.dumps(a))
+        self.answer("agents", "@@ choices Q29d\nupgrade-engineer\n")
+        a = self.saved()
+        self.assertEqual(sorted(a["values"]["agents.dev"]), ["debugger", "upgrade-engineer"])
+        self.assertEqual(a["notes"]["Q29d"], "keep")
+
+
 class RootRepoTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())

@@ -448,6 +448,15 @@ def per_repo_text_missing(q, answers, scan):
     return out
 
 
+def saved_other(q, answers):
+    """The text typed under Other last time, which a new answer replaces. A key that is also filled in chat (needs_text)
+    counts only when it really came from Other."""
+    typed, to = answers["custom"].get(q["id"]), q.get("custom_to")
+    if not to or to == (q.get("needs_text") or {}).get("key"):
+        return typed
+    return answers["values"].get(to) or typed
+
+
 def next_batch(root, scan, pid, lang=None):
     bank = load_bank()
     answers = load_answers(root)
@@ -477,6 +486,14 @@ def next_batch(root, scan, pid, lang=None):
             continue
         used_keys.add(q["key"])
         entry = {"id": q["id"], "key": q["key"], "default": default, "ask": ask}
+        other, note = (None, None) if q.get("_only") else (saved_other(q, answers), answers["notes"].get(q["id"]))
+        if other:
+            entry["saved_other"] = other
+            short = other if len(other) <= 200 else other[:200] + "…"
+            ask["question"] += {"vi": f" (Other đang lưu: \"{short}\". Muốn giữ thì nhập lại ở Other.)",
+                                "en": f" (Saved under Other: \"{short}\". Type it again under Other to keep it.)"}[lang]
+        if note:
+            entry["saved_note"] = note
         if q.get("solo"):
             entry["solo"] = True
         if q.get("needs_text"):
@@ -521,7 +538,7 @@ def record_answers(root, scan, pid, payload):
     answers = load_answers(root)
     phase = get_phase(bank, pid)
     lang = answers.get("lang") or "vi"
-    errors = []
+    errors, dropped, notes = [], [], payload.get("notes") or {}
     for qid, raw in (payload.get("answers") or {}).items():
         q, item = _find_question(phase, scan, answers, qid)
         if not q:
@@ -530,12 +547,22 @@ def record_answers(root, scan, pid, payload):
         ctx = ctx_for(scan, answers, item)
         before = _offer(q, ctx, answers, lang)
         value, custom = map_answer(q, raw, ctx, lang, bank)
+        skipped = value is None and not custom  # the "Skip" option: the previous answer stays
         if q.get("opt_in"):
             value = before + [v for v in value or [] if v not in before]
-        elif value is None or value == []:
+        elif value is None or (value == [] and not (custom and q.get("custom_to"))):
             opts = build_options(q, ctx, lang)
             value = resolve_default(q, ctx, opts)
             answers["defaults_used"].append({"id": qid, "key": q["key"], "value": value})
+        if not q.get("_only") and not skipped:  # the new answer replaces the old one, its Other text and its note
+            old = {"other": saved_other(q, answers), "note": answers["notes"].get(qid)}
+            lost = {k: v for k, v in old.items() if v and v != {"other": custom, "note": notes.get(qid)}[k]}
+            if lost:
+                dropped.append({"id": qid, **lost})
+            if q.get("custom_to") and old["other"]:
+                answers["values"].pop(q["custom_to"], None)
+            answers["custom"].pop(qid, None)
+            answers["notes"].pop(qid, None)
         if custom and q.get("custom_to"):
             answers["values"][q["custom_to"]] = custom
             if not q.get("multiSelect") and value == custom:
@@ -549,9 +576,11 @@ def record_answers(root, scan, pid, payload):
             answers["lang"] = value
         elif q["key"] == "lang.chat":
             answers["lang"] = "en"
-    for qid, note in (payload.get("notes") or {}).items():
+    for qid, note in notes.items():
         if note:
             answers["notes"][qid] = note
+        else:
+            answers["notes"].pop(qid, None)
     for key, text in (payload.get("texts") or {}).items():
         answers["values"][key] = text
     for qid in payload.get("skip") or []:
@@ -577,6 +606,8 @@ def record_answers(root, scan, pid, payload):
     nxt["status"] = status
     if errors:
         nxt["errors"] = errors
+    if dropped:
+        nxt["dropped"] = dropped
     return nxt
 
 

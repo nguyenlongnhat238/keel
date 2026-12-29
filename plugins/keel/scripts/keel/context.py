@@ -257,7 +257,8 @@ def build_context(scan, answers):
         else:
             role_label = ROLE_LABELS[lang][role]
         cmds = {} if vals.get(f"repos.{rid}.commands_mode") == "later" else dict(r.get("commands") or {})
-        cmds.update(parse_kv(vals.get(f"repos.{rid}.commands_custom")))
+        if vals.get(f"repos.{rid}.commands_mode", "custom") == "custom":  # not a leftover of an earlier answer
+            cmds.update(parse_kv(vals.get(f"repos.{rid}.commands_custom")))
         conv = vals.get(f"repos.{rid}.conventions")
         path = r["path"]
         repos.append(dict(r, **{

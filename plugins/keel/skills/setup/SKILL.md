@@ -71,6 +71,7 @@ Pick the next one with `next-phase` (`--include-deferred` when continuing; for a
    @@ skip <id>
    KEEL
    ```
+   Answering a question again replaces the whole answer, including the text under Other and the note. When a batch entry has `saved_other` or `saved_note`, show them in full before asking (the question itself shows only the start), and send them again if the user wants to keep them. If the response lists `dropped`, tell the user in one line what was removed.
    Start every line at column 0. Use `answer` for one choice or free text, and `choices` (one label per line) for `multiSelect` questions. Leave out the sections you do not need. If the user dismissed or skipped a question, send `@@ skip <id>` (the default is used and reported at the end). If they want to skip the rest of a phase: `autofill --phase <id>`.
 4. The response contains the next `batch` and `pending_texts`. For each pending text:
    - the user chose a **draft** → send the draft you showed (apply their notes);
