@@ -203,13 +203,15 @@ def build_settings(scan, ctx):
     s_allow, s_ask = stack_permissions(scan, ctx)
     if "build_test" in bundles:
         allow += s_allow
+        if ctx["docker"]["enabled"]:  # tests often run in a container. What must be asked there is the user's rule (Q25, Other)
+            allow += ["Bash(docker exec *)", "Bash(docker compose exec *)"]
     if "deps_docker" in bundles:
         ask += s_ask + ["Bash(rm -rf *)", "Bash(rm -r *)"]
         if ctx["docker"]["enabled"]:
             allow += ["Bash(docker compose ps *)", "Bash(docker compose logs *)", "Bash(docker ps *)"]
             # `config` prints values interpolated from .env. Ask wins over allow, so --quiet/--services are asked too
             ask += ["Bash(docker compose config)", "Bash(docker compose config *)", "Bash(docker compose up *)",
-                    "Bash(docker compose down *)", "Bash(docker compose exec *)", "Bash(docker compose run *)", "Bash(docker exec *)", "Bash(docker rm *)",
+                    "Bash(docker compose down *)", "Bash(docker compose run *)", "Bash(docker rm *)",
                     "Bash(docker volume rm *)", "Bash(docker system prune *)"]
     if "git_write" in bundles:
         ask += ["Bash(git merge *)", "Bash(git rebase *)", "Bash(git reset --hard *)", "Bash(git branch -D *)",

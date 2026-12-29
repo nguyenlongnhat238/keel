@@ -1,6 +1,6 @@
 # Docker
 
-> **Rule:** Claude đọc file này để biết lệnh và **đề xuất** cho người dùng. Claude **không tự chạy** lệnh làm thay đổi container hoặc dữ liệu (up/down/exec/run/migrate/seed/rm/prune). Lệnh chỉ đọc (`ps`, `logs`, `config`) thì được chạy.
+> **Rule:** Claude đọc file này để biết lệnh và **đề xuất** cho người dùng. Claude **không tự chạy** lệnh làm thay đổi container hoặc dữ liệu (up/down/run/migrate/seed/rm/prune), kể cả qua `exec`. Lệnh chỉ đọc (`ps`, `logs`) và `exec` để chạy test, lint hoặc xem thông tin thì được chạy.
 
 File phát hiện: {{docker.files}}
 {{#if docker.services}}

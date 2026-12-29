@@ -245,6 +245,38 @@ class LifecycleTest(unittest.TestCase):
             self.assertIn("Bash(docker compose config --images)", perms["allow"])
             self.assertLessEqual({rule, bare}, set(perms["ask"]))                     # ask wins over any allow left behind
 
+    EXEC = {"Bash(docker exec *)", "Bash(docker compose exec *)"}
+
+    def permissions(self, *choices):
+        ctl(self.root, "phase-reset", "--phase", "security")
+        ctl(self.root, "answer", "--phase", "security", stdin="@@ choices Q25\n" + "\n".join(choices) + "\n")
+        ctl(self.root, "autofill")
+        p = self.plan("perm")
+        self.assertTrue(ctl(self.root, "apply", "--staging", p["staging"], stdin="")["ok"])
+        return json.loads((self.root / ".claude/settings.json").read_text())["permissions"]
+
+    def test_docker_exec_is_the_users_choice(self):
+        full_setup(self.root)
+        sp, stp = self.root / ".claude/settings.json", self.root / ".claude/setup/state.json"
+        settings, state = json.loads(sp.read_text()), json.loads(stp.read_text())      # what 0.11.1 left behind
+        perms = settings["permissions"]
+        contrib = [c for c in state["contributions"][".claude/settings.json"] if str(c["value"]) not in self.EXEC]
+        perms["allow"] = [r for r in perms["allow"] if r not in self.EXEC]
+        perms["ask"] += [r for r in sorted(self.EXEC) if r not in perms["ask"]]
+        state["contributions"][".claude/settings.json"] = contrib + [
+            {"op": "append", "path": ["permissions", "ask"], "value": r} for r in sorted(self.EXEC)]
+        sp.write_text(json.dumps(settings))
+        stp.write_text(json.dumps(state))
+        build, deps = "Allow: build/test/lint", "Ask: deps/docker"
+        got = self.permissions(build, deps)
+        self.assertLessEqual(self.EXEC, set(got["allow"]))
+        self.assertFalse(self.EXEC & set(got["ask"]))
+        self.assertLessEqual({"Bash(docker compose up *)", "Bash(docker compose run *)", "Bash(docker rm *)"}, set(got["ask"]))
+        got = self.permissions(deps)                                                   # not picked: keel says nothing about it
+        self.assertFalse(self.EXEC & set(got["ask"] + got["allow"]))
+        got = self.permissions(build, deps, "ask Bash(docker exec *)")                 # the user's own rule stands, and ask wins
+        self.assertIn("Bash(docker exec *)", got["ask"])
+
     def test_full_cycle(self):
         plan, res = full_setup(self.root)
         r = self.root

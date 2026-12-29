@@ -1,6 +1,6 @@
 # Docker
 
-> **Rule:** Claude reads this file to learn the commands and **propose** them to the user. Claude **must not run** commands that change containers or data (up/down/exec/run/migrate/seed/rm/prune). Read-only commands (`ps`, `logs`, `config`) may be run.
+> **Rule:** Claude reads this file to learn the commands and **propose** them to the user. Claude **must not run** commands that change containers or data (up/down/run/migrate/seed/rm/prune), also not through `exec`. Read-only commands (`ps`, `logs`) and `exec` for tests, lint or a look around may be run.
 
 Detected files: {{docker.files}}
 {{#if docker.services}}

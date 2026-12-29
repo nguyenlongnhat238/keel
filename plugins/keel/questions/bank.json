@@ -1857,8 +1857,8 @@
                 "en": "Allow: build/test/lint"
               },
               "desc": {
-                "vi": "Lệnh lint/test/build theo stack phát hiện",
-                "en": "Stack lint/test/build commands"
+                "vi": "Lệnh lint/test/build theo stack, và docker exec (mọi lệnh trong container, kể cả migrate)",
+                "en": "Stack lint/test/build commands, and docker exec (any command in a container, migrations included)"
               }
             },
             {
@@ -1879,8 +1879,8 @@
                 "en": "Ask: deps/docker"
               },
               "desc": {
-                "vi": "cài package, migrate, docker compose, rm -rf",
-                "en": "installs, migrations, docker compose, rm -rf"
+                "vi": "cài package, migrate (chạy trực tiếp), docker compose up/down/run, rm -rf",
+                "en": "installs, migrations run directly, docker compose up/down/run, rm -rf"
               }
             }
           ],
