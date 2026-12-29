@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from . import experts, facts, legacy, tidy
+from . import envdocs, experts, facts, legacy, tidy
 from .context import build_context, stack_permissions
 from .engine import render
 from .state import load_answers, load_state, save_state, setup_dir, state_exists
@@ -676,6 +676,7 @@ def plan(root, scan, out_dir=None):
         "post_actions": post,
         "defaults_used": load_answers(root).get("defaults_used", []),
         "tidy": tidy_pv,
+        "env_guard_conflicts": envdocs.conflicts(root, scan),
         "legacy_carried": [{"dest": o["dest"], "from": o["carried_from"]} for o in outs if o.get("carried_from")],
         "legacy_collisions": ctx["legacy"].get("collisions", []),
     }
@@ -1229,6 +1230,9 @@ def validate(root, scan):
         for imp in re.findall(r"(?:^|\s)@([\w./-]+\.md)\b", text):
             if not (md.parent / imp).is_file():
                 problems.append(f"{md.relative_to(root)}: @{imp} does not exist")
+    if (root / ".claude/hooks/env_guard.py").is_file():
+        for c in envdocs.conflicts(root, scan)[:10]:
+            warnings.append(f"{c['file']}:{c['line']}: tells Claude to read {c['env']}, which the env guard blocks; let a script load it instead")
     refs = tidy.unfixed_references(root, load_state(root))
     for r in refs[:10]:
         warnings.append(f"{r['file']}:{r['line']}: still points to {r['path']}, which the clean-up removed")

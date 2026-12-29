@@ -710,6 +710,34 @@ class DocTitleTest(unittest.TestCase):
         self.assertTrue(len(short) <= 101 and short.endswith("…") and long.startswith(short[:-1]), short)
 
 
+class EnvInDocsTest(unittest.TestCase):
+    """Instructions such as `. .env` stop working once the hook is on: say so before it is written."""
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.root = self.tmp / "p"
+        make_multi(self.root)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def test_warned_in_plan_and_validate(self):
+        files = {".claude/skills/deploy/SKILL.md": "---\nname: deploy\ndescription: d\n---\nRun `. .env` first.\n\n```bash\n$ set -a; source ./api/.env.local\n```\n",
+                 ".claude/rules/ok.md": "Copy `.env.example`; the file `.env` holds the keys.\n`cat .env.example`\n```python\nopen('.env')\n```\n"
+                                        "Use `.claude/hooks/env-keys.sh .env`. Never run cat .env\n",
+                 "backend/CLAUDE.md": "# B\n```\nexport $(cat .env | xargs)\n```\n", ".claude/data/x.md": "`. .env`\n", "CLAUDE.md": "`git commit -m 'x .env'`\n"}
+        for f, t in files.items():
+            (self.root / f).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / f).write_text(t)
+        full_setup(self.root)
+        plan = ctl(self.root, "plan", "--out", str(self.tmp / "s"))
+        want = {(".claude/skills/deploy/SKILL.md", 5, ".env"), (".claude/skills/deploy/SKILL.md", 8, "api/.env.local"), ("backend/CLAUDE.md", 3, ".env")}
+        got = {(x["file"], x["line"], x["env"].replace("./", "")) for x in plan["env_guard_conflicts"]}
+        self.assertEqual({x for x in got if x[0] != "backend/CLAUDE.md"}, {x for x in want if x[0] != "backend/CLAUDE.md"})
+        self.assertEqual({(f, e) for f, _, e in got}, {(f, e) for f, _, e in want})
+        warn = [w for w in ctl(self.root, "validate")["warnings"] if "env guard" in w]
+        self.assertEqual(len(warn), 3)
+
+
 class RepoCommandsTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
