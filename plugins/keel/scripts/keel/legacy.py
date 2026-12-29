@@ -240,12 +240,18 @@ def legacy_permissions(root, sources):
 PRE_SKIP = {".cache", ".backup", "settings.local.json", "__pycache__"}
 
 
-def pre_backup_info(root, setup_exists):
+def _pre_backup_files(claude):
+    """What the user had before setup. keel's own answers are in .claude/setup/ from the first question on."""
+    ours = {claude / "setup/answers.json", claude / "setup/state.json"}
+    return [p for p in claude.rglob("*") if p.is_file() and p not in ours and not (set(p.relative_to(claude).parts) & PRE_SKIP)]
+
+
+def pre_backup_info(root, applied):
     """An existing .claude/ that keel did not create: offer a full copy before setup touches anything."""
     c = Path(root) / ".claude"
-    if setup_exists or not c.is_dir():
+    if applied or not c.is_dir():
         return {"suggested": False}
-    files = [p for p in c.rglob("*") if p.is_file() and not (set(p.relative_to(c).parts) & PRE_SKIP)]
+    files = _pre_backup_files(c)
     if not files:
         return {"suggested": False}
     return {"suggested": True, "files": len(files),
@@ -261,7 +267,7 @@ def pre_backup(root, dry_run=True, stamp=None):
     stamp = stamp or datetime.datetime.now().strftime("%Y%m%d-%H%M")
     dest = root / f".claude.bk-{stamp}"
     c = root / ".claude"
-    plan = [p for p in c.rglob("*") if p.is_file() and not (set(p.relative_to(c).parts) & PRE_SKIP)]
+    plan = _pre_backup_files(c)
     extra = [root / n for n in ("CLAUDE.md", ".mcp.json", "CLAUDE.local.md") if (root / n).is_file()]
     res = {"dry_run": dry_run, "to": dest.name, "files": len(plan) + len(extra),
            "not_copied": [".claude/settings.local.json (secrets stay only in the original)"]

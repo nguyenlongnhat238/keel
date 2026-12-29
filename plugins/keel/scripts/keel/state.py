@@ -45,5 +45,11 @@ def save_state(root, data):
     write_json(setup_dir(root) / "state.json", data)
 
 
+def was_applied(root):
+    """Has keel written its files here? Answers alone (state_exists) do not count: `.claude/` is still the user's own."""
+    st = load_state(root)
+    return bool(st["files"] or st.get("last_apply"))
+
+
 def state_exists(root):
     return (setup_dir(root) / "state.json").is_file()

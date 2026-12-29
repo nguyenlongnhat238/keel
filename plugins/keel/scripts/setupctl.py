@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from keel import extras, ops, questions  # noqa: E402
 from keel.scan import scan  # noqa: E402
-from keel.state import load_answers, load_state, save_answers, state_exists  # noqa: E402
+from keel.state import load_answers, load_state, save_answers, state_exists, was_applied  # noqa: E402
 from keel.util import emit, plugin_version  # noqa: E402
 
 
@@ -152,11 +152,11 @@ def main(argv=None):
         out["legacy"] = {k: v for k, v in sc["legacy"].items() if k != "sources"}  # details: `legacy`
         out["docs"] = {k: v for k, v in sc["docs"].items() if k != "items"}  # details: `docs`
         from keel import legacy as lg
-        out["pre_backup"] = lg.pre_backup_info(root, out["setup_exists"])
+        out["pre_backup"] = lg.pre_backup_info(root, was_applied(root))
         return emit(out)
     if a.cmd == "pre-backup":
         from keel import legacy as lg
-        if not lg.pre_backup_info(root, state_exists(root))["suggested"]:
+        if not lg.pre_backup_info(root, was_applied(root))["suggested"]:
             return emit({"skipped": "no existing .claude/ that keel did not create"})
         return emit(lg.pre_backup(root, dry_run=not a.yes))
     if a.cmd == "docs":

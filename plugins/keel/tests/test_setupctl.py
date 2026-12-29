@@ -1044,6 +1044,31 @@ class DocsVendorBackupTest(unittest.TestCase):
         full_setup(self.root)
         self.assertFalse(ctl(self.root, "scan")["pre_backup"]["suggested"])  # keel-managed now: never asked again
 
+    def test_pre_backup_after_the_language_answer(self):
+        """SKILL.md records Q1 before it offers the backup: answers are not files written by keel."""
+        (self.root / ".claude/skills/x/setup").mkdir(parents=True)
+        (self.root / ".claude/skills/x/setup/a.md").write_text("mine")
+        n = ctl(self.root, "scan")["pre_backup"]["files"]
+        ctl(self.root, "answer", "--phase", "language", stdin="@@ answer Q1\nEnglish\n")
+        info = ctl(self.root, "scan")
+        self.assertTrue(info["setup_exists"])                              # answers can still be continued
+        self.assertTrue(info["pre_backup"]["suggested"])
+        self.assertEqual(info["pre_backup"]["files"], n)                   # keel's own answers are not counted
+        bk = self.root / ctl(self.root, "pre-backup", "--yes")["to"]
+        self.assertTrue((bk / "agents/helper.md").is_file())
+        self.assertTrue((bk / "skills/x/setup/a.md").is_file())
+        self.assertFalse((bk / "setup").exists())
+        full_setup(self.root)
+        self.assertFalse(ctl(self.root, "scan")["pre_backup"]["suggested"])
+        self.assertIn("skipped", ctl(self.root, "pre-backup", "--yes"))
+
+    def test_no_pre_backup_when_only_answers_exist(self):
+        shutil.rmtree(self.root / ".claude")
+        ctl(self.root, "answer", "--phase", "language", stdin="@@ answer Q1\nEnglish\n")
+        self.assertTrue((self.root / ".claude/setup/answers.json").is_file())
+        self.assertFalse(ctl(self.root, "scan")["pre_backup"]["suggested"])
+        self.assertIn("skipped", ctl(self.root, "pre-backup", "--yes"))
+
     def test_docs_flow_and_move(self):
         d = ctl(self.root, "docs")
         paths = [i["path"] for i in d["items"]]
