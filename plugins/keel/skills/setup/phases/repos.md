@@ -1,6 +1,7 @@
 # Phase guide: repos
 
 ## Existing repositories
+- **Stack**: the scan looks at the repo root, then one folder below it (`code_dir`); commands of such a repo start with `cd <folder> &&`. **Q8s** is asked only when source code is there but no stack was recognised, or when sub-folders hold different stacks (`stack_candidates`): do not recommend one, let the user choose the part Claude will work on most. When the user says a detected stack is wrong, or the code is deeper, send it at any time: `@@ text repos.<id>.stack` (a stack id or name such as `django`, or `none`) and, if needed, `@@ text repos.<id>.code_dir` (a folder inside the repo, e.g. `src/core`). These win over the scan everywhere. A name keel has no profile for is only shown in the documents.
 - **Q8 (role per repo)**: the options are already ordered by the detected stack. Ask all repos in one call when there are ≤4.
 - **Q8r (relations)**, only with 2+ repos: before asking, draft 2–6 lines on how the repos relate, from evidence such as API base URLs in env templates or config, shared packages, docker-compose `depends_on`, and proxy configs. Print the draft, then ask. Send the result as `@@ text repos.relations`.
 - **Q9 (conventions)**: if the answer is "analyse":

@@ -562,6 +562,134 @@ class BaseBranchTest(unittest.TestCase):
         self.assertIn("fork/testing", act["info"])
 
 
+class CodeInSubfolderTest(unittest.TestCase):
+    MANAGE = "#!/usr/bin/env python\nimport os\nos.environ.setdefault('DJANGO_SETTINGS_MODULE', 'x')\n"
+    NEXT = json.dumps({"dependencies": {"next": "15"}, "scripts": {"build": "next build", "lint": "next lint"}})
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.root = self.tmp / "ws"
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def repo(self, name, **files):
+        return self.repo_files(name, {k.replace("__", "/"): v for k, v in files.items()})
+
+    def repo_files(self, name, files):
+        d = self.root / name
+        for f, t in files.items():
+            (d / f).parent.mkdir(parents=True, exist_ok=True)
+            (d / f).write_text(t)
+        sh(*GIT, "init", "-q", cwd=d)
+        return d
+
+    def scan(self, name):
+        return next(r for r in ctl(self.root, "scan")["repos"] if r["name"] == name)
+
+    def django(self, name="api", **more):
+        return self.repo_files(name, {"app/manage.py": self.MANAGE, "app/requirements.txt": "Django==5.1\npsycopg==3.2\n", "README.md": "x",
+                                      "docker-compose.yml": "services: {}\n", **{k.replace("__", "/"): v for k, v in more.items()}})
+
+    def staged(self):
+        ctl(self.root, "answer", "--phase", "language", stdin="@@ answer Q1\nEnglish\n")
+        ctl(self.root, "autofill", "--phase", "language", "legacy", "context", "repos", "security", "git", "tickets", "docker", "architecture")
+        ctl(self.root, "answer", "--phase", "agents", stdin="@@ answer Q29\nUse suggested table\n")
+        ctl(self.root, "answer", "--phase", "agents", stdin="@@ choices Q29d\nStack engineers\n")
+        ctl(self.root, "autofill")
+        return Path(ctl(self.root, "plan", "--out", str(self.tmp / "s"))["staging"]) / "files"
+
+    def test_django_one_level_down(self):
+        self.django()
+        r = self.scan("api")
+        self.assertEqual((r["stack"], r["code_dir"], r["package_manager"], r["role_hint"]), ("django", "app", "pip", "backend"))
+        self.assertEqual(r["commands"], {"install": "cd app && pip install -r requirements.txt", "dev": "cd app && python manage.py runserver",
+                                         "test": "cd app && python manage.py test"})
+        files = self.staged()
+        self.assertIn("| Django | `cd app && python manage.py test` |", (files / "CLAUDE.md").read_text())
+        engineer = (files / ".claude/agents/django-engineer.md").read_text()
+        self.assertIn("django 5.1", engineer)                               # versions and libraries come from app/ too
+        self.assertIn("psycopg", engineer)
+
+    def test_commands_follow_what_the_repo_has(self):
+        cases = {"a": ({"manage.py": self.MANAGE, "requirements.txt": "django\npytest-django\nruff\n"}, "pip", "pytest", "ruff check ."),
+                 "b": ({"manage.py": self.MANAGE, "uv.lock": "", "pyproject.toml": "[project]\ndependencies = ['django']\n"}, "uv", "uv run python manage.py test", None),
+                 "c": ({"manage.py": self.MANAGE, "poetry.lock": "", "pyproject.toml": "[tool.poetry]\n[tool.pytest.ini_options]\n[tool.ruff]\n"},
+                       "poetry", "poetry run pytest", "poetry run ruff check ."),
+                 "d": ({"manage.py": self.MANAGE, "requirements/base.txt": "django\n", "requirements/dev.txt": "-r base.txt\nflake8\n"}, "pip", "python manage.py test", "flake8"),
+                 "e": ({"manage.py": self.MANAGE}, None, "python manage.py test", None),
+                 "f": ({"requirements.txt": "flask\n"}, "pip", None, None)}
+        for name, (files, *_) in cases.items():
+            self.repo_files(name, files)
+        repos = {r["name"]: r for r in ctl(self.root, "scan")["repos"]}
+        for name, (_, pm, test, lint) in cases.items():
+            r = repos[name]
+            self.assertEqual((r["package_manager"], r["commands"].get("test"), r["commands"].get("lint")), (pm, test, lint), name)
+            self.assertEqual("uv" in str(r["commands"]), pm == "uv", name)
+
+    def test_folders_that_are_not_the_code(self):
+        self.repo_files("x", {f"{d}/manage.py": self.MANAGE for d in ("node_modules", "venv", ".venv", "vendor", "docs", ".hidden", "a/b")})
+        self.repo_files("sub", {"lib/manage.py": self.MANAGE, "lib/.git": "gitdir: ../x\n"})   # a submodule is its own repo
+        self.assertIsNone(self.scan("x")["stack"])
+        self.assertIsNone(self.scan("sub")["stack"])
+
+    def test_requirements_at_the_root(self):
+        self.repo_files("api", {"src/manage.py": self.MANAGE, "requirements.txt": "django==4.2\npytest\n"})
+        r = self.scan("api")
+        self.assertEqual((r["stack"], r["code_dir"], r["package_manager"]), ("django", "src", "pip"))
+        self.assertEqual((r["commands"]["install"], r["commands"]["test"]), ("pip install -r requirements.txt", "cd src && pytest"))
+
+    def test_node_in_a_subfolder(self):
+        self.repo_files("shop", {"web/package.json": self.NEXT, "web/package-lock.json": "{}", "docker-compose.yml": ""})
+        r = self.scan("shop")
+        self.assertEqual((r["stack"], r["package_manager"], r["commands"]["lint"]), ("nextjs", "npm", "cd web && npm run lint"))
+
+    def test_different_stacks_are_asked_not_guessed(self):
+        self.django("shop", web__package_json="")
+        (self.root / "shop/web/package_json").unlink()
+        (self.root / "shop/web/package.json").write_text(self.NEXT)
+        r = self.scan("shop")
+        self.assertIsNone(r["stack"])
+        self.assertEqual(r["stack_candidates"], [{"stack": "django", "dir": "app"}, {"stack": "nextjs", "dir": "web"}])
+        ctl(self.root, "answer", "--phase", "language", stdin="@@ answer Q1\nEnglish\n")
+        batch = {b["id"]: b for b in ctl(self.root, "questions", "--phase", "repos")["batch"]}
+        labels = [o["label"] for o in batch["Q8s@shop"]["ask"]["options"]]
+        self.assertEqual(len(labels), 3)
+        self.assertFalse(any("Recommended" in x for x in labels))
+        nxt = ctl(self.root, "answer", "--phase", "repos", stdin=f"@@ answer Q8s@shop\n{next(x for x in labels if 'Next' in x)}\n@@ answer Q8@shop\nWeb frontend\n")
+        r = self.scan("shop")
+        self.assertEqual((r["stack"], r["code_dir"]), ("nextjs", "web"))
+        self.assertIn("cd web && ", str([b["ask"]["question"] for b in nxt["batch"] if b["id"] == "Q11@shop"]))   # already in this answer
+
+    def test_declared_stack_wins_everywhere(self):
+        self.repo_files("api", {"src/core/manage.py": self.MANAGE, "src/core/requirements.txt": "django\n", "x.py": ""})
+        self.repo_files("web", {"package.json": self.NEXT, "package-lock.json": "{}"})
+        self.assertIsNone(self.scan("api")["stack"])
+        ctl(self.root, "answer", "--phase", "language", stdin="@@ answer Q1\nEnglish\n")
+        ctl(self.root, "answer", "--phase", "repos", stdin="@@ text repos.api.stack\nDjango\n@@ text repos.api.code_dir\nsrc/core\n@@ text repos.web.stack\nvue-vite\n")
+        api, web = self.scan("api"), self.scan("web")
+        self.assertEqual((api["stack"], api["stack_name"], api["code_dir"], api["commands"]["test"]),
+                         ("django", "Django", "src/core", "cd src/core && python manage.py test"))
+        self.assertEqual((web["stack"], web["stacks_matched"]), ("vue-vite", ["vue-vite"]))
+        files = self.staged()
+        table = (files / "CLAUDE.md").read_text()
+        self.assertIn("| Django |", table)
+        self.assertNotIn("Next.js", table)
+        agents = {p.name for p in (files / ".claude/agents").iterdir()}
+        self.assertIn("django-engineer.md", agents)
+        self.assertNotIn("nextjs-engineer.md", agents)
+        self.assertIn("Bash(python manage.py test *)", (files / ".claude/settings.json").read_text())
+        ctl(self.root, "answer", "--phase", "repos", stdin="@@ text repos.api.stack\nCOBOL\n@@ text repos.web.stack\nnone\n")
+        api, web = self.scan("api"), self.scan("web")
+        self.assertEqual((api["stack"], api["stack_name"], web["stack"], web["stack_name"]), (None, "COBOL", None, None))
+
+    def test_repos_without_code_are_not_asked(self):
+        self.repo_files("site", {"index.html": "<p>", "js/a.js": ""})
+        self.repo_files("notes", {"README.md": "x"})
+        ctl(self.root, "answer", "--phase", "language", stdin="@@ answer Q1\nEnglish\n")
+        self.assertNotIn("Q8s", str([b["id"] for b in ctl(self.root, "questions", "--phase", "repos")["batch"]]))
+
+
 class RepoCommandsTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())

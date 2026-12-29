@@ -172,10 +172,9 @@ def _plugin_options(ctx, lang):
     scan = ctx["scan"]
     lsp = set()
     for r in scan.get("repos", []):
-        for sid in r.get("stacks_matched", [])[:1]:
-            p = ctx["stacks"].get(sid, {}).get("lsp_plugin")
-            if p:
-                lsp.add(p)
+        p = ctx["stacks"].get(r.get("stack"), {}).get("lsp_plugin")
+        if p:
+            lsp.add(p)
     for k, v in ctx["_flat"].items():
         if k.startswith("scaffold.") and k.endswith(".stack"):
             p = ctx["stacks"].get(v, {}).get("lsp_plugin")
@@ -214,6 +213,13 @@ def build_options(q, ctx, lang):
         opts = _stack_options(ctx, item, lang)
     elif src == "stack_langs":
         opts = _lang_options(ctx, item)
+    elif src == "repo_stack":
+        opts = [{"value": c["stack"], "label": ctx["stacks"][c["stack"]]["name"] + (f" ({c['dir']}/)" if c["dir"] != "." else ""),
+                 "aliases": [c["stack"], ctx["stacks"][c["stack"]]["name"].lower()],
+                 "desc": {"vi": "Lệnh, phiên bản và agent tính theo stack này", "en": "Commands, versions and agents follow this stack"}}
+                for c in item.get("stack_choices") or []]
+        opts.append({"value": "none", "label": {"vi": "Không có stack", "en": "No stack"}, "aliases": ["none"],
+                     "desc": {"vi": "Repo tài liệu, script lẻ, hoặc không muốn khai", "en": "Documents, loose scripts, or leave it out"}})
     elif src == "scaffold_name":
         base = ROLE_NAMES.get(item.get("role"), item.get("id"))
         empty = [r for r in ctx["scan"].get("repos", []) if not r.get("has_code") and r.get("path") != "."]
@@ -532,6 +538,9 @@ def _offer(q, ctx, answers, lang):
     return list(answers["values"].get(q["key"]) or [])
 
 
+REPO_STACK = re.compile(r"^repos\.[^.]+\.(stack|code_dir)$")
+
+
 def record_answers(root, scan, pid, payload):
     """payload: {"answers": {qid: label|[labels]|text}, "notes": {qid: str}, "texts": {key: str}, "skip": [qid]}"""
     bank = load_bank()
@@ -581,8 +590,9 @@ def record_answers(root, scan, pid, payload):
             answers["notes"][qid] = note
         else:
             answers["notes"].pop(qid, None)
+    before_repos = {k: v for k, v in load_answers(root)["values"].items() if REPO_STACK.match(k)}
     for key, text in (payload.get("texts") or {}).items():
-        answers["values"][key] = text
+        answers["values"][key] = text.strip() if REPO_STACK.match(key) else text
     for qid in payload.get("skip") or []:
         q, item = _find_question(phase, scan, answers, qid)
         if not q:
@@ -601,6 +611,9 @@ def record_answers(root, scan, pid, payload):
         answers["answered_with"][qid] = plugin_version()
         answers["defaults_used"].append({"id": qid, "key": q["key"], "value": value})
     save_answers(root, answers)
+    if before_repos != {k: v for k, v in answers["values"].items() if REPO_STACK.match(k)}:
+        from .scan import scan as rescan
+        scan = rescan(root)  # commands, roles and agents offered from here on follow the declared stack
     status = update_phase_status(root, scan, pid)
     nxt = next_batch(root, scan, pid)
     nxt["status"] = status

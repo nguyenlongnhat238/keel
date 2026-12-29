@@ -5,11 +5,13 @@ import json
 import os
 import platform
 import re
+import shlex
 import shutil
 import subprocess
 from pathlib import Path
 
 from . import docsrc, gitdetect, legacy
+from .state import load_answers
 from .util import TEMPLATES, read_json, read_text, slug_id
 
 SKIP_DIRS = {"node_modules", ".git", "vendor", "dist", "build", ".venv", "venv", "__pycache__", "target",
@@ -108,11 +110,83 @@ def detect_stacks(repo, stacks):
     return matched
 
 
+GENERIC = 10  # priority of the stacks that only name a language ("Python (generic)", "Node.js")
+NOT_CODE_DIRS = SKIP_DIRS | {"docs", "doc", "documentation", "env", "vendors", "third_party"}
+
+
+def find_code(repo, stacks):
+    """(folders with the code, stacks matched there, candidates when sub-folders hold different stacks).
+
+    The repo root decides. Without a match there, or with nothing but Python requirements, one level of folders is searched."""
+    root = detect_stacks(repo, stacks)
+    generic_python = root and root[0]["language"] == "python" and root[0].get("priority", 0) <= GENERIC
+    if root and not generic_python:
+        return ["."], root, []
+    found = []
+    for e in sorted(os.scandir(repo), key=lambda e: e.name):
+        if e.is_dir(follow_symlinks=False) and not e.name.startswith(".") and e.name not in NOT_CODE_DIRS and not (Path(e.path) / ".git").exists():
+            hits = detect_stacks(Path(e.path), stacks)
+            if hits:
+                found.append((e.name, hits))
+    exact = {h[0]["language"] for _, h in found if h[0].get("priority", 0) > GENERIC}
+    found = [(d, h) for d, h in found if h[0].get("priority", 0) > GENERIC or h[0]["language"] not in exact]
+    if generic_python:
+        found = [(d, h) for d, h in found if h[0]["language"] == "python" and h[0].get("priority", 0) > GENERIC]
+    ids = list(dict.fromkeys(h[0]["id"] for _, h in found))
+    if len(ids) == 1:
+        return [d for d, _ in found], found[0][1], []
+    if generic_python:
+        return ["."], root, []
+    return ["."], [], [{"stack": h[0]["id"], "dir": d} for d, h in found]
+
+
+def declared_stack(text, stacks):
+    """The stack a user named by id or name; None for "none" and for one keel has no profile of."""
+    t = str(text).strip().lower()
+    return next((s for s in stacks if t in (s["id"], s["name"].lower())), None)
+
+
+SOURCE_EXT = {".py": "python", ".ts": "typescript", ".tsx": "typescript", ".vue": "typescript", ".go": "go", ".java": "java",
+              ".kt": "java", ".cs": "csharp", ".php": "php", ".dart": "dart"}
+
+
+def _main_language(repo):
+    count = {}
+    for dp, dns, fns in os.walk(repo):
+        deep = len(Path(dp).relative_to(repo).parts) >= 3
+        dns[:] = [] if deep else [d for d in dns if d not in NOT_CODE_DIRS and not d.startswith(".")]
+        for f in fns:
+            lang = SOURCE_EXT.get(os.path.splitext(f)[1].lower())
+            count[lang] = count.get(lang, 0) + 1 if lang else 0
+    count.pop(None, None)
+    return max(count, key=count.get) if count else None
+
+
+def stack_choices(repo, candidates, stacks):
+    """What to offer when no stack was recognised: the candidates, else the stacks of the main source language."""
+    if candidates:
+        return candidates[:3]
+    lang = _main_language(repo)
+    same = sorted((s for s in stacks if s["language"] == lang), key=lambda s: -s.get("priority", 0)) if lang else []
+    return [{"stack": s["id"], "dir": "."} for s in same[:3]]
+
+
+def _requirements(folder):
+    names = sorted(folder.glob("requirements*.txt"), key=lambda p: (p.name != "requirements.txt", p.name))
+    names += sorted((folder / "requirements").glob("*.txt"), key=lambda p: (p.stem not in ("dev", "local"), p.name))
+    return names
+
+
 def detect_pm(repo, stack):
     for pm in stack.get("package_managers", []):
         lf = pm.get("lockfile")
         if lf and _first_glob(repo, lf):
             return pm["id"]
+    if stack.get("language") == "python":
+        pyproject = read_text(repo / "pyproject.toml")
+        if "[tool.poetry]" in (pyproject or ""):
+            return "poetry"
+        return "pip" if _requirements(repo) else "uv" if pyproject is not None else None
     pms = stack.get("package_managers") or []
     return pms[0]["id"] if pms else None
 
@@ -133,6 +207,39 @@ PLACEHOLDER = re.compile(r"""^\s*echo\s+[\\"']*[^"'&|;]*\bno tests? specified\b[
 
 def package_scripts(repo):
     return {k: v for k, v in _pkg_deps(repo)[1].items() if not PLACEHOLDER.match(str(v))}
+
+
+def in_dir(folder, cmd):
+    return f"cd {shlex.quote(folder)} && {cmd}" if cmd and folder != "." else cmd
+
+
+def python_commands(repo, sub, stack):
+    """(package manager, commands) from what is really there: no `uv run` without uv, no pytest or ruff that nobody
+    installed. The requirements may be next to the code in `sub`, or at the repo root."""
+    from .facts import _deps  # late: facts imports this module
+    home = sub if (repo / sub / "pyproject.toml").is_file() or _requirements(repo / sub) else "."
+    pm, places = detect_pm(repo / home, stack), [repo / d for d in dict.fromkeys([sub, "."])]
+    deps = set().union(*map(_deps, places))
+    conf = {f: "\n".join(read_text(p / f) or "" for p in places)
+            for f in ("pyproject.toml", "setup.cfg", "tox.ini", ".pre-commit-config.yaml")}
+
+    def has(tool, *files):
+        return (tool in deps or any(d.startswith(tool + "-") for d in deps) or f"[tool.{tool}" in conf["pyproject.toml"]
+                or any((p / f).is_file() for p in places for f in files))
+    run = {"uv": "uv run ", "poetry": "poetry run "}.get(pm, "")
+    req = _requirements(repo / home)
+    pytest = has("pytest", "pytest.ini", "conftest.py") or "[tool:pytest]" in conf["setup.cfg"] or "[pytest]" in conf["tox.ini"]
+    ruff = has("ruff", "ruff.toml", ".ruff.toml") or "ruff" in conf[".pre-commit-config.yaml"]
+    dev = (stack.get("commands") or {}).get("dev")
+    install = {"uv": "uv sync", "poetry": "poetry install"}.get(pm) or (
+        f"pip install -r {req[0].relative_to(repo / home).as_posix()}" if req else None)
+    cmds = {"dev": dev and dev.replace("uv run ", run, 1),
+            "build": f"{pm} build" if pm in ("uv", "poetry") and "[build-system]" in conf["pyproject.toml"] and stack["id"] == "python" else None,
+            "test": run + "pytest" if pytest else run + "python manage.py test" if stack["id"] == "django" else None,
+            "lint": run + "ruff check ." if ruff else run + "flake8" if has("flake8", ".flake8") else None,
+            "format": run + "ruff format ." if ruff else run + "black ." if has("black") else None}
+    cmds = {"install": in_dir(home, install), **{k: in_dir(sub, v) for k, v in cmds.items()}}
+    return pm, {k: v for k, v in cmds.items() if v}
 
 
 def repo_commands(repo, stack, pm):
@@ -194,33 +301,61 @@ def has_code(path):
         return False
 
 
+def stack_info(path, stacks, declared=None, code_dir=None):
+    """Everything that follows from the stack. `declared` and `code_dir` are the user's own words and win over detection."""
+    dirs, matched, candidates = find_code(path, stacks)
+    found = matched[0] if matched else None
+    choices = [] if found else stack_choices(path, candidates, stacks)
+    label = None
+    if declared:
+        st = declared_stack(declared, stacks)
+        if not st and str(declared).strip().lower() != "none":
+            label = str(declared).strip()  # no profile for it: shown in the documents, nothing is derived from it
+        if not st or not found or st["id"] != found["id"]:
+            dirs = [c["dir"] for c in candidates if st and c["stack"] == st["id"]] or ["."]
+        matched = [st] if st else []
+    if code_dir and (path / code_dir).is_dir() and not os.path.relpath((path / code_dir).resolve(), path.resolve()).startswith(".."):
+        dirs = [Path(os.path.normpath(code_dir)).as_posix()]
+    primary, lint = matched[0] if matched else None, []
+    if primary and primary["language"] == "python":
+        pm, cmds = python_commands(path, dirs[0], primary)
+    else:
+        pm = detect_pm(path / dirs[0], primary) if primary else None
+        cmds = {k: in_dir(dirs[0], v) for k, v in repo_commands(path / dirs[0], primary, pm).items()}
+    if len(dirs) > 1:  # several folders with the same stack: which one a command is for cannot be told
+        cmds = {}
+    for g in primary.get("lint_configs", []) if primary else []:
+        for d in dict.fromkeys([".", *dirs]):
+            lint += [os.path.basename(h) for h in glob.glob(str(path / d / g))]
+    return {
+        "stack": primary["id"] if primary else None,
+        "stack_name": primary["name"] if primary else label,
+        "language": primary.get("language") if primary else None,
+        "role_hint": primary.get("role") if primary else None,
+        "stacks_matched": [s["id"] for s in matched],
+        "code_dir": dirs[0] if len(dirs) == 1 else ".",
+        "code_dirs": dirs,
+        "stack_candidates": candidates,
+        "stack_choices": choices,
+        "has_code": bool(primary) or has_code(path),
+        "package_manager": pm,
+        "commands": cmds,
+        "lint_configs": sorted(set(lint)),
+    }
+
+
 def scan_repo(root, path, stacks, kind):
     rel = os.path.relpath(path, root)
     name = Path(path).name if rel != "." else Path(root).name
-    matched = detect_stacks(path, stacks)
-    primary = matched[0] if matched else None
-    pm = detect_pm(path, primary) if primary else None
     url = _remote(path)
     host, host_kind = _host_kind(url)
     branches = (_git(path, "branch", "--format=%(refname:short)") or "").split()
-    lint = []
-    if primary:
-        for g in primary.get("lint_configs", []):
-            lint += [os.path.basename(h) for h in glob.glob(str(path / g))]
     return {
         "id": slug_id(name if rel != "." else "root"),
         "name": name,
         "path": rel,
         "git_kind": kind,
-        "stack": primary["id"] if primary else None,
-        "stack_name": primary["name"] if primary else None,
-        "language": primary.get("language") if primary else None,
-        "role_hint": primary.get("role") if primary else None,
-        "stacks_matched": [s["id"] for s in matched],
-        "has_code": bool(primary) or has_code(path),
-        "package_manager": pm,
-        "commands": repo_commands(path, primary, pm),
-        "lint_configs": sorted(set(lint)),
+        **stack_info(path, stacks),
         "workspace": [m for m in WORKSPACE_MARKERS if (path / m).exists()],
         "remote_url": url,
         "remote_host": host,
@@ -381,6 +516,11 @@ def scan(root):
             r["id"] = f'{r["id"]}_{seen[r["id"]]}'
         else:
             seen[r["id"]] = 1
+    said = load_answers(root)["values"]  # a stack the user declared wins, for everything that reads the scan
+    for r in repos:
+        stack, code_dir = said.get(f"repos.{r['id']}.stack"), said.get(f"repos.{r['id']}.code_dir")
+        if stack or code_dir:
+            r.update(stack_info(root / r["path"], stacks, stack, code_dir))
     nested_info = [os.path.relpath(p, root) for p, _ in nested]
     entries = [e for e in os.listdir(root) if not e.startswith(".")] if root.is_dir() else []
     has_code = any(r["stack"] for r in repos) or any(

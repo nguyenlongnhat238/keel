@@ -9,7 +9,7 @@ import os
 import re
 from pathlib import Path
 
-from .scan import package_scripts, read_json_safe
+from .scan import in_dir, package_scripts, read_json_safe
 from .util import read_text
 
 SAMPLE_ENV = re.compile(r"^(\.env\.(example|sample|template|dist)|env\.example|example\.env)$")
@@ -62,6 +62,11 @@ def _deps(repo):
         out |= set(re.findall(r"PackageReference Include=\"([^\"]+)\"", read_text(f) or ""))
     out |= set(re.findall(r"(?m)^  ([a-z][\w]*):", read_text(repo / "pubspec.yaml") or ""))
     return {d.lower() for d in out}
+
+
+def repo_deps(root, r):
+    """Dependencies declared at the repo root and in the folders that hold the code."""
+    return set().union(*(_deps(Path(root) / r["path"] / d) for d in [".", *(r.get("code_dirs") or [])]))
 
 
 def _versions(repo):
@@ -130,8 +135,13 @@ def has_api_spec(root, repos):
 
 def repo_facts(root, r):
     repo = Path(root) / r["path"]
+    code = [d for d in r.get("code_dirs") or [] if d != "."]
+    versions, commands = _versions(repo), _commands(repo, set(r.get("commands") or {}))
+    for d in code:
+        versions.update(_versions(repo / d))
+        commands += [in_dir(d, c) for c in _commands(repo / d, set(r.get("commands") or {}))]
     libs = {}
-    for d in sorted(_deps(repo)):
+    for d in sorted(repo_deps(root, r)):
         cat = _CATEGORY.get(d) or next((_CATEGORY[k] for k in _CATEGORY if "/" in k and "." in k and d.startswith(k)), None)
         if cat:
             libs.setdefault(cat, []).append(d)
@@ -144,8 +154,8 @@ def repo_facts(root, r):
         migrations += [pre + d for d in dns if d in ("migrations", "migration", "alembic")]
     ci = [f.relative_to(repo).as_posix() for f in sorted((repo / ".github/workflows").glob("*.y*ml"))]
     ci += [f for f in (".gitlab-ci.yml", "Jenkinsfile", "azure-pipelines.yml", "bitbucket-pipelines.yml") if (repo / f).is_file()]
-    return {"id": r["id"], "path": r["path"], "versions": _versions(repo), "libs": libs,
-            "commands": _commands(repo, set(r.get("commands") or {})), "env": env[:5], "migrations": migrations[:5], "specs": specs[:8],
+    return {"id": r["id"], "path": r["path"], "versions": versions, "libs": libs,
+            "commands": commands[:25], "env": env[:5], "migrations": migrations[:5], "specs": specs[:8],
             "ci": ci[:10], "owners": next((f for f in ("CODEOWNERS", ".github/CODEOWNERS", "docs/CODEOWNERS") if (repo / f).is_file()), None)}
 
 

@@ -84,7 +84,7 @@ def available(scan, vals):
 
 
 def engineer_ids(scan, vals, stacks):
-    ids = [vals.get(f"repos.{r['id']}.stack") or (r.get("stacks_matched") or [None])[0] for r in scan.get("repos", [])]
+    ids = [r.get("stack") for r in scan.get("repos", [])]
     ids += [v for k, v in vals.items() if re.fullmatch(r"scaffold\.\w+\.stack", k)]
     return [f"{i}-engineer" for i in dict.fromkeys(ids) if i in stacks and (TEMPLATES / "expertise" / f"{i}.md").is_file()]
 
@@ -150,8 +150,7 @@ def build(ctx):
 
 def has_database(root, repos, docker_files):
     """Is a database specialist worth offering?"""
-    from .facts import _deps, services
-    from pathlib import Path
+    from .facts import repo_deps, services
     dbs = set(KEY_DEPS["database"])
-    return any(_deps(Path(root) / r["path"]) & dbs for r in repos) or any(
+    return any(repo_deps(root, r) & dbs for r in repos) or any(
         s["image"] and DB_IMAGES.search(s["image"]) for s in services(root, docker_files))

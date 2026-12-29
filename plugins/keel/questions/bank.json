@@ -763,6 +763,34 @@
       },
       "questions": [
         {
+          "id": "Q8s",
+          "key": "repos.{id}.stack",
+          "since": "0.12.0",
+          "per": "repo",
+          "neutral": true,
+          "options_from": "repo_stack",
+          "default": "none",
+          "header": {
+            "vi": "{name}",
+            "en": "{name}"
+          },
+          "question": {
+            "vi": "Chưa xác định được stack của `{path}`. Repo này dùng stack nào? (Other: tên stack khác)",
+            "en": "The stack of `{path}` could not be determined. Which one is it? (Other: another stack)"
+          },
+          "when": [
+            [
+              "scan.code_repo_count",
+              "gt",
+              0
+            ],
+            [
+              "item.stack_choices",
+              "truthy"
+            ]
+          ]
+        },
+        {
           "id": "Q8",
           "key": "repos.{id}.role",
           "per": "repo",
