@@ -13,7 +13,7 @@ Open Claude Code at the root folder of a project (one repo, many repos side by s
 |---|---|
 | `/keel:setup` | Scans the folder (repos, stacks, Docker, CI, remotes, env files), asks grouped questions with `AskUserQuestion`, previews every file and diff, then writes the setup. Re-run it to **continue**, **edit a part**, **upgrade** or **start over**. |
 | `/keel:setup-status` | Shows which phases are done/pending/deferred, which generated files are intact/modified/missing and which answers produced them, plus validation results. |
-| `/keel:setup-reset` | Removes what setup generated, after a timestamped backup. Keeps memories, plans, worklog and `settings.local.json` unless asked. Supports `--dry-run`, `--include-workdata` and `--restore <ts>`. |
+| `/keel:setup-reset` | Removes what setup generated, after a timestamped backup. Keeps memories, plans, backlog, worklog and `settings.local.json` unless asked. Supports `--dry-run`, `--include-workdata` and `--restore <ts>`. |
 
 Generated (depending on your answers):
 
@@ -31,7 +31,7 @@ Generated (depending on your answers):
 │   ├── skills/                /start-task (plan mode), /finish-task, /sync-context, /view-history
 │   │                          + only if you pick them: curated skills from Matt Pocock, superpowers, frontend-design
 │   ├── THIRD-PARTY-NOTICES.md licence notices for the copied skills, if any
-│   ├── memories/ plans/       work history as markdown (a database instead, if you choose that)
+│   ├── memories/ plans/ …     work history and backlog as markdown (a database instead, if you choose that)
 │   ├── decisions/ docs/       only if you turn on ADRs or move loose documents there
 │   └── keel/                  everything keel needs for itself, in one folder:
 │       ├── hooks/             .env guard, secret scan (gitleaks or built-in), SessionStart, ticket detection, Stop reminder
@@ -61,11 +61,11 @@ Generated (depending on your answers):
 
   The answers become concrete commands: the official generator, one install command per dependency group, and the structure folders. You confirm them before anything runs, and an existing empty repo is filled without overwriting its files. A Sonnet subagent then writes the starter code: config from env, a health route, an example module, a passing test and the lint setup. After that comes the first commit, then a rescan. The repo conventions are derived from that skeleton, and the choices are kept in `scaffold-spec.md`.
 - **Learns from what exists.** Git questions recommend the branching, naming and commit style the repos already use, with evidence. A previous setup is compared with the new one, and its useful agents, skills, rules, memories, worklog and permissions are carried over. A previous setup can be an old `.claude.bk`, an unmanaged `.claude/`, `AGENTS.md`, `.cursorrules` and so on, plus its git history. Stale parts are dropped, and the key notes and history land in `CONTEXT.md`.
-- **Searchable work history, stored the way you choose.** Setup prints a comparison table, then asks how memories, plans and the worklog are kept:
+- **Searchable work history, stored the way you choose.** Setup prints a comparison table, then asks how memories, plans, the worklog and the backlog are kept:
 
   | | Files + SQLite index (default) | SQLite database | Files only |
   |---|---|---|---|
-  | Stored in | `.claude/memories/`, `.claude/plans/`, `WORKLOG.md` | `.claude/data/history.db` (gitignored) | `.claude/memories/`, `.claude/plans/`, `WORKLOG.md` |
+  | Stored in | `.claude/memories/`, `plans/`, `backlog/`, `WORKLOG.md` | `.claude/data/history.db` (gitignored) | `.claude/memories/`, `plans/`, `backlog/`, `WORKLOG.md` |
   | Claude writes with | MCP `memory_save` / `memory_update` (creates the `.md` file) | MCP `memory_save` / `memory_update` | markdown files (Claude Code asks each time) |
   | Claude searches with | MCP `memory_search` (ranked, keyword/ticket/date) | MCP `memory_search` | Grep |
   | You browse with | the files, or `/view-history` | `/view-history` | the files |
@@ -75,6 +75,8 @@ Generated (depending on your answers):
   Search goes through the bundled `keel-memory` MCP server (stdio, stdlib only, no network), using a SQLite FTS5 index in `.claude/.cache/` that refreshes itself on every query. Accents are optional, so `thoi gian` finds `thời gian` and `diem` finds `điểm`. Secrets are redacted before anything is indexed or saved. Architecture decisions (`decisions/`) are always files. CLI: `python3 .claude/keel/memdb/keel_memdb.py search <words> [--ticket X] [--since YYYY-MM-DD]`, plus `save` and `update` (both take `--keywords "a, b"`). Database mode adds `export` (markdown into `.claude/export/<timestamp>/`). When you switch to database mode, the existing files are imported (see the tidy rules above).
 
   **Finding things again.** A whole question works as well as keywords. An entry ranks higher the more of the words it has, and each hit says which words it lacks. `QuizTimer` finds "quiz timer", `uploads` finds "upload", a misspelled word falls back to the closest one in the history (and says so), and a ticket is matched whole: `LMS-4` is not `LMS-41`, and `#123` / `!45` work too. Search matches words, not meaning, so each entry Claude saves carries a `Keywords:` line with synonyms, the terms in the other languages you use, error texts and file names. Entries written before 0.13 have no such line until someone adds it (`memory_update` with `keywords`, or by hand in the file). When a new entry is about the same topic as an earlier one, the save result names that one.
+
+  **Backlog.** Work for later is kept in the same place, as entries of kind `backlog` with a priority. Say "add this to the backlog" or "what is left to do?"; the most urgent items are also named when a session starts. When an item is finished (or dropped), `memory_update` with `done=true` turns that same entry into a memory: the result on top, the original request below, dated the day it was finished. Search marks open items "not done yet", and saving a memory or plan about the same ticket or topic points at the item so that it gets closed. An existing `.claude/backlog/` or `.claude/BACKLOG.md` is picked up as it is: files with `Status: done` count as memories, each other file is one item, and database mode imports them. In database mode the backlog stays on your machine; choose files if the team should share it through git. CLI: `save --kind backlog`, `search --kind backlog`, `update <id> --done`.
 
   **It works by itself, without questions.** The server and all its tools are approved in the project's `.claude/settings.json`, its tools are always loaded, and a prompt about something the project has dealt with before gets the matching history entries attached automatically (at most three titles, each once per session). One condition is outside keel's control: Claude Code ignores a project's allow rules until you trust that folder. Run `claude` in it once and choose "Yes, I trust this folder"; trusting a parent folder does not count. Setup and `/keel:setup-status` tell you when this is missing. To turn the automatic lookup off, set `"history_recall": {"enabled": false}` in `.claude/keel/hooks/keel-hooks.json`.
 
@@ -90,7 +92,7 @@ Generated (depending on your answers):
   - `explorer`, `code-analyst`, `impact-analyst` and `debugger` use it instead of grepping a name. It saves tokens when it means fewer files are read; against a single grep the difference is small, so it suits larger or multi-repo projects.
   - Each person needs `graphify` (`uv tool install graphifyy==0.9.138`, about 200 MB); setup asks before installing it. Without it, lookups fall back to the text search. keel does not run `graphify install`, which edits `CLAUDE.md` and adds its own hooks.
 - **Browse the history yourself with `/view-history`.** It opens a local page over the database (or the files):
-  - *Overview*: entries per day over the last 12 months, open to-dos collected from plans and memories, and the tickets worked on last.
+  - *Overview*: entries per day over the last 12 months, the backlog by priority, open to-dos collected from plans and memories, and the tickets worked on last.
   - *Reading*: an outline, details and keywords beside the text, code blocks with colours and a copy button, tables, callouts, to-do progress, links to entries of the same ticket and to entries that mention the same files.
   - *Finding*: type, ticket and date filters, accent-insensitive search with highlights, `"exact phrase"` and `-exclude`, sorting, keyboard keys (press `?`), and download of the filtered result.
   - *Documents tab*: the project's own Markdown, read-only: `CLAUDE.md`, what is in `.claude/` (rules, agents, skills, notes) and the `.md` files of each repository. Files git ignores, links to files outside the project and dependency folders are left out; secrets are masked; a file over 300 KB shows its beginning, and at most 800 files are listed.
@@ -232,7 +234,7 @@ claude plugin validate plugins/keel
 python3 tools/vendor.py check                          # do the bundled skills have a newer upstream?
 ```
 
-A release needs three things: the new number in `plugin.json` and in `templates/manifest.json`, and a section `## x.y.z: headline` at the top of `plugins/keel/CHANGELOG.md`. After a change to the graphify version in `codemap.py`, compare the answers of the old and the new one on a real repository.
+A release needs three things: the new number in `plugin.json` and in `templates/manifest.json`, and a section `## x.y.z: headline` at the top of `plugins/keel/CHANGELOG.md`. Then tag the commit `vx.y.z` and publish that section as a GitHub release. After a change to the graphify version in `codemap.py`, compare the answers of the old and the new one on a real repository.
 
 ## License
 

@@ -1377,6 +1377,118 @@ HOOKS = Path(__file__).resolve().parents[1] / "templates/hooks"
 
 
 
+class BacklogTest(unittest.TestCase):
+    """Work for later lives in the history as its own kind; when it is done, the same entry becomes a memory."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.c = self.tmp / ".claude"
+        self.c.mkdir()
+        sys.path.insert(0, str(MEMDB.parent))
+        self.addCleanup(sys.path.remove, str(MEMDB.parent))
+        import keel_memdb
+        self.m = keel_memdb
+
+    def call(self, name, mode="db", **args):
+        idx = self.m.Index(self.tmp)
+        try:
+            return self.m.call_tool(idx, name, args, mode)
+        finally:
+            idx.c.close()
+
+    def save(self, title, body="Priority: medium\n\nWhy: asked for", mode="db", **args):
+        return self.call("memory_save", mode, kind="backlog", title=title, body=body, **args).splitlines()[0].split("saved ")[1]
+
+    def test_list_puts_urgent_and_old_first(self):
+        for title, prio, date in (("Low one", "low", "2026-01-01"), ("New high", "**High**", "2026-03-01"), ("Việc cũ", "cao", "2026-02-01"),
+                                  ("No priority", None, "2026-01-05")):
+            body = "Why: x" if prio is None else ("- Ưu tiên: " if prio == "cao" else "- **Priority**: ") + prio + "\n\nWhy: x"
+            self.save(title, body, date=date)
+        self.call("memory_save", kind="memory", title="Something finished", body="x")
+        out = self.call("memory_search", kind="backlog")
+        self.assertEqual([ln.strip() for ln in out.splitlines()[1::3]], ["Việc cũ", "New high", "No priority", "Low one"])
+        self.assertIn("backlog, not done yet · high · 2026-02-01", out)
+        self.assertNotIn("Something finished", out)
+        self.assertIn("not done yet", self.call("memory_get", id="db:1").splitlines()[0])       # never mistaken for finished work
+
+    def test_done_turns_the_same_entry_into_a_memory(self):
+        ref = self.save("Export grades to Excel", "Priority: high\n\n# Need\nTeachers ask\n- [ ] csv too\n\nKeywords: xlsx, xuất điểm",
+                        tickets="LMS-70", date="2026-01-02 09:00")
+        old = self.call("memory_save", kind="memory", title="Older memory", body="x").split("saved ")[1].splitlines()[0]
+        with self.assertRaises(ValueError):
+            self.call("memory_update", id=ref, done=True)                                       # say what was done
+        with self.assertRaises(ValueError):
+            self.call("memory_update", id=old, done=True, body="x")                             # only backlog entries
+        out = self.call("memory_update", id=ref, done=True, title="Export grades to Excel (openpyxl)", keywords=["openpyxl"],
+                        body="## Changes\n- `export.py`\n\n## Remaining work\n- [ ] csv", tickets="LMS-71")
+        self.assertIn(ref, out)
+        self.assertEqual(self.call("memory_search", kind="backlog"), "No matching history.")
+        e = next(x for x in self.m.Index(self.tmp).everything() if x["id"] == ref)
+        import datetime as dt
+        self.assertEqual((e["kind"], e["title"], e["date"]), ("memory", "Export grades to Excel (openpyxl)", dt.date.today().isoformat()))
+        self.assertTrue(e["body"].startswith("## Changes"))
+        self.assertIn("## Backlog (2026-01-02)\n\nPriority: high", e["body"])                   # the request stays readable below the result
+        self.assertIn("### Need\nTeachers ask", e["body"])
+        self.assertEqual(re.findall("(?m)^Keywords: .*$", e["body"]), ["Keywords: xlsx, xuất điểm, openpyxl"])
+        self.assertEqual(e["tickets"], "LMS-70 LMS-71")
+        self.assertIn(ref, self.call("memory_search", query="xuat diem"))
+        with self.assertRaises(ValueError):
+            self.call("memory_update", id=ref, done=True, body="again")
+
+    def test_files_mode_moves_the_file(self):
+        ref = self.save("Xuất điểm ra Excel", mode="files", tickets="LMS-70", date="2026-01-02 09:00")
+        self.assertEqual(ref, ".claude/backlog/2026-01-02_0900-xuat-diem-ra-excel.md")
+        self.call("memory_update", "files", id=ref, body="Thêm: cần cả csv", append=True)
+        out = self.call("memory_update", "files", id=ref, done=True, body="Đã thêm nút xuất")
+        self.assertFalse((self.tmp / ref).exists())
+        new = [p for p in (self.c / "memories").iterdir()]
+        self.assertEqual(len(new), 1)
+        self.assertIn(f".claude/memories/{new[0].name}", out)
+        text = new[0].read_text()
+        self.assertTrue(text.startswith("# Xuất điểm ra Excel\n\nĐã thêm nút xuất\n"), text)
+        self.assertIn("## Backlog (2026-01-02)\n\nPriority: medium", text)
+        self.assertIn("cần cả csv", text)
+        self.assertEqual(text.count("Xuất điểm ra Excel"), 1)
+        self.assertEqual(len(list((self.c / ".backup/history").iterdir())), 2)                  # before the change and before the move
+        self.assertEqual(self.call("memory_search", "files", kind="backlog"), "No matching history.")
+        self.assertIn("LMS-70", self.call("memory_search", "files", kind="memory"))
+        with self.assertRaises(ValueError):
+            self.call("memory_update", "files", id=f".claude/memories/{new[0].name}", done=True, body="x")
+
+    def test_saving_points_at_the_backlog_item(self):
+        ref = self.save("Export grades to Excel", tickets="LMS-70")
+        for args in (dict(title="Something else entirely", tickets="LMS-70"), dict(title="Excel export of grades")):
+            out = self.call("memory_save", kind="memory", body="x", **args)
+            self.assertIn("done=true", out)
+            self.assertEqual(out.count(ref + " "), 1)
+        self.assertNotIn("done=true", self.call("memory_save", kind="backlog", title="Export grades to Excel again", body="x"))
+
+    def test_files_people_wrote(self):
+        for f, t in {"backlog/a.md": "# Open one\nStatus: todo\n", "backlog/b.md": "# Finished one\n- **Trạng thái:** Đã xong\n",
+                     "backlog/README.md": "# How we use this\n", "BACKLOG.md": "# List\n- [ ] one\n- [x] two\n"}.items():
+            (self.c / f).parent.mkdir(exist_ok=True)
+            (self.c / f).write_text(t)
+        got = {e["title"]: e["kind"] for e in self.m.Index(self.tmp).everything()}
+        self.assertEqual(got, {"Open one": "backlog", "Finished one": "memory", "How we use this": "memory", "List": "backlog"})
+        self.assertEqual(self.m.documents(self.tmp), [])                                       # shown as history, not twice
+
+    def test_command_line_and_export(self):
+        (self.c / "keel/setup").mkdir(parents=True)
+        (self.c / "keel/setup/answers.json").write_text('{"values": {"workflow.memory_store": "db"}}')
+
+        def cli(*args, body=""):
+            r = subprocess.run([sys.executable, str(MEMDB), "--project", str(self.tmp), *args], input=body, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            return r.stdout
+        self.assertIn("saved db:1", cli("save", "--kind", "backlog", "--title", "One", body="x"))
+        cli("save", "--kind", "backlog", "--title", "Two", body="y")
+        self.assertIn("One", cli("search", "--kind", "backlog"))
+        self.assertIn("db:1", cli("update", "db:1", "--done", body="shipped"))
+        files = json.loads(cli("export"))["files"]
+        self.assertEqual(sorted(Path(f).parent.name for f in files), ["backlog", "memories"])
+
+
 class HistorySearchTest(unittest.TestCase):
     """What a search has to find, and what saving does so that it can be found."""
 
@@ -2055,8 +2167,32 @@ class TidyTest(unittest.TestCase):
     def cli(self, *args):
         return subprocess.run([sys.executable, str(MEMDB), "--project", str(self.root), *args], capture_output=True, text=True, check=True).stdout
 
+    def test_backlog_folder_goes_into_the_database(self):
+        for f, t in {"backlog/2026-01-03-csv.md": "# Export csv\nPriority: high\n", "backlog/old.md": "# Shipped\nStatus: done\n"}.items():
+            (self.root / ".claude" / f).parent.mkdir(exist_ok=True)
+            (self.root / ".claude" / f).write_text(t)
+        ctl(self.root, "pre-backup", "--yes")
+        plan = db_setup(self.root, self.MAP)
+        self.assertEqual(plan["tidy"]["history"]["by_kind"]["backlog"], {"files": 2, "entries": 2})
+        self.assertTrue(ctl(self.root, "apply", "--staging", plan["staging"], stdin="")["ok"])
+        ctl(self.root, "tidy", "--auto")
+        self.assertFalse((self.root / ".claude/backlog").exists())
+        found = self.cli("search", "--kind", "backlog")
+        self.assertIn("Export csv", found)
+        self.assertNotIn("Shipped", found)
+        self.assertIn("Shipped", self.cli("search", "--kind", "memory", "shipped"))
+        rules = (self.root / ".claude/rules/workflow.md").read_text()
+        self.assertIn("kind `backlog`", rules)
+        self.assertIn("done=true", rules)
+
+    def test_reset_keeps_the_backlog(self):
+        (self.root / ".claude/backlog").mkdir()
+        (self.root / ".claude/backlog/x.md").write_text("# X\n")
+        from keel import ops
+        self.assertTrue(ops._is_workdata(".claude/backlog/x.md"))
+
     def test_references_to_removed_files_are_reported(self):
-        write = {"plans/2026-01-01-a.md": "# A\n", "backlog/README.md": "# Backlog\n\nSave under `.claude/plans/`.\nOld: [a](../plans/2026-01-01-a.md)\n",
+        write = {"plans/2026-01-01-a.md": "# A\n", "board/README.md": "# Board\n\nSave under `.claude/plans/`.\nOld: [a](../plans/2026-01-01-a.md)\n",
                  "skills/x/SKILL.md": "---\nname: x\n---\nSee plans/2026-01-01-a.md and @.claude/spec.md\nsrc/.claude/plans/ and "
                                       "https://x.example/.claude/plans/ and docs/plans/ and memories/plans/worklog are other things\n",
                  "settings.json": json.dumps({"permissions": {"allow": ["Edit(.claude/plans/**)"]}}, indent=2),
@@ -2067,7 +2203,7 @@ class TidyTest(unittest.TestCase):
             p.write_text(t)
         (self.root / "CLAUDE.md").write_text("# Mine\n\nPlans live in .claude/plans.\nThe worklog is $CLAUDE_PROJECT_DIR/.claude/WORKLOG.md\n")
         ctl(self.root, "pre-backup", "--yes")
-        want = {(".claude/backlog/README.md", 3, ".claude/plans"), (".claude/backlog/README.md", 4, ".claude/plans/2026-01-01-a.md"),
+        want = {(".claude/board/README.md", 3, ".claude/plans"), (".claude/board/README.md", 4, ".claude/plans/2026-01-01-a.md"),
                 (".claude/skills/x/SKILL.md", 4, ".claude/plans/2026-01-01-a.md"), (".claude/skills/x/SKILL.md", 4, ".claude/spec.md"),
                 ("CLAUDE.md", "Plans live in .claude/plans.", ".claude/plans"),
                 ("CLAUDE.md", "The worklog is $CLAUDE_PROJECT_DIR/.claude/WORKLOG.md", ".claude/WORKLOG.md"),
@@ -2088,11 +2224,11 @@ class TidyTest(unittest.TestCase):
         self.assertEqual(seen(res["stale_references"]), want)                 # none of keel's own sentences
         spec = next(r for r in res["stale_references"] if r["path"] == ".claude/spec.md")
         self.assertEqual(spec["now"], ".claude/docs/source/spec.md")
-        self.assertEqual((self.root / ".claude/backlog/README.md").read_text(), write["backlog/README.md"])   # report only
-        warn = [w for w in ctl(self.root, "validate")["warnings"] if "backlog/README.md:3" in w]
+        self.assertEqual((self.root / ".claude/board/README.md").read_text(), write["board/README.md"])   # report only
+        warn = [w for w in ctl(self.root, "validate")["warnings"] if "board/README.md:3" in w]
         self.assertEqual(len(warn), 1)
-        (self.root / ".claude/backlog/README.md").write_text("fixed\n")
-        self.assertFalse([w for w in ctl(self.root, "validate")["warnings"] if "backlog" in w])
+        (self.root / ".claude/board/README.md").write_text("fixed\n")
+        self.assertFalse([w for w in ctl(self.root, "validate")["warnings"] if "board" in w])
 
     def test_text_the_user_typed_counts_as_theirs(self):
         """keel's own 'do not create .claude/plans' is fine; the same path in a text the user gave is not."""

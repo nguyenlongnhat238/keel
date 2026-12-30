@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .util import TEMPLATES, read_text
 
-SKIP_TOP = {".backup", ".cache", "data", "setup", "worktrees", "memories", "plans"}  # history is not an instruction
+SKIP_TOP = {".backup", ".cache", "data", "setup", "worktrees", "memories", "plans", "backlog"}  # history is not an instruction
 DOCS = {".md", ".mdx", ".markdown", ".txt"}
 SHELL_FENCE = {"", "sh", "bash", "zsh", "shell", "console", "terminal", "shell-session"}
 READERS = {".", "source", "set", "export", "eval", "cat", "less", "more", "head", "tail", "grep", "egrep", "rg", "sed", "awk", "cut",

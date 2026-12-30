@@ -22,9 +22,9 @@ Steps 1–4 are **read-only**: no edits, no branch, no commands that change anyt
 {{/if}}
 2. **History**:
 {{#if workflow.memdb}}
-   call `memory_search` with the ticket id, then with the words of the title plus their translation and the likely file or class names. Read the relevant hits with `memory_get`.
+   call `memory_search` with the ticket id, then with the words of the title plus their translation and the likely file or class names. Read the relevant hits with `memory_get`. A hit marked "backlog, not done yet" is the request itself: keep its id, `/finish-task` closes it.
 {{else}}
-   search `.claude/memories/`, `.claude/plans/` and `.claude/WORKLOG.md` for the ticket id and 2–4 title keywords (Grep).
+   search `.claude/memories/`, `.claude/plans/`, `.claude/backlog/` and `.claude/WORKLOG.md` for the ticket id and 2–4 title keywords (Grep).
 {{/if}}
    Mention related past work, decisions or pitfalls in one or two lines.
 3. **Repos**: decide which repository(ies) are affected (ask if unclear). Check each one's working tree (`git -C <repo> status --short`). If it is dirty, stop and ask what to do.

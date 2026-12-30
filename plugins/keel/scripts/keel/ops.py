@@ -835,7 +835,7 @@ def post_actions(root, scan, ctx, tidy_pv):
     has_db = (root / ".claude/data/history.db").is_file()
     if tidy_pv["needed"]:
         acts.append({"kind": "tidy", "auto": tidy_pv["auto"],
-                     "info": "Import memories/plans/worklog into .claude/data/history.db and remove those files, plus the "
+                     "info": "Import memories/plans/worklog/backlog into .claude/data/history.db and remove those files, plus the "
                              "documents integrated into the new ones (everything removed is copied to .claude/.backup/ first)",
                      "commands": ['python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" --root "${CLAUDE_PROJECT_DIR}" tidy --auto']})
     if not ctx["workflow"]["db"] and has_db:

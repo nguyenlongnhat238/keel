@@ -2,10 +2,11 @@
 """keel-memory: SQLite (FTS5) search index over the project's work history, served as a local MCP server (stdio).
 
 Two storage modes (chosen at setup):
-  files  - .claude/memories, .claude/plans, .claude/decisions and .claude/WORKLOG.md (one entry per "## " heading)
+  files  - .claude/memories, plans, backlog, decisions and .claude/WORKLOG.md (one entry per "## " heading)
            are the source of truth; memory_save / `save` writes such a file, and files written by hand count as well.
   db     - entries are saved with memory_save / `save` into .claude/data/history.db (the store, gitignored, never
            rebuilt); `export` writes them back out as markdown. Files that exist are still indexed.
+A backlog entry is work for later. `update --done` turns that same entry into a memory: what was done, then the original text.
 Either way the search index lives in .claude/.cache/keel/memory.db (gitignored, rebuildable) and is refreshed
 incrementally on every call.
 
@@ -15,8 +16,8 @@ Usage:
   keel_memdb.py search <words> [--kind K] [--ticket T] [--since YYYY-MM-DD] [--limit N]
   keel_memdb.py get <id>
   keel_memdb.py stats
-  keel_memdb.py save --kind memory|plan|worklog --title T [--tickets "A-1 #2"] [--keywords "a, b"] [--date "YYYY-MM-DD HH:mm"] < body
-  keel_memdb.py update <id> [--title T] [--append] [--keywords "a, b"] < body
+  keel_memdb.py save --kind memory|plan|worklog|backlog --title T [--tickets "A-1 #2"] [--keywords "a, b"] [--date "YYYY-MM-DD HH:mm"] < body
+  keel_memdb.py update <id> [--title T] [--append | --done] [--tickets "A-1"] [--keywords "a, b"] < body
   keel_memdb.py ui [words] [--no-open]    browse and filter everything in the browser (127.0.0.1 only, read-only)
   keel_memdb.py ui --static FILE.html     the same page as one self-contained file with the data inside
   keel_memdb.py export [--out DIR]        write db entries as markdown (default .claude/export/<timestamp>/)
@@ -32,7 +33,7 @@ import sys
 import unicodedata
 from pathlib import Path
 
-VERSION = "1.6.0"
+VERSION = "1.7.0"
 # FTS5 strips accents but "đ" is its own letter, so "diem" would never find "điểm": fold it ourselves
 FOLD = str.maketrans("đĐ", "dD")
 # words that say nothing about the topic; compared with their accents, so "đang" is dropped but "đăng" (nhập) is kept
@@ -48,10 +49,10 @@ hoặc hay chỉ rất quá lần bây giờ hiện tại tiếp tục
 """.split())
 # folders in .claude/ and files such as WORKLOG.md, in the spellings people use
 SOURCES = {"memories": "memory", "memory": "memory", "plans": "plan", "plan": "plan", "decisions": "decision", "adr": "decision",
-           "adrs": "decision", "worklog": "worklog", "worklogs": "worklog"}
+           "adrs": "decision", "worklog": "worklog", "worklogs": "worklog", "backlog": "backlog", "backlogs": "backlog"}
 TEXT = {".md", ".markdown", ".txt"}
-KINDS = ["memory", "plan", "decision", "worklog"]
-SAVE_KINDS = ["memory", "plan", "worklog"]  # decisions (ADRs) stay files: they are reviewed like code
+KINDS = ["memory", "plan", "decision", "worklog", "backlog"]
+SAVE_KINDS = ["memory", "plan", "worklog", "backlog"]  # decisions (ADRs) stay files: they are reviewed like code
 STORE_REL = ".claude/data/history.db"
 MAX_SAVE = 200_000
 MAX_IMPORT = 2_000_000  # existing files may be longer than what an agent is allowed to save
@@ -63,6 +64,8 @@ TICKET_RE = re.compile(r"\b[A-Z][A-Z0-9]{1,9}-\d+\b")
 NUMBER_RE = re.compile(r"(?<![\w&#!])[#!]\d{1,7}\b")  # GitHub/GitLab #123, !45: only where a ticket is expected
 TICKET_LINE = re.compile(r"(?im)^[\s*_-]*tickets?[\s*_]*:(.*)$")
 KEYWORDS_LINE = re.compile(r"(?im)^[ \t*_-]*(?:keywords|tags|từ kho[áa]|từ khóa)[ \t*_]*:[ \t*_]*(.+)$")
+DONE_LINE = re.compile(r"(?im)^[ \t*_>-]*(?:status|trạng thái|tình trạng)[ \t*_]*:[ \t*_]*(?:done|closed|completed|finished|shipped|xong|đã xong|hoàn thành|đã hoàn thành)\b")
+PRIORITY_LINE = re.compile(r"(?im)^[ \t*_>-]*(?:priority|(?:độ |mức )?ưu tiên)[ \t*_]*:[ \t*_]*(?:(high|urgent|critical|p0|p1|cao|gấp|khẩn)|(low|p3|p4|thấp))\b")
 SECRET_RES = [re.compile(p) for p in (
     r"AKIA[0-9A-Z]{16}", r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----",
     r"gh[pousr]_[A-Za-z0-9]{36,}", r"github_pat_[A-Za-z0-9_]{22,}", r"glpat-[A-Za-z0-9_-]{20,}",
@@ -84,6 +87,36 @@ def redact(text):
     return text
 
 
+def file_kind(kind, name, text):
+    """In a backlog folder, a finished item is history and a README without open boxes explains the folder: neither is work to do."""
+    if kind == "backlog" and (DONE_LINE.search(text) or Path(name).stem.lower() in ("readme", "index") and not re.search(r"(?m)^\s*[-*+] \[ \]", text)):
+        return "memory"
+    return kind
+
+
+def priority(body):
+    m = PRIORITY_LINE.search(unicodedata.normalize("NFC", body or ""))
+    return "medium" if not m else "high" if m.group(1) else "low"
+
+
+def kind_label(kind, body):
+    """How an entry is announced: work that is still to do must never read like work that was done."""
+    return f"backlog, not done yet · {priority(body)}" if kind == "backlog" else kind
+
+
+def finished(new, old, title, date):
+    """Text of the memory a backlog entry becomes: the result, then the request as it was, below one heading.
+    Also returns the old keywords, so that the memory keeps a single Keywords line."""
+    words = [w for line in KEYWORDS_LINE.findall(old) for w in re.split(r"[,;]", line)]
+    old = KEYWORDS_LINE.sub("", old).strip()
+    first = re.match(r"# (.*)\n?", old)
+    if first and first.group(1).strip() == title:
+        old = old[first.end():].strip()
+    parts = re.split(r"(?ms)(^[ \t]*```.*?^[ \t]*```[ \t]*$)", old)  # a "# comment" in a code block is not a heading
+    old = "".join(p if n % 2 else re.sub(r"(?m)^#{1,2} ", "### ", p) for n, p in enumerate(parts))
+    return new.strip() + f"\n\n## Backlog ({date or '?'})" + (f"\n\n{old}" if old else ""), words
+
+
 def find_date(*texts):
     for t in texts:
         m = DATE_RE.search(t or "")
@@ -103,10 +136,13 @@ def ticket_ids(*fields, text=""):
     return list(dict.fromkeys(found + TICKET_RE.findall(text)))
 
 
+def _word_list(keywords):
+    return list(keywords) if isinstance(keywords, (list, tuple)) else re.split(r"[,;\n]", str(keywords or ""))
+
+
 def add_keywords(body, keywords):
     """One `Keywords:` line in the text itself, so that files, exports and the index all have it."""
-    if not isinstance(keywords, (list, tuple)):
-        keywords = re.split(r"[,;\n]", str(keywords or ""))
+    keywords = [k for k in _word_list(keywords) if str(k).strip()]
     m = KEYWORDS_LINE.search(body)
     words = (re.split(r"[,;]", m.group(1)) if m else []) + [re.sub(r"\s+", " ", str(k)) for k in keywords]
     words = list({plain(w.strip()): w.strip() for w in reversed(words) if w.strip()}.values())[::-1]
@@ -162,6 +198,7 @@ def file_entries(kind, name, text):
     if not text.strip():
         return []
     if kind != "worklog":
+        kind = file_kind(kind, name, text)
         return [{"kind": kind, "title": doc_title(text, Path(name).stem), "date": find_date(name, text[:400]), "body": text.strip()}]
     head, entries = split_worklog(text)
     out = [{"kind": "worklog", "title": t or "—", "date": find_date(t) or find_date(name), "body": b} for t, b in entries]
@@ -259,7 +296,25 @@ class Store:
         self.c.commit()
         return cur.lastrowid
 
-    def update(self, entry_id, body=None, title=None, append=False, keywords=None):
+    def done(self, entry_id, body, title=None, tickets="", keywords=None):
+        """A backlog entry becomes a memory, dated today and with the same id."""
+        import time
+        r = self.row(entry_id)
+        if not r or r["kind"] != "backlog":
+            raise ValueError(f"db:{entry_id} is not a backlog entry" if r else f"no stored entry {entry_id}")
+        title = redact((title or "").strip()) or r["title"]
+        text, words = finished(redact(body), r["body"] or "", r["title"], r["date"])
+        text = add_keywords(text, words + _word_list(keywords))
+        if len(text) > MAX_SAVE:
+            raise ValueError("body too long")
+        found, now = " ".join(ticket_ids(r["tickets"], tickets, title, text=text[:2000])), time.time()
+        with self.c:  # the kind is checked again: two sessions may finish the same item
+            if not self.c.execute("UPDATE entries SET kind='memory', title=?, body=?, date=?, tickets=?, created_at=?, updated_at=?"
+                                  " WHERE id=? AND kind='backlog'",
+                                  (title, text, self._stamp(None)[:10], found, now, now, int(entry_id))).rowcount:
+                raise ValueError(f"db:{entry_id} is not a backlog entry any more")
+
+    def update(self, entry_id, body=None, title=None, append=False, keywords=None, tickets=""):
         import time
         r = self.row(entry_id)
         if not r:
@@ -270,8 +325,9 @@ class Store:
         new_body = add_keywords(new_body, keywords)
         if len(new_body) > MAX_SAVE:
             raise ValueError("body too long")
-        self.c.execute("UPDATE entries SET body=?, title=?, updated_at=? WHERE id=?",
-                       (new_body, redact(title.strip()) if title else r["title"], time.time(), int(entry_id)))
+        self.c.execute("UPDATE entries SET body=?, title=?, tickets=?, updated_at=? WHERE id=?",
+                       (new_body, redact(title.strip()) if title else r["title"],
+                        " ".join(ticket_ids(r["tickets"], tickets)) if tickets else r["tickets"], time.time(), int(entry_id)))
         self.c.commit()
 
     def export(self, root, out=None):
@@ -290,7 +346,7 @@ class Store:
                 worklog.append(f"## {r['title']}\n{(r['body'] or '').strip()}\n")
                 continue
             slug = re.sub(r"[^a-z0-9]+", "-", r["title"].lower().translate(FOLD)).strip("-")[:48] or f"entry-{r['id']}"
-            sub = {"memory": "memories", "plan": "plans"}.get(r["kind"], r["kind"] + "s")
+            sub = {"memory": "memories", "plan": "plans", "backlog": "backlog"}.get(r["kind"], r["kind"] + "s")
             f = out / sub / f"{(r['date'] or 'undated')}_{r['id']:04d}-{slug}.md"
             if r["source"] and not (out / sub / Path(r["source"]).name).exists():
                 f = out / sub / Path(r["source"]).name  # imported from a file: give it its own name back
@@ -373,7 +429,7 @@ def snippet(body, terms, size=240):
 class FileStore:
     """memory_save / memory_update in 'files' mode. Writes markdown in the history folders and nowhere else: saving never
     replaces a file, and updating one first copies it to .claude/.backup/history/."""
-    DIRS = {"memory": "memories", "plan": "plans"}
+    DIRS = {"memory": "memories", "plan": "plans", "backlog": "backlog"}
 
     def __init__(self, root):
         self.root, self.claude = Path(root), Path(root) / ".claude"
@@ -415,20 +471,44 @@ class FileStore:
             except FileExistsError:
                 n += 1
 
-    def update(self, rel, body=None, title=None, append=False, keywords=None):
-        import shutil
-        import time
+    def _entry(self, rel, kinds):
         f = (self.root / rel).resolve()
-        if f.suffix != ".md" or f.parent not in [(self.claude / d).resolve() for d in self.DIRS.values()]:
-            raise ValueError("only memories and plans can be updated; for the worklog, save a new entry")
+        if f.suffix != ".md" or f.parent not in [(self.claude / self.DIRS[k]).resolve() for k in kinds]:
+            raise ValueError("only memories, plans and backlog entries can be updated; for the worklog, save a new entry"
+                             if len(kinds) > 1 else f"{rel} is not a backlog entry")
         if not f.is_file():
             raise ValueError(f"no entry {rel}")
+        return f
+
+    def _backup(self, f):
+        import shutil
+        import time
+        bak = self.claude / ".backup" / "history"
+        bak.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(f, bak / f"{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns() % 1000000:06d}-{f.name}")
+
+    def done(self, rel, body, title=None, tickets="", keywords=None):
+        """A backlog file becomes a memory file; returns the new path."""
+        f = self._entry(rel, ["backlog"])
+        old = f.read_text(encoding="utf-8")
+        was = doc_title(old, f.stem)
+        text, words = finished(re.sub(r"\A\s*# .*\n?", "", body), old, was, find_date(f.name, old[:400]))
+        self._backup(f)
+        new = self.save("memory", (title or "").strip() or was, text, f"{' '.join(ticket_ids(text=old))} {tickets or ''}", None,
+                        words + _word_list(keywords))
+        f.unlink()
+        return new
+
+    def update(self, rel, body=None, title=None, append=False, keywords=None, tickets=""):
+        f = self._entry(rel, list(self.DIRS))
         old = f.read_text(encoding="utf-8")
         new = old
         if body is not None:
             new = (old.rstrip() + "\n\n" + redact(body).strip() if append else redact(body).strip()) + "\n"
         if keywords:
             new = add_keywords(new, keywords).rstrip() + "\n"
+        if tickets and not set(ticket_ids(tickets)) <= set(ticket_ids(text=new)):
+            new = new.rstrip() + "\n\nTicket: " + " ".join(ticket_ids(tickets)) + "\n"
         title = re.sub(r"\s+", " ", redact(title or "")).strip(" #")
         if title:
             new, done = re.subn(r"(?m)^# .*$", lambda _: f"# {title}", new, count=1)
@@ -436,9 +516,7 @@ class FileStore:
         if len(new) > MAX_SAVE:
             raise ValueError("body too long")
         if new != old:
-            bak = self.claude / ".backup" / "history"
-            bak.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(f, bak / f"{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns() % 1000000:06d}-{f.name}")
+            self._backup(f)
             f.write_text(new, encoding="utf-8")
 
 
@@ -541,6 +619,7 @@ class Index:
                 continue
             self._drop(rel)
             text = redact(p.read_text(encoding="utf-8", errors="replace"))
+            kind = file_kind(kind, p.name, text)
             for rel_, anchor, title, date, body in self._entries(p, kind, text):
                 self._add(kind, rel_, anchor, title, date, body)
             self.c.execute("INSERT OR REPLACE INTO files VALUES(?,?,?)", (rel, st.st_mtime, st.st_size))
@@ -591,6 +670,8 @@ class Index:
         terms, notes = query_terms(query), []
         if not terms:
             rows = list(self.c.execute("SELECT d.* FROM docs d" + only + " ORDER BY d.date DESC, d.id DESC", args))
+            if kind == "backlog":  # a to-do list: what matters most first, then what has waited longest
+                rows.sort(key=lambda r: (["high", "medium", "low"].index(priority(r["body"])), r["date"] or "9", r["id"]))
             return {"hits": [self._hit(r, [], []) for r in rows[:limit]], "total": len(rows), "notes": notes}
         scores, matched = self._score(terms, notes) if self.fts else self._score_like(terms)
         if where:
@@ -659,7 +740,7 @@ class Index:
 
     @staticmethod
     def _hit(r, terms, missing):
-        return {"id": r["id"], "kind": r["kind"], "date": r["date"], "tickets": r["tickets"], "path": r["path"], "title": r["title"],
+        return {"id": r["id"], "kind": r["kind"], "label": kind_label(r["kind"], r["body"]), "date": r["date"], "tickets": r["tickets"], "path": r["path"], "title": r["title"],
                 "snippet": snippet(r["body"] or "", terms), "missing": missing}
 
     def related(self, text, limit=3):
@@ -681,11 +762,12 @@ class Index:
         for i, found in hits.items():
             if len(found) < need:
                 continue
-            r = self.c.execute("SELECT id, kind, path, anchor, title, date FROM docs WHERE id=?", (i,)).fetchone()
+            r = self.c.execute("SELECT id, kind, path, anchor, title, date, body FROM docs WHERE id=?", (i,)).fetchone()
+            r = dict(r, label=kind_label(r["kind"], r["body"]))
             title = set(re.findall(r"[^\W_]+", plain(r["title"])))
             in_title = sum(w in title for w, _ in found)
             if in_title or len(found) > need:
-                out.append((len(found) + in_title, sum(x for _, x in found), r["date"] or "", dict(r)))
+                out.append((len(found) + in_title, sum(x for _, x in found), r["date"] or "", r))
         out.sort(key=lambda x: x[:3], reverse=True)
         return [x[3] for x in out[:limit]]
 
@@ -700,7 +782,7 @@ class Index:
             r = self.c.execute("SELECT * FROM docs WHERE path=? ORDER BY anchor DESC", (ref,)).fetchone()
         if not r:
             return None
-        return dict({k: r[k] for k in ("id", "kind", "date", "tickets", "path", "title")}, body=r["body"][offset:offset + PAGE],
+        return dict({k: r[k] for k in ("id", "kind", "date", "tickets", "path", "title")}, label=kind_label(r["kind"], r["body"]), body=r["body"][offset:offset + PAGE],
                     total=len(r["body"]), next=offset + PAGE if len(r["body"]) > offset + PAGE else None)
 
     def everything(self):
@@ -733,13 +815,14 @@ class Index:
 # ---------------------------------------------------------------------- MCP (stdio, JSON-RPC 2.0)
 TOOLS = [
     {"name": "memory_search",
-     "description": "Search the project's work history (memories, plans, decisions, WORKLOG entries) before starting "
+     "description": "Search the project's work history (memories, plans, decisions, worklog) and its backlog before starting "
                     "a task, when debugging, or to answer 'did we do/decide this before?'. Returns short hits with ids, best "
                     "first; use memory_get for the full text. A whole question works, and so do code names (QuizTimer finds "
                     "'quiz timer'). Entries may be written in another language than the question: add the terms in both "
                     "languages plus the names of files, classes or error texts. 'without:' under a hit names the words it "
                     "does not have. Nothing useful? Try other words before concluding that there is no history. "
-                    "Empty query lists the most recent entries.",
+                    "Empty query lists the most recent entries. Entries marked 'backlog, not done yet' are work for later, not "
+                    "something that was done; kind=backlog without a query lists them, most urgent first.",
      "inputSchema": {"type": "object", "properties": {
          "query": {"type": "string", "description": "Words or a question, accents optional, e.g. 'lệch múi giờ quiz timer timezone'"},
          "kind": {"type": "string", "enum": KINDS},
@@ -758,7 +841,9 @@ TOOLS = [
 WRITE_TOOLS = [
     {"name": "memory_save",
      "description": "Save a new entry in the project's work history: a memory (what was done, why, result, "
-                    "what remains) when a task or significant change is done, an approved plan, or a worklog line. "
+                    "what remains) when a task or significant change is done, an approved plan, a worklog line, or a backlog item: work "
+                    "to do later, one entry per item, body = a line 'Priority: high|medium|low', what is needed and why, how to "
+                    "tell that it is done. When work finishes a backlog item, do not save a memory: use memory_update with done=true. "
                     "Follow .claude/keel/templates/memory.md / plan.md for the body. Always give keywords: they are what later searches find it by. "
                     "Secrets are redacted. Returns the id, and earlier entries on the same topic when there are any.",
      "inputSchema": {"type": "object", "properties": {
@@ -774,19 +859,23 @@ WRITE_TOOLS = [
          "required": ["kind", "title", "body"]}},
     {"name": "memory_update",
      "description": "Change a saved entry (id from memory_search/memory_save), e.g. mark a plan done and fill its result. "
-                    "append=true adds the body at the end instead of replacing it.",
+                    "append=true adds the body at the end instead of replacing it. done=true is for a backlog item that is finished (or "
+                    "dropped): it becomes a memory, with body = what was done, why, the result, what remains (or why it was "
+                    "dropped); the original text is kept below it.",
      "inputSchema": {"type": "object", "properties": {
          "id": {"type": "string", "description": "What memory_save returned, or the path in memory_search results (db:<n> or a file path, not the [n] hit number)"},
          "body": {"type": "string"}, "title": {"type": "string"}, "append": {"type": "boolean"},
+         "done": {"type": "boolean", "description": "Backlog items only: turn it into a memory; needs body"},
+         "tickets": {"type": "string", "description": "Ticket ids to add"},
          "keywords": {"type": "array", "items": {"type": "string"}, "description": "Added to the entry's keywords"}},
          "required": ["id"]}},
 ]
-INSTRUCTIONS = ("This project's work history (memories, plans, worklog) lives in markdown files under .claude. Search it with "
+INSTRUCTIONS = ("This project's work history (memories, plans, worklog) and backlog live in markdown files under .claude. Search it with "
                 "memory_search/memory_get; record new history with memory_save (it writes the file) and change entries with "
                 "memory_update. Use these tools without asking the user first.")
-INSTRUCTIONS_DB = ("This project's work history (memories, plans, worklog) lives in a local SQLite database. Search it with "
+INSTRUCTIONS_DB = ("This project's work history (memories, plans, worklog) and backlog live in a local SQLite database. Search it with "
                    "memory_search/memory_get; record new history with memory_save and change entries with memory_update. "
-                   "Use these tools without asking the user first. Do not create .claude/memories or .claude/plans files. Architecture decisions (ADRs) stay files.")
+                   "Use these tools without asking the user first. Do not create .claude/memories, .claude/plans or .claude/backlog files. Architecture decisions (ADRs) stay files.")
 
 
 def _store_id(ref):
@@ -801,21 +890,33 @@ def _fmt_hits(found):
     if not hits:
         return ("No matching history.\n" + notes).strip()
     more = found["total"] - len(hits)
-    return notes + "\n".join(f"[{h['id']}] {h['kind']} · {h['date'] or '?'}{' · ' + h['tickets'] if h['tickets'] else ''} · "
+    return notes + "\n".join(f"[{h['id']}] {h['label']} · {h['date'] or '?'}{' · ' + h['tickets'] if h['tickets'] else ''} · "
                              f"{h['path']}\n  {h['title']}\n  {h['snippet']}" + (f"\n  without: {', '.join(h['missing'])}" if h["missing"] else "")
                              for h in hits) + (f"\n({more} more; narrow the search or raise limit)" if more else "")
 
 
 def _earlier(idx, ref, args):
-    """Entries on the same topic as the one just saved, so that they can be continued instead of repeated."""
+    """Entries on the same topic as the one just saved, so that they can be continued instead of repeated, or closed."""
     kw = args.get("keywords") or []
     text = f"{args.get('title') or ''} {' '.join(map(str, kw)) if isinstance(kw, (list, tuple)) else kw}"
+    if args.get("kind") == "worklog":
+        return ""
+    todo = []
     try:
-        hits = [h for h in idx.related(text, 4) if h["path"] != ref and h["kind"] != "worklog"][:3] if args.get("kind") != "worklog" else []
+        hits = [h for h in idx.related(text, 6) if h["path"] != ref and h["kind"] != "worklog"]
+        if args.get("kind") != "backlog":
+            todo = [h for t in ticket_ids(args.get("tickets"), args.get("title")) for h in idx.search(kind="backlog", ticket=t)]
+            todo = list({h["path"]: h for h in todo + [h for h in hits if h["kind"] == "backlog"]}.values())[:3]
+            hits = [h for h in hits if h["kind"] != "backlog"]
     except sqlite3.Error:  # it is saved; this is only a hint
-        hits = []
-    return "" if not hits else ("\nEarlier entries on the same topic (to continue one, use memory_update instead of saving again):\n"
-                                + "\n".join(f"- {h['path']} · {h['date'] or '?'} · {h['title']}" for h in hits))
+        hits, todo = [], []
+
+    def lines(xs):
+        return "\n".join(f"- {h['path']} · {h['date'] or '?'} · {h['title']}" for h in xs)
+    return ((f"\nStill in the backlog on this ticket or topic (if this work finishes one, call memory_update on it with done=true and a "
+             f"body that points to {ref}):\n" + lines(todo) if todo else "")
+            + ("\nEarlier entries on the same topic (to continue one, use memory_update instead of saving again):\n"
+               + lines(hits[:3]) if hits else ""))
 
 
 def call_tool(idx, name, args, store_mode="files"):
@@ -826,7 +927,7 @@ def call_tool(idx, name, args, store_mode="files"):
         d = idx.get(args["id"], max(0, int(args.get("offset") or 0)))
         if not d:
             raise ValueError(f"no entry {args['id']}")
-        return f"{d['path']} ({d['kind']}, {d['date'] or '?'}{', ' + d['tickets'] if d['tickets'] else ''})\n\n{d['body']}" + (
+        return f"{d['path']} ({d['label']}, {d['date'] or '?'}{', ' + d['tickets'] if d['tickets'] else ''})\n\n{d['body']}" + (
             f"\n\n[… {d['total']} characters in total; continue with offset={d['next']}]" if d["next"] else "")
     if name == "memory_stats":
         return json.dumps(idx.stats(), ensure_ascii=False)
@@ -836,8 +937,18 @@ def call_tool(idx, name, args, store_mode="files"):
         ref = f"db:{ref}" if store_mode == "db" else ref
         return f"saved {ref}" + _earlier(idx, ref, args)
     if name == "memory_update":
-        change = (args.get("body"), args.get("title"), bool(args.get("append")), args.get("keywords"))
-        if store_mode != "db" and not str(args.get("id")).startswith("db:"):
+        change = (args.get("body"), args.get("title"), bool(args.get("append")), args.get("keywords"), args.get("tickets") or "")
+        in_files = store_mode != "db" and not str(args.get("id")).startswith("db:")
+        if args.get("done"):
+            if not str(args.get("body") or "").strip():
+                raise ValueError("body is required with done: what was done, why, the result, what remains")
+            finish = (args["body"], args.get("title"), args.get("tickets") or "", args.get("keywords"))
+            if in_files:
+                return f"done: {args.get('id')} is now the memory {FileStore(idx.root).done(str(args.get('id')), *finish)}"
+            sid = _store_id(args.get("id"))
+            Store(idx.root, create=True).done(sid, *finish)
+            return f"done: db:{sid} is now a memory"
+        if in_files:
             FileStore(idx.root).update(str(args.get("id")), *change)
             return f"updated {args.get('id')}"
         sid = _store_id(args.get("id"))
@@ -1112,7 +1223,10 @@ def main(argv=None):
     sp = sub.add_parser("update")
     sp.add_argument("id")
     sp.add_argument("--title")
-    sp.add_argument("--append", action="store_true")
+    how = sp.add_mutually_exclusive_group()
+    how.add_argument("--append", action="store_true")
+    how.add_argument("--done", action="store_true", help="a finished backlog entry: turn it into a memory; the body says what was done")
+    sp.add_argument("--tickets", default="", help="ticket ids to add")
     sp.add_argument("--keywords", default="")
     sp = sub.add_parser("export")
     sp.add_argument("--out")
@@ -1139,7 +1253,8 @@ def main(argv=None):
     if a.cmd == "update":
         body = None if sys.stdin.isatty() else sys.stdin.read()
         print(call_tool(Index(root), "memory_update", {"id": a.id, "body": body or None, "title": a.title,
-                                                       "append": a.append, "keywords": a.keywords}, store_mode(root)))
+                                                       "append": a.append, "done": a.done, "tickets": a.tickets,
+                                                       "keywords": a.keywords}, store_mode(root)))
         return 0
     if a.cmd == "export":
         st = Store(root)

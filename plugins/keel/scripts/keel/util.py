@@ -14,7 +14,7 @@ PRESETS = PLUGIN_ROOT / "presets"
 
 SETUP_DIR = ".claude/keel/setup"
 BACKUP_DIR = ".claude/.backup"
-WORKDATA = (".claude/memories", ".claude/plans", ".claude/WORKLOG.md", ".claude/settings.local.json", ".claude/data",
+WORKDATA = (".claude/memories", ".claude/plans", ".claude/backlog", ".claude/WORKLOG.md", ".claude/settings.local.json", ".claude/data",
             ".claude/export")
 
 

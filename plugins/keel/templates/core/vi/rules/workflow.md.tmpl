@@ -3,9 +3,9 @@
 {{#if workflow.memdb}}
 ## Lịch sử dự án
 {{#if workflow.db}}
-- Plan, memory và worklog được lưu trong `.claude/data/history.db` qua MCP `keel-memory`, không lưu thành file. Không tạo `.claude/memories/`, `.claude/plans/` hay `.claude/WORKLOG.md`.
+- Plan, memory, worklog và backlog được lưu trong `.claude/data/history.db` qua MCP `keel-memory`, không lưu thành file. Không tạo `.claude/memories/`, `.claude/plans/`, `.claude/backlog/` hay `.claude/WORKLOG.md`.
 {{else}}
-- Plan, memory và worklog là file markdown trong `.claude/memories/`, `.claude/plans/` và `.claude/WORKLOG.md`. Ghi bằng `memory_save` / `memory_update` của MCP `keel-memory` (tool tự đặt tên và tạo file, không hỏi quyền); đừng dùng Write/Edit/Bash cho các file này vì Claude Code sẽ hỏi quyền mỗi lần.
+- Plan, memory, worklog và backlog là file markdown trong `.claude/memories/`, `.claude/plans/`, `.claude/backlog/` và `.claude/WORKLOG.md`. Ghi bằng `memory_save` / `memory_update` của MCP `keel-memory` (tool tự đặt tên và tạo file, không hỏi quyền); đừng dùng Write/Edit/Bash cho các file này vì Claude Code sẽ hỏi quyền mỗi lần.
 {{/if}}
 {{#if workflow.plans}}
 - Mọi plan sau khi người dùng duyệt **bắt buộc** lưu bằng `memory_save` (kind `plan`, tiêu đề, ticket, body theo `.claude/keel/templates/plan.md`). Làm xong thì đánh dấu done và điền kết quả bằng `memory_update` (id mà `memory_save` trả về).
@@ -14,6 +14,8 @@
 - Khi hoàn thành một task hoặc một thay đổi đáng kể, lưu memory bằng `memory_save` (kind `memory`, body theo `.claude/keel/templates/memory.md`): đã làm gì, vì sao, kết quả, việc còn lại. Khác với auto-memory của Claude Code.
 {{/if}}
 - Sau mỗi task, lưu một entry worklog bằng `memory_save` (kind `worklog`, title = tóm tắt một dòng, ticket, 1–5 dòng chi tiết).
+- **Backlog** = việc để làm sau. Khi người dùng gác một việc lại ("để sau", "thêm vào backlog"), hoặc task đã chốt còn chừa lại phần nào, lưu bằng `memory_save` (kind `backlog`, mỗi việc một entry): dòng `Priority: high|medium|low`, cần gì và vì sao, thế nào là xong. Khi được hỏi còn việc gì hay nên làm gì tiếp: `memory_search` với kind `backlog`, không cần query. Entry ghi "not done yet" không bao giờ là bằng chứng rằng việc đó đã làm.
+- Làm xong một việc trong backlog thì gọi `memory_update` cho chính entry đó với `done=true` và body theo mẫu memory, thay vì lưu thêm một memory riêng: việc đó rời backlog và trở thành memory. Việc bị bỏ cũng làm như vậy, ghi rõ lý do.
 - Để sau này tìm lại được: tiêu đề nói rõ việc đã làm ("Sửa đồng hồ quiz lệch 7 giờ do múi giờ", không phải "Sửa lỗi"), và luôn điền `keywords`: từ đồng nghĩa, cùng thuật ngữ bằng cả tiếng Việt lẫn tiếng Anh, triệu chứng theo lời người dùng, câu lỗi, tên file/class/bảng. Nếu kết quả lưu liệt kê entry cũ cùng chủ đề mà việc này chỉ là làm tiếp, dùng `memory_update` cho entry đó ở lần sau thay vì lưu thêm.
 - Thiếu MCP thì dùng CLI: `{{python}} .claude/keel/memdb/keel_memdb.py save --kind memory --title "…" --tickets "…" --keywords "…, …" <<'EOF' … EOF`.
 {{#if workflow.db}}
@@ -32,6 +34,10 @@
 - Tên file: `.claude/memories/YYYY-MM-DD_HHmm-<slug>.md`, theo template `.claude/keel/templates/memory.md`.
 - Ghi memory khi hoàn thành một task hoặc một thay đổi đáng kể. Cuối file thêm dòng `Keywords: …` (từ đồng nghĩa, thuật ngữ Việt và Anh, câu lỗi, tên file/class) để sau này grep ra.
 {{/if}}
+
+## Backlog
+- Việc để làm sau lưu ở `.claude/backlog/YYYY-MM-DD_HHmm-<slug>.md`, mỗi việc một file: `# tiêu đề`, dòng `Priority: high|medium|low`, ticket, cần gì và vì sao, thế nào là xong.
+- Khi làm xong (hoặc bỏ) một việc, {{#if workflow.memories}}chuyển file đó sang `.claude/memories/` với ngày hôm nay, ghi kết quả phía trên nội dung cũ{{else}}thêm `Status: done` và kết quả vào file đó{{/if}}.
 
 ## Worklog
 - Sau mỗi task, thêm một mục vào cuối `.claude/WORKLOG.md`: `## YYYY-MM-DD HH:mm, <ticket>, <tóm tắt>` kèm 1–5 dòng chi tiết.

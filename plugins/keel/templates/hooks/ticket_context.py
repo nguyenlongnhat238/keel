@@ -38,22 +38,13 @@ def find_tickets(prompt, prefixes):
     return list(dict.fromkeys(found)), list(dict.fromkeys(links))
 
 
-def open_index(project):
-    memdb = os.path.join(project, ".claude", "keel", "memdb")
-    if not os.path.isfile(os.path.join(memdb, "keel_memdb.py")):
-        return None
-    sys.path.insert(0, memdb)
-    import keel_memdb  # noqa
-    return keel_memdb.Index(project)
-
-
 def show(h):
-    return f"- [{h['id']}] {h['kind']} · {h['date'] or '?'} · {h['path']}: {h['title'][:160]}"
+    return f"- [{h['id']}] {h.get('label') or h['kind']} · {h['date'] or '?'} · {h['path']}: {h['title'][:160]}"
 
 
 def history_memdb(project, ticket, limit):
     try:
-        idx = open_index(project)
+        idx = lib.open_index(project)
         return None if idx is None else [show(h) for h in idx.search(ticket=ticket, limit=limit)]
     except Exception:
         return None
@@ -63,7 +54,7 @@ def recall(project, cfg, prompt, sid):
     """History on the same topic as the prompt; each entry is named once per session."""
     if not cfg["history_recall"].get("enabled") or prompt.lstrip().startswith("/"):
         return []
-    idx = open_index(project)
+    idx = lib.open_index(project)
     limit = int(cfg["history_recall"].get("max_hits", 3))
     found = idx.related(prompt, limit * 3) if idx else []
     if not found:

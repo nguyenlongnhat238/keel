@@ -81,7 +81,7 @@ The main session consolidates results, makes decisions and reports to the user.
 {{/if}}
 ## Records
 {{#if workflow.db}}
-- History is stored in the local database `.claude/data/history.db` (MCP `keel-memory`): save plans, memories and worklog entries with `memory_save`, update them with `memory_update`, find them with `memory_search`. Do not create `.claude/memories`/`.claude/plans` files.
+- History is stored in the local database `.claude/data/history.db` (MCP `keel-memory`): save plans, memories, worklog entries and backlog items (work for later) with `memory_save`, update them with `memory_update`, find them with `memory_search`. Do not create `.claude/memories`/`.claude/plans`/`.claude/backlog` files.
 {{else}}
 {{#if workflow.plans}}
 - Plan: `.claude/plans/YYYY-MM-DD_HHmm-<slug>.md` (template `.claude/keel/templates/plan.md`)
@@ -92,6 +92,7 @@ The main session consolidates results, makes decisions and reports to the user.
 {{#if workflow.memdb}}
 - Write and find these with the tools `memory_save`, `memory_update`, `memory_search` (MCP `keel-memory`), without asking.
 {{/if}}
+- Backlog (work for later): `.claude/backlog/`, one file per item; a finished item moves to the memories
 - Worklog: `.claude/WORKLOG.md`, each entry `## YYYY-MM-DD HH:mm, <ticket>, <summary>`
 {{/if}}
 {{#if workflow.any_daily}}

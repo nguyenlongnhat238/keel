@@ -35,12 +35,12 @@ CLAUDE_NOT_DOCS = {"agents", "skills", "commands", "output-styles", "keel", "hoo
                    "decisions", "rules", "worktrees", "plugins", "projects", "todos", "agent-memory", "agent-memory-local",
                    "scripts", "statsig", "shell-snapshots", "logs"}
 HISTORY_DIRS = {"memories": "memory", "memory": "memory", "plans": "plan", "plan": "plan",
-                "worklog": "worklog", "worklogs": "worklog"}
-HISTORY_FILES = re.compile(r"^(?:(memory|memories)|(plans?)|(work[-_ ]?logs?))\.(md|markdown|txt)$", re.I)
+                "worklog": "worklog", "worklogs": "worklog", "backlog": "backlog", "backlogs": "backlog"}
+HISTORY_FILES = re.compile(r"^(?:(memory|memories)|(plans?)|(work[-_ ]?logs?)|(backlogs?))\.(md|markdown|txt)$", re.I)
 
 
 def history_files(claude):
-    """[(path, kind)] of memories, plans and worklogs in a .claude-like folder, whatever the common spelling."""
+    """[(path, kind)] of memories, plans, worklogs and backlogs in a .claude-like folder, whatever the common spelling."""
     claude, out = Path(claude), []
     if not claude.is_dir():
         return out
@@ -49,7 +49,7 @@ def history_files(claude):
             continue
         m = HISTORY_FILES.match(e.name) if e.is_file() else None
         if m:
-            out.append((e, "memory" if m.group(1) else "plan" if m.group(2) else "worklog"))
+            out.append((e, "memory" if m.group(1) else "plan" if m.group(2) else "worklog" if m.group(3) else "backlog"))
         elif e.is_dir() and e.name.lower() in HISTORY_DIRS:
             out += [(p, HISTORY_DIRS[e.name.lower()]) for p in sorted(e.rglob("*"))
                     if p.is_file() and not p.is_symlink() and p.name != ".gitkeep"]

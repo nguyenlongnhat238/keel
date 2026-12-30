@@ -46,6 +46,19 @@ def old_git_hook(project, repo):
     return hook if rc == 0 and "Installed by /keel:setup" in text and ".claude/keel/hooks" not in text else None
 
 
+def backlog(cfg, project, show=3):
+    """One line about the work that waits, most urgent first."""
+    try:
+        idx = lib.open_index(project)
+        found = idx.find(kind="backlog", limit=show) if idx else None
+    except Exception:
+        return []
+    if not found or not found["hits"]:
+        return []
+    items = "; ".join("%s %s" % (h["path"], h["title"][:80]) for h in found["hits"])
+    return [lib.t(cfg, "ss_backlog", n=found["total"], items=items + ("; …" if found["total"] > show else ""))]
+
+
 def context(cfg, project):
     ss = cfg["session_start"]
     out = [lib.t(cfg, "ss_date", d=datetime.date.today().isoformat())]
@@ -80,6 +93,7 @@ def context(cfg, project):
         h = ("## " + wl) if wl else h
     if h:
         out.append(lib.t(cfg, "ss_worklog", h=h))
+    out += backlog(cfg, project)
     return out[:40]
 
 

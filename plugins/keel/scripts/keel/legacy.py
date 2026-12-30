@@ -30,7 +30,7 @@ MAX_FILE = 200_000
 CARRY = {
     "custom": ["agents", "skills", "commands", "output-styles"],
     "rules": ["rules"],
-    "workdata": ["memories", "plans", "decisions", "WORKLOG.md"],
+    "workdata": ["memories", "plans", "backlog", "decisions", "WORKLOG.md"],
 }
 SKIP_PARTS = {".backup", ".cache", "setup", "settings.local.json", "__pycache__"}
 
@@ -114,7 +114,7 @@ def _summary_line(inv, lang="vi"):
     if inv.get("claude_md"):
         parts.append("CLAUDE.md")
     words = {"agents": "agent", "skills": "skill", "commands": "command", "rules": "rule",
-             "memories": "memory", "plans": "plan"}
+             "memories": "memory", "plans": "plan", "backlog": "backlog"}
     counts = {}
     for cat_files in inv.get("files", {}).values():
         for f in cat_files:
@@ -126,7 +126,7 @@ def _summary_line(inv, lang="vi"):
                 counts.setdefault(key, set()).add(f)
             elif f == "WORKLOG.md":
                 counts.setdefault("WORKLOG", set()).add(f)
-    for k in ("agents", "skills", "commands", "rules", "memories", "plans"):
+    for k in ("agents", "skills", "commands", "rules", "memories", "plans", "backlog"):
         if counts.get(k):
             parts.append(f"{len(counts[k])} {words[k]}")
     if counts.get("WORKLOG"):

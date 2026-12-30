@@ -3,9 +3,9 @@
 {{#if workflow.memdb}}
 ## Project history
 {{#if workflow.db}}
-- Plans, memories and worklog entries are stored in `.claude/data/history.db` through the MCP server `keel-memory`, not as files. Do not create `.claude/memories/`, `.claude/plans/` or `.claude/WORKLOG.md`.
+- Plans, memories, worklog entries and the backlog are stored in `.claude/data/history.db` through the MCP server `keel-memory`, not as files. Do not create `.claude/memories/`, `.claude/plans/`, `.claude/backlog/` or `.claude/WORKLOG.md`.
 {{else}}
-- Plans, memories and worklog entries are markdown files in `.claude/memories/`, `.claude/plans/` and `.claude/WORKLOG.md`. Write them with `memory_save` / `memory_update` of the MCP server `keel-memory` (it names and creates the file, without a permission prompt); do not use Write/Edit/Bash on these files, because Claude Code asks for permission every time.
+- Plans, memories, worklog entries and the backlog are markdown files in `.claude/memories/`, `.claude/plans/`, `.claude/backlog/` and `.claude/WORKLOG.md`. Write them with `memory_save` / `memory_update` of the MCP server `keel-memory` (it names and creates the file, without a permission prompt); do not use Write/Edit/Bash on these files, because Claude Code asks for permission every time.
 {{/if}}
 {{#if workflow.plans}}
 - Every plan, once approved by the user, **must** be saved with `memory_save` (kind `plan`, title, ticket, body following `.claude/keel/templates/plan.md`). When the work is done, mark it done and fill its result with `memory_update` (the id `memory_save` returned).
@@ -14,6 +14,8 @@
 - When a task or a significant change is completed, save a memory with `memory_save` (kind `memory`, body following `.claude/keel/templates/memory.md`): what was done, why, the result, remaining work. This differs from Claude Code's auto-memory.
 {{/if}}
 - After each task, save a worklog entry with `memory_save` (kind `worklog`, title = one-line summary, ticket, 1–5 lines of detail).
+- **Backlog** = work for later. When the user puts something off ("later", "add it to the backlog"), or an agreed task leaves something out, save it with `memory_save` (kind `backlog`, one entry per item): a line `Priority: high|medium|low`, what is needed and why, how to tell that it is done. Asked what is left or what to do next: `memory_search` with kind `backlog` and no query. An entry marked "not done yet" is never proof that something was built.
+- When work finishes a backlog item, call `memory_update` on it with `done=true` and a body in the memory format instead of saving a separate memory: the item leaves the backlog and becomes that memory. An item that is dropped goes the same way, with the reason.
 - Make it findable later: a title that says what was done ("Fix quiz timer off by 7 hours (time zone)", not "Fix bug"), and always fill `keywords`: synonyms, the same terms in the other language the team uses, the symptom in a user's words, error texts, names of files, classes, tables. When the save result lists earlier entries on the same topic and this work only continues one, use `memory_update` on that entry next time instead of saving another.
 - Without MCP, use the CLI: `{{python}} .claude/keel/memdb/keel_memdb.py save --kind memory --title "…" --tickets "…" --keywords "…, …" <<'EOF' … EOF`.
 {{#if workflow.db}}
@@ -32,6 +34,10 @@
 - File name: `.claude/memories/YYYY-MM-DD_HHmm-<slug>.md`, using the template `.claude/keel/templates/memory.md`.
 - Write a memory when a task or a significant change is completed. End the file with a line `Keywords: …` (synonyms, terms in the team's other language, error texts, file and class names) so that a later grep finds it.
 {{/if}}
+
+## Backlog
+- Work for later goes to `.claude/backlog/YYYY-MM-DD_HHmm-<slug>.md`, one file per item: `# title`, a line `Priority: high|medium|low`, ticket, what is needed and why, how to tell that it is done.
+- When an item is finished (or dropped), {{#if workflow.memories}}move its file to `.claude/memories/` under today's date, with the result written above the original text{{else}}add `Status: done` and the result to its file{{/if}}.
 
 ## Worklog
 - After each task, append an entry to the end of `.claude/WORKLOG.md`: `## YYYY-MM-DD HH:mm, <ticket>, <summary>` followed by 1–5 lines of detail.

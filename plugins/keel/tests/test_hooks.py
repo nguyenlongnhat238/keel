@@ -801,6 +801,24 @@ class SessionDbTest(Base):
         self.assertIn("Quiz timer fix", r.stdout)
         self.assertIn("LMS-9, did y", r.stdout)
 
+    def test_backlog_at_session_start(self):
+        os.makedirs(os.path.join(self.tmp, ".claude/keel/memdb"))
+        shutil.copy(self.MEMDB, os.path.join(self.tmp, ".claude/keel/memdb"))
+        self.assertNotIn("Backlog", run_hook("session_start.py", self.payload(), self.tmp).stdout)
+        for i, prio in enumerate(("low", "high", "medium", "medium")):
+            self.save("backlog", "Item %d" % i, "Priority: %s" % prio)
+        out = run_hook("session_start.py", self.payload(), self.tmp).stdout
+        line = next(ln for ln in out.splitlines() if ln.startswith("Backlog"))
+        self.assertIn("4", line)
+        self.assertLess(line.index("Item 1"), line.index("Item 2"))
+        self.assertNotIn("Item 0", line)
+
+    def test_a_backlog_item_is_not_a_record_of_the_work(self):
+        run_hook("session_start.py", self.payload(), self.tmp)
+        self.commit_change()
+        self.save("backlog", "for later")
+        self.assertIn("memory_save", json.loads(self.stop().stdout)["reason"])
+
     def test_db_stop_blocks_until_saved(self):
         run_hook("session_start.py", self.payload(), self.tmp)
         self.commit_change()

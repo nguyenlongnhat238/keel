@@ -1,6 +1,6 @@
 ---
 name: view-history
-description: Open the browser page to browse, search and filter this project's memories, plans, worklog and decisions, and to read its Markdown files. Use when the user wants to see or look through the history or documents themselves.
+description: Open the browser page to browse, search and filter this project's memories, plans, backlog, worklog and decisions, and to read its Markdown files. Use when the user wants to see or look through the history or documents themselves.
 argument-hint: "[search words | --static <file.html>]"
 allowed-tools: Bash({{python}} .claude/keel/memdb/keel_memdb.py *)
 ---
@@ -10,7 +10,7 @@ allowed-tools: Bash({{python}} .claude/keel/memdb/keel_memdb.py *)
 Arguments: `$ARGUMENTS`
 
 - Default: run `{{python}} .claude/keel/memdb/keel_memdb.py ui <search words, if any>` with Bash **in the background** from the project root. It prints a local address (`http://127.0.0.1:<port>/<secret>/`) and opens the browser. Give the user that address.
-- The page reads `{{#if workflow.db}}.claude/data/history.db{{else}}.claude/memories, .claude/plans and WORKLOG.md{{/if}}` live: new entries appear within seconds. It is read-only, reachable from this computer only, and stops by itself 15 minutes after it is closed. It opens on an overview (activity, open to-dos, recent tickets); the *Documents* tab shows the project's own Markdown: `CLAUDE.md`, `.claude/` and the `.md` files of each repository.
+- The page reads `{{#if workflow.db}}.claude/data/history.db{{else}}.claude/memories, .claude/plans, .claude/backlog and WORKLOG.md{{/if}}` live: new entries appear within seconds. It is read-only, reachable from this computer only, and stops by itself 15 minutes after it is closed. It opens on an overview (activity, backlog, open to-dos, recent tickets); the *Documents* tab shows the project's own Markdown: `CLAUDE.md`, `.claude/` and the `.md` files of each repository.
 - If the arguments contain `--static <file.html>`, run the same command with `ui --static <file.html>`: one self-contained file with all history inside (without the Documents tab), to open without the server. Tell the user it holds the full history, so they should check it before sharing it.
 - No graphical browser (SSH, container): add `--no-open` and give the address, or offer `--static`.
 

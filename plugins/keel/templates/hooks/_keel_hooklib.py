@@ -7,6 +7,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import time
 
 DEFAULTS = {
@@ -26,7 +27,7 @@ DEFAULTS = {
                       "memories_dir": ".claude/memories", "history_db": ""},
     "ticket_context": {"enabled": True, "prefixes": [], "max_hits": 5,
                        "start_task": ".claude/skills/start-task/SKILL.md",
-                       "history_dirs": [".claude/memories", ".claude/plans", ".claude/decisions"],
+                       "history_dirs": [".claude/memories", ".claude/plans", ".claude/backlog", ".claude/decisions"],
                        "worklog": ".claude/WORKLOG.md"},
     "history_recall": {"enabled": False, "max_hits": 3},
     "update_notice": {"enabled": True},
@@ -104,6 +105,8 @@ MESSAGES = {
                "Báo cho user và đề nghị chạy: cp .claude/keel/hooks/git-pre-commit.sh \"{hook}\""),
     },
     "ss_memories": {"en": "Recent memories:", "vi": "Memory gần đây:"},
+    "ss_backlog": {"en": "Backlog, not done yet ({n}): {items}. All: memory_search with kind=backlog.",
+                   "vi": "Backlog, chưa làm ({n}): {items}. Xem hết: memory_search với kind=backlog."},
     "ss_worklog": {"en": "Last worklog entry: {h}", "vi": "Entry worklog cuối: {h}"},
     "stop_block": {
         "en": ("Code changed during this session, but neither WORKLOG.md nor a memory file "
@@ -283,18 +286,29 @@ def _ro_uri(path):
     return Path(os.path.abspath(path)).as_uri() + "?mode=ro"
 
 
+def open_index(project):
+    """The project's history index, or None when keel-memory is not installed."""
+    memdb = os.path.join(project, ".claude", "keel", "memdb")
+    if not os.path.isfile(os.path.join(memdb, "keel_memdb.py")):
+        return None
+    sys.path.insert(0, memdb)
+    import keel_memdb  # noqa
+    return keel_memdb.Index(project)
+
+
 def db_stamp(path):
-    """(entries, last change) of the history database, or None when there is none."""
+    """(entries, last change) of the history database, or None when there is none. Backlog items do not count: they say
+    what is still to do, not what was done."""
     if not path or not os.path.isfile(path):
         return None
     try:
         import sqlite3
         c = sqlite3.connect(_ro_uri(path), uri=True, timeout=2)
         try:
-            row = c.execute("SELECT count(*), max(updated_at) FROM entries").fetchone()
+            row = c.execute("SELECT count(*), max(updated_at) FROM entries WHERE kind != 'backlog'").fetchone()
         finally:
             c.close()
-        return [row[0], row[1]]
+        return [row[0], row[1]] if row[0] else None
     except Exception:
         return None
 
