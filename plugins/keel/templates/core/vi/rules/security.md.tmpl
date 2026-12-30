@@ -2,13 +2,13 @@
 
 ## Secret & file .env
 - **Không bao giờ đọc giá trị** trong `.env`, `.env.local`, `.env.*` (trừ file mẫu{{#if security.env_strict}}: không có ngoại lệ{{else}} `.env.example`, `.env.sample`, `.env.template`, `.env.dist`{{/if}}).
-- Chỉ được xem **tên key** bằng: `.claude/hooks/env-keys.sh <file>`.
+- Chỉ được xem **tên key** bằng: `.claude/keel/hooks/env-keys.sh <file>`.
 - Không `cat`/`less`/`grep`/`source`/`cp` file env, không in biến môi trường (`env`, `printenv`) để xem secret.
 - `.claude/settings.local.json` chứa thông tin cá nhân/token: không đọc, không commit.
-- Hook `PreToolUse` (`.claude/hooks/env_guard.py`) chặn các cách đọc thông thường, kể cả tìm đệ quy có in ra nội dung các file này (loại file env bằng `--exclude='.env*' --exclude='*.env'`). Đây là lớp giảm rủi ro, không phải sandbox: lệnh nào lọt qua hook thì các quy tắc trên vẫn áp dụng. **Bị chặn thì không tìm cách lách**; hỏi người dùng.
+- Hook `PreToolUse` (`.claude/keel/hooks/env_guard.py`) chặn các cách đọc thông thường, kể cả tìm đệ quy có in ra nội dung các file này (loại file env bằng `--exclude='.env*' --exclude='*.env'`). Đây là lớp giảm rủi ro, không phải sandbox: lệnh nào lọt qua hook thì các quy tắc trên vẫn áp dụng. **Bị chặn thì không tìm cách lách**; hỏi người dùng.
 
 ## Không để lộ secret
-- Trước `git commit`/`git push`, hook `.claude/hooks/secret_scan.py` quét diff (dùng gitleaks nếu có, không thì regex).
+- Trước `git commit`/`git push`, hook `.claude/keel/hooks/secret_scan.py` quét diff (dùng gitleaks nếu có, không thì regex).
 - **Phát hiện secret thì dừng ngay**, báo người dùng file/dòng (đã che giá trị) và đề xuất cách xử lý (dời vào env, rotate key). Không tự sửa lịch sử git.
 - Không hardcode key/token/password vào code, test, doc hay ví dụ. Dùng placeholder (`<YOUR_TOKEN>`) hoặc biến môi trường.
 

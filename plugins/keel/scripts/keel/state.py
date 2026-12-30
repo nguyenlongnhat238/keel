@@ -4,8 +4,17 @@ from pathlib import Path
 from .util import SETUP_DIR, iso, plugin_version, read_json, write_json
 
 
+OLD_SETUP_DIR = ".claude/setup"  # up to 0.12; `apply` moves it
+SETUP_FILES = ("answers.json", "state.json")
+
+
 def setup_dir(root):
-    return Path(root) / SETUP_DIR
+    new, old = Path(root) / SETUP_DIR, Path(root) / OLD_SETUP_DIR
+
+    def used(d):
+        return any((d / n).is_file() for n in SETUP_FILES)
+
+    return old if used(old) and not used(new) else new
 
 
 def load_answers(root):

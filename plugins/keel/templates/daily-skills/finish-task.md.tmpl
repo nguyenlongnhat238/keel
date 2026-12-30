@@ -37,7 +37,7 @@ Reply to the user in {{lang_name}}. Follow `.claude/GIT.md` and `.claude/rules/s
 {{#if workflow.memdb}}
    - Save a worklog entry with `memory_save` (kind `worklog`, title = summary, ticket, body = key points and MR/PR link).
 {{#if workflow.memories}}
-   - Save a memory with `memory_save` (kind `memory`, body following `.claude/templates/memory.md`).
+   - Save a memory with `memory_save` (kind `memory`, body following `.claude/keel/templates/memory.md`).
 {{/if}}
 {{#if workflow.plans}}
    - Find the ticket's plan with `memory_search` (kind `plan`), then `memory_update` it: status done and its "Kết quả/Result" section.
@@ -46,7 +46,7 @@ Reply to the user in {{lang_name}}. Follow `.claude/GIT.md` and `.claude/rules/s
 {{else}}
    - Append to `.claude/WORKLOG.md`: `## YYYY-MM-DD HH:mm, <ticket>, <summary>` + key points and MR/PR link.
 {{#if workflow.memories}}
-   - Write `.claude/memories/$(date +%Y-%m-%d_%H%M)-<slug>.md` using `.claude/templates/memory.md`.
+   - Write `.claude/memories/$(date +%Y-%m-%d_%H%M)-<slug>.md` using `.claude/keel/templates/memory.md`.
 {{/if}}
 {{#if workflow.plans}}
    - Mark the related plan in `.claude/plans/` as done and fill its "Kết quả/Result" section.

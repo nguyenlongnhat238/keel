@@ -8,27 +8,27 @@
 - Plans, memories and worklog entries are markdown files in `.claude/memories/`, `.claude/plans/` and `.claude/WORKLOG.md`. Write them with `memory_save` / `memory_update` of the MCP server `keel-memory` (it names and creates the file, without a permission prompt); do not use Write/Edit/Bash on these files, because Claude Code asks for permission every time.
 {{/if}}
 {{#if workflow.plans}}
-- Every plan, once approved by the user, **must** be saved with `memory_save` (kind `plan`, title, ticket, body following `.claude/templates/plan.md`). When the work is done, mark it done and fill its result with `memory_update` (the id `memory_save` returned).
+- Every plan, once approved by the user, **must** be saved with `memory_save` (kind `plan`, title, ticket, body following `.claude/keel/templates/plan.md`). When the work is done, mark it done and fill its result with `memory_update` (the id `memory_save` returned).
 {{/if}}
 {{#if workflow.memories}}
-- When a task or a significant change is completed, save a memory with `memory_save` (kind `memory`, body following `.claude/templates/memory.md`): what was done, why, the result, remaining work. This differs from Claude Code's auto-memory.
+- When a task or a significant change is completed, save a memory with `memory_save` (kind `memory`, body following `.claude/keel/templates/memory.md`): what was done, why, the result, remaining work. This differs from Claude Code's auto-memory.
 {{/if}}
 - After each task, save a worklog entry with `memory_save` (kind `worklog`, title = one-line summary, ticket, 1–5 lines of detail).
-- Without MCP, use the CLI: `{{python}} .claude/memdb/keel_memdb.py save --kind memory --title "…" --tickets "…" <<'EOF' … EOF`.
+- Without MCP, use the CLI: `{{python}} .claude/keel/memdb/keel_memdb.py save --kind memory --title "…" --tickets "…" <<'EOF' … EOF`.
 {{#if workflow.db}}
-- The database is local and gitignored. To share or review history, run `{{python}} .claude/memdb/keel_memdb.py export` (markdown in `.claude/export/<timestamp>/`).
+- The database is local and gitignored. To share or review history, run `{{python}} .claude/keel/memdb/keel_memdb.py export` (markdown in `.claude/export/<timestamp>/`).
 {{/if}}
 {{else}}
 {{#if workflow.plans}}
 ## Plan
-- Every plan (once approved by the user) **must** be saved at `.claude/plans/YYYY-MM-DD_HHmm-<slug>.md` using the template `.claude/templates/plan.md`.
+- Every plan (once approved by the user) **must** be saved at `.claude/plans/YYYY-MM-DD_HHmm-<slug>.md` using the template `.claude/keel/templates/plan.md`.
 - Get the time with `date +%Y-%m-%d_%H%M`; keep `<slug>` short, lowercase, hyphen-separated.
 {{/if}}
 {{#if workflow.memories}}
 
 ## Memory
 - `.claude/memories/` holds only the **change history of the work** (what was done, why, the result, remaining work). This differs from Claude Code's auto-memory: project memory **must be saved here**.
-- File name: `.claude/memories/YYYY-MM-DD_HHmm-<slug>.md`, using the template `.claude/templates/memory.md`.
+- File name: `.claude/memories/YYYY-MM-DD_HHmm-<slug>.md`, using the template `.claude/keel/templates/memory.md`.
 - Write a memory when a task or a significant change is completed.
 {{/if}}
 
@@ -49,7 +49,7 @@
 - Search on your own initiative, never ask the user first: these tools are pre-approved. Before starting a task, on an unfamiliar error, or when the user refers to earlier work ("last time", "why did we…"): call `memory_search` (MCP `keel-memory`) by ticket, keywords or date range; read details with `memory_get`. When a prompt comes with a `[keel]` list of history on the same topic, read the useful entries before starting. Read only the few relevant hits.
 - Save on your own initiative, do not ask whether to save. The search index (`.claude/.cache/keel/`) refreshes itself, also after manual edits.
 - The user can browse everything in the browser with `/view-history`.
-- Without MCP, use the CLI: `{{python}} .claude/memdb/keel_memdb.py search <words> [--ticket X] [--since YYYY-MM-DD]`.
+- Without MCP, use the CLI: `{{python}} .claude/keel/memdb/keel_memdb.py search <words> [--ticket X] [--since YYYY-MM-DD]`.
 {{/if}}
 {{#if codemap.enabled}}
 

@@ -8,7 +8,7 @@ allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" *), Read
 # /keel:setup-status
 
 Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" --root "${CLAUDE_PROJECT_DIR}" status` (fallback path: `${CLAUDE_SKILL_DIR}/../../scripts/setupctl.py`). Read-only: do not change anything.
-Answer in the language stored in `.claude/setup/answers.json` (`lang`), otherwise the user's language.
+Answer in the language stored in `.claude/keel/setup/answers.json` (`lang`; up to keel 0.12: `.claude/setup/`), otherwise the user's language.
 
 If `initialized` is false: say that no setup exists here and suggest `/keel:setup`.
 

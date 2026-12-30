@@ -2,7 +2,7 @@
 """PreToolUse hook: stop Claude from reading/modifying env and secret files.
 
 Exit 2 (stderr shown to Claude) blocks the call. Only key names may be listed,
-via the keys helper (.claude/hooks/env-keys.sh).
+via the keys helper (.claude/keel/hooks/env-keys.sh).
 
 This lowers the risk of the usual ways of reading these files; it is not a sandbox. Variables, eval, scripts,
 encodings and symlinks are not followed. Text that is certainly data (a note in a heredoc, a commit message, `ls .env`) may
@@ -29,7 +29,7 @@ _ROOT = r'(?:"\$\{?CLAUDE_PROJECT_DIR\}?"|"\$\{?CLAUDE_PROJECT_DIR\}?|\$\{?CLAUD
 HELPER_CMD = re.compile(
     r'^\s*(?:(?:ba|z)?sh\s+)?'
     r'(?:' + _ROOT + r'/|/?(?:[\w.~-]+/)*)'
-    r'\.claude/hooks/env-keys\.sh"?'
+    r'\.claude/keel/hooks/env-keys\.sh"?'
     r'(?:\s+"?[\w./@~+-]+"?)*\s*$')
 
 
@@ -476,7 +476,7 @@ INERT = NAMES_ONLY | SHOW | {"tee", "cd", "mkdir", "touch", "true", "pwd", "chmo
 GIT_INERT = {"add", "commit", "status", "diff", "log", "show", "push", "rev-parse"}
 COMMIT_VALUE = {"-F", "-C", "-c", "-t", "--file", "--author", "--date", "--template", "--reuse-message", "--reedit-message", "--fixup",
                 "--squash", "--cleanup", "--trailer", "--pathspec-from-file"}
-KEEL_SCRIPT = re.compile(r"(?:^|/)(?:\.claude/memdb/keel_memdb|scripts/setupctl)\.py$")
+KEEL_SCRIPT = re.compile(r"(?:^|/)(?:\.claude/keel/memdb/keel_memdb|scripts/setupctl)\.py$")
 
 
 class Simple:

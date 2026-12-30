@@ -16,7 +16,7 @@ DEFAULTS = {
         "protected_globs": [".env", ".env.*", "*.env"],
         "allowed_globs": [".env.example", ".env.sample", ".env.template",
                           ".env.*.example", ".env.dist"],
-        "keys_helper": ".claude/hooks/env-keys.sh",
+        "keys_helper": ".claude/keel/hooks/env-keys.sh",
     },
     "extra_protected_paths": [".claude/settings.local.json"],
     "secret_scan": {"enabled": True, "use_gitleaks": "auto"},
@@ -71,6 +71,12 @@ MESSAGES = {
         "en": "Repo {name}: branch {branch}, {n} changed file(s){ab}",
         "vi": "Repo {name}: branch {branch}, {n} file thay đổi{ab}",
     },
+    "ss_old_hook": {
+        "en": ("Repo {name}: its git pre-commit hook looks for the secret scanner in an old folder and lets every commit "
+               "through. Tell the user, and offer: cp .claude/keel/hooks/git-pre-commit.sh \"{hook}\""),
+        "vi": ("Repo {name}: hook pre-commit của git tìm trình quét secret ở thư mục cũ nên cho mọi commit đi qua. "
+               "Báo cho user và đề nghị chạy: cp .claude/keel/hooks/git-pre-commit.sh \"{hook}\""),
+    },
     "ss_memories": {"en": "Recent memories:", "vi": "Memory gần đây:"},
     "ss_worklog": {"en": "Last worklog entry: {h}", "vi": "Entry worklog cuối: {h}"},
     "stop_block": {
@@ -88,10 +94,10 @@ MESSAGES = {
     "stop_block_db": {
         "en": ("Code changed during this session, but nothing was saved to the project history. Save a worklog "
                "entry and a memory with the keel-memory tool memory_save (kind \"worklog\" and \"memory\", body "
-               "following .claude/templates/memory.md), or briefly tell the user why you are not doing so."),
+               "following .claude/keel/templates/memory.md), or briefly tell the user why you are not doing so."),
         "vi": ("Code đã thay đổi trong session này nhưng chưa lưu gì vào lịch sử dự án. Hãy lưu một entry worklog "
                "và một memory bằng tool memory_save của keel-memory (kind \"worklog\" và \"memory\", body theo "
-               ".claude/templates/memory.md), hoặc nói ngắn gọn với user lý do không làm."),
+               ".claude/keel/templates/memory.md), hoặc nói ngắn gọn với user lý do không làm."),
     },
     "tc_head": {"en": "[keel] Ticket in this prompt: {tickets}", "vi": "[keel] Prompt có ticket: {tickets}"},
     "tc_hits": {"en": "Related project history (keel-memory, read with memory_get <id> if relevant):",
@@ -131,7 +137,7 @@ def project_dir():
 
 def load_config(project=None):
     project = project or project_dir()
-    path = os.path.join(project, ".claude", "hooks", "keel-hooks.json")
+    path = os.path.join(project, ".claude", "keel", "hooks", "keel-hooks.json")
     try:
         with open(path, encoding="utf-8") as f:
             user = json.load(f)

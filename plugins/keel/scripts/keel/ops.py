@@ -13,8 +13,8 @@ from pathlib import Path
 from . import envdocs, experts, facts, layout, legacy, tidy
 from .context import build_context, stack_permissions
 from .engine import render
-from .state import load_answers, load_state, save_state, setup_dir, state_exists
-from .util import (BACKUP_DIR, TEMPLATES, WORKDATA, eval_when, iso, plugin_version, read_json, read_text,
+from .state import OLD_SETUP_DIR, load_answers, load_state, save_state, setup_dir, state_exists
+from .util import (BACKUP_DIR, SETUP_DIR, TEMPLATES, WORKDATA, eval_when, iso, plugin_version, read_json, read_text,
                    sha256_file, sha256_text, ts_compact, write_json, write_text)
 
 HEADER_RE = re.compile(r"generated-by: keel")
@@ -175,7 +175,7 @@ def _carry_outputs(root, scan, ctx, outs):
 
 # ----------------------------------------------------------------------- generated
 def _hook_cmd(ctx, script):
-    return f'{ctx["python"]} "$CLAUDE_PROJECT_DIR/.claude/hooks/{script}"'
+    return f'{ctx["python"]} "$CLAUDE_PROJECT_DIR/.claude/keel/hooks/{script}"'
 
 
 def build_settings(scan, ctx):
@@ -188,11 +188,11 @@ def build_settings(scan, ctx):
         allow += ["Bash(git status)", "Bash(git status *)", "Bash(git diff *)", "Bash(git diff)", "Bash(git log *)",
                   "Bash(git show *)", "Bash(git branch)", "Bash(git branch --list *)", "Bash(git rev-parse *)",
                   "Bash(git remote -v)", "Bash(git fetch *)", "Bash(ls *)", "Bash(pwd)"]
-    allow.append("Bash(.claude/hooks/env-keys.sh *)")
+    allow.append("Bash(.claude/keel/hooks/env-keys.sh *)")
     if ctx["workflow"]["memdb"]:
         # saving writes only to the local history: .claude/data/history.db, or markdown in the history folders
         allow += [f"mcp__keel-memory__memory_{t}" for t in ("search", "get", "stats", "save", "update")]
-        allow += [f'Bash({ctx["python"]} .claude/memdb/keel_memdb.py *)']
+        allow += [f'Bash({ctx["python"]} .claude/keel/memdb/keel_memdb.py *)']
     if ctx["codemap"]["enabled"]:  # reads code, writes only its own cache in .claude/.cache/codemap
         allow += [f'Bash({ctx["codemap"]["cmd"]} *)']
     if "permissions" in ctx["legacy"]["carry"]:  # deny > ask > allow, so keel's ask/deny still win over old allows
@@ -290,7 +290,7 @@ def build_mcp(scan, ctx):
         py = ctx["python"].split()
         # alwaysLoad: its few tools are in the prompt from the start instead of hidden behind tool search
         servers["keel-memory"] = {"type": "stdio", "command": py[0], "alwaysLoad": True,
-                                  "args": py[1:] + ["${CLAUDE_PROJECT_DIR:-.}/.claude/memdb/keel_memdb.py", "serve"]
+                                  "args": py[1:] + ["${CLAUDE_PROJECT_DIR:-.}/.claude/keel/memdb/keel_memdb.py", "serve"]
                                   + (["--store", "db"] if ctx["workflow"]["db"] else [])}
     return {"mcpServers": servers} if servers else None
 
@@ -304,7 +304,7 @@ def build_hooks_config(scan, ctx):
         "lang": ctx["lang"],
         "repos": repos,
         "env": {"protected_globs": [".env", ".env.*", "*.env"], "allowed_globs": allowed,
-                "keys_helper": ".claude/hooks/env-keys.sh"},
+                "keys_helper": ".claude/keel/hooks/env-keys.sh"},
         "extra_protected_paths": [".claude/settings.local.json"],
         "secret_scan": {"enabled": True, "use_gitleaks": "auto"},
         "session_start": {"enabled": ctx["workflow"]["session_start"], "memories_dir": ".claude/memories",
@@ -393,7 +393,7 @@ def _generated(kind, root, scan, ctx, meta):
             d = {"mcpServers": {}}  # nothing wanted any more: let the merge withdraw what keel added earlier
         return [dict(meta, dest=".mcp.json", mode="json_merge", json=d)] if d else []
     if kind == "hooks_config":
-        return [dict(meta, dest=".claude/hooks/keel-hooks.json", mode="file", content=js(build_hooks_config(scan, ctx)))]
+        return [dict(meta, dest=".claude/keel/hooks/keel-hooks.json", mode="file", content=js(build_hooks_config(scan, ctx)))]
     if kind == "settings_local":
         d = build_settings_local(scan, ctx)
         return [dict(meta, dest=".claude/settings.local.json", mode="once", content=js(d))] if d else []
@@ -531,14 +531,20 @@ def plan(root, scan, out_dir=None):
     changes = []
     tidy_pv = tidy.preview(root, scan, ctx, outs, st)
     integrated = {x["path"] for x in tidy_pv["replaced"]}
+    dests = {o["dest"] for o in outs}
+    moved = layout.moves(root, st, dests)  # {old: new}: read there, written here
+    came_from, texts = {new: old for old, new in moved.items()}, {}
     for o in outs:
         dest = o["dest"]
-        target = root / dest
+        was = came_from.get(dest, dest)
+        target = root / was
         cur_text = read_text(target) if target.is_file() else None
         pre_sha = sha256_file(target) if target.is_file() else None
-        tracked = st["files"].get(dest)
+        tracked = st["files"].get(was)
         ch = {k: o[k] for k in ("dest", "mode", "section", "phase", "keys", "exec") if k in o}
         ch.update({"pre_sha": pre_sha, "action": None, "options": [], "default_decision": None})
+        if was != dest:
+            ch["moved_from"] = was
         new_text = None
         mode = o["mode"]
 
@@ -579,7 +585,7 @@ def plan(root, scan, out_dir=None):
                     ch["action"] = "conflict"
                 if ch["action"] == "conflict":
                     new_text = gen
-                    base = read_text(setup_dir(root) / "base" / dest)
+                    base = read_text(setup_dir(root) / "base" / was)
                     ch["options"] = ["keep", "new"]
                     ch["default_decision"] = "keep"
                     if base is not None:
@@ -588,6 +594,9 @@ def plan(root, scan, out_dir=None):
                             write_text(staging / "merged" / dest, merged)
                             ch["merge_clean"] = clean
                             ch["options"].append("merge")
+                            if clean and (was != dest or any(old in cur_text for old in moved)):
+                                ch["default_decision"] = "merge"  # their edits and the new paths: the old text names old places
+                                texts[dest] = merged
             elif cur_text == gen:
                 ch["action"] = "adopt"
             elif o.get("rename_on_conflict"):
@@ -632,6 +641,8 @@ def plan(root, scan, out_dir=None):
                     changes.append(ch)
                     continue
                 prev = st["contributions"].get(dest, []) if isinstance(st["contributions"].get(dest), list) else []
+                before = existing
+                existing, prev = layout.relocate(existing, moved, root), layout.relocate(prev, moved, root)
                 # entries we added earlier but no longer want (template/answers changed) are withdrawn first
                 _, wanted, _ = json_merge({}, ours)
                 stale = [c for c in prev if c["op"] in ("append", "set") and not _still_wanted(c, wanted)]
@@ -642,7 +653,7 @@ def plan(root, scan, out_dir=None):
                 if stale:
                     ch["withdrawn"] = stale
                 new_text = json.dumps(merged, ensure_ascii=False, indent=2) + "\n"
-                ch["action"] = "unchanged" if merged == existing else "merge"
+                ch["action"] = "unchanged" if merged == before else "merge"
                 conflicts = [c for c in conflicts if not _ours_previously(prev, c)]
                 if conflicts:
                     ch["scalar_conflicts"] = conflicts
@@ -660,6 +671,8 @@ def plan(root, scan, out_dir=None):
                 write_text(staging / "diffs" / (dest + ".diff"), d)
                 ch["diff"] = str(staging / "diffs" / (dest + ".diff"))
             ch["new_sha"] = sha256_text(new_text)
+            if ch["action"] not in ("conflict", "foreign", "name_conflict"):
+                texts[dest] = new_text
             if mode in ("file", "copy"):
                 write_text(staging / "base" / dest, o["content"])
         changes.append(ch)
@@ -668,9 +681,14 @@ def plan(root, scan, out_dir=None):
     summary = {}
     for c in changes:
         summary[c["action"]] = summary.get(c["action"], 0) + 1
-    gone = layout.retired(root, st, {o["dest"] for o in outs})
-    if gone["remove"]:
-        summary["remove"] = len(gone["remove"])
+    gone = layout.retired(root, st, dests, moved, "".join(texts.get(d) or read_text(root / d) or "" for d in (".claude/settings.json", ".mcp.json")))
+    leaving = set(moved) | set(gone["remove"])
+    refs = tidy.stale_references(root, leaving, tidy.emptied_dirs(root, leaving, dests), set(), texts)
+    refs = [dict(r, now=moved.get(r["path"]) or ("removed" if r["path"] in leaving else layout.new_place(r["path"] + "/").rstrip("/"))) for r in refs]
+    for kind, files in (("move", moved), ("remove", gone["remove"])):
+        if files:
+            summary[kind] = len(files)
+    hooks = layout.git_hooks(st, [git_path(root / r["path"], "hooks/pre-commit") for r in ctx["repos"]])
     result = {
         "staging": str(staging),
         "root": str(root),
@@ -681,6 +699,7 @@ def plan(root, scan, out_dir=None):
         "post_actions": post,
         "defaults_used": load_answers(root).get("defaults_used", []),
         "tidy": tidy_pv,
+        "moves": {"files": moved, "setup": setup_dir(root) != root / SETUP_DIR, "references": refs, "git_hooks": hooks},
         "retired": gone,
         "env_guard_conflicts": envdocs.conflicts(root, scan),
         "legacy_carried": [{"dest": o["dest"], "from": o["carried_from"]} for o in outs if o.get("carried_from")],
@@ -690,7 +709,8 @@ def plan(root, scan, out_dir=None):
     result["tidy"] = tidy.compact(tidy_pv)  # full list with hashes: staging/changes.json
     result["retired"] = dict(gone, remove=sorted(gone["remove"]))
     result["tree"] = tree_preview([c for c in changes if c["action"] not in ("unchanged", "skip")]
-                                  + [{"action": "remove", "dest": d} for d in gone["remove"]])
+                                  + [{"action": "remove", "dest": d} for d in gone["remove"]]
+                                  + [{"action": "move", "dest": f"{old} -> {new}"} for old, new in moved.items()])
     return result
 
 
@@ -773,10 +793,13 @@ def post_actions(root, scan, ctx, tidy_pv):
                 continue
             rel = os.path.relpath(hook, root)
             if hook.exists():
-                acts.append({"kind": "precommit", "repo": r["path"], "skip_reason": f"{rel} already exists; not overwritten"})
+                text = read_text(hook) or ""
+                ours = layout.GIT_HOOK_MARK in text
+                acts.append({"kind": "precommit", "repo": r["path"], "skip_reason": f"{rel} already exists; not overwritten"
+                             if not ours else f"{rel} is keel's hook; `apply` keeps it up to date unless it was changed"})
             else:
                 acts.append({"kind": "precommit", "repo": r["path"], "confirm": True,
-                             "commands": [f'cp .claude/hooks/git-pre-commit.sh "{rel}"', f'chmod +x "{rel}"']})
+                             "commands": [f'cp .claude/keel/hooks/git-pre-commit.sh "{rel}"', f'chmod +x "{rel}"']})
     if ctx["skill_imports"]:
         acts.append({"kind": "skill_import", "confirm": True, "info": "Copy these plugins' skills into .claude/skills/ (this project only)",
                      "commands": [f'python3 "${{CLAUDE_PLUGIN_ROOT}}/scripts/setupctl.py" --root "${{CLAUDE_PROJECT_DIR}}" skill-import {n} --yes'
@@ -814,13 +837,13 @@ def post_actions(root, scan, ctx, tidy_pv):
     if not ctx["workflow"]["db"] and has_db:
         acts.append({"kind": "history_store", "confirm": True,
                      "info": "History was stored in .claude/data/history.db. Export it to markdown so it is not lost from "
-                             "view (the database itself is kept)", "commands": [f'{ctx["python"]} "{root}/.claude/memdb/keel_memdb.py" export'
-                             if (root / ".claude/memdb/keel_memdb.py").is_file() else
+                             "view (the database itself is kept)", "commands": [f'{ctx["python"]} "{root}/.claude/keel/memdb/keel_memdb.py" export'
+                             if ctx["workflow"]["memdb"] else
                              f'{ctx["python"]} "${{CLAUDE_PLUGIN_ROOT}}/templates/memdb/keel_memdb.py" --project "{root}" export']})
     if ctx["workflow"]["memdb"]:
         acts.append({"kind": "memdb", "confirm": True, "info": "Build the history index now (also refreshed automatically on every search). Browse "
                      "it in the browser with /view-history",
-                     "commands": [f'{ctx["python"]} .claude/memdb/keel_memdb.py index']})
+                     "commands": [f'{ctx["python"]} .claude/keel/memdb/keel_memdb.py index']})
     if ctx["codemap"]["enabled"]:
         acts.append(_codemap_action(ctx))
     if ctx["security"]["sudo"] != "no":
@@ -863,11 +886,17 @@ def apply(root, staging, decisions):
     if not plan_data:
         raise SystemExit("no changes.json in staging; run plan first")
     stale = [c["dest"] for c in plan_data["changes"]
-             if c["action"] not in ("error",) and sha256_file(root / c["dest"]) != c["pre_sha"]]
+             if c["action"] not in ("error",) and sha256_file(root / c.get("moved_from", c["dest"])) != c["pre_sha"]]
     going = (plan_data.get("retired") or {}).get("remove") or {}
     stale += [rel for rel, sha in going.items() if sha256_file(root / rel) != sha]
     if stale:
         return {"ok": False, "error": "files changed since plan; run plan again", "stale": stale}
+    for c in plan_data["changes"]:  # before anything is written
+        if c["action"] == "conflict" and (decisions.get(c["dest"]) or c["default_decision"]) == "merge" \
+                and "<<<<<<< " in (read_text(staging / "merged" / c["dest"]) or ""):
+            return {"ok": False, "error": f"unresolved conflict markers in {staging / 'merged' / c['dest']}; edit it or choose keep/new"}
+    mv = plan_data.get("moves") or {}
+    moved = mv.get("files") or {}
     st = load_state(root)
     ts = ts_compact()
     bdir = root / BACKUP_DIR / ts
@@ -884,6 +913,10 @@ def apply(root, staging, decisions):
         p = setup_dir(root) / sf
         if p.is_file():
             backup(os.path.relpath(p, root))
+    if moved or setup_dir(root) != root / SETUP_DIR:
+        created += layout.copy_to_new_places(root, st, moved, backup)
+        st["layout_moved"] = ts
+    here = set(created)
 
     for c in plan_data["changes"]:
         dest, action = c["dest"], c["action"]
@@ -909,9 +942,6 @@ def apply(root, staging, decisions):
                 write_from = staged
             elif decision == "merge":
                 merged = staging / "merged" / dest
-                text = read_text(merged) or ""
-                if "<<<<<<< " in text:
-                    return {"ok": False, "error": f"unresolved conflict markers in {merged}; edit it or choose keep/new"}
                 write_from = merged
             else:  # keep: remember that the user's version is intentional
                 rec = st["files"].get(dest, {})
@@ -945,7 +975,9 @@ def apply(root, staging, decisions):
                         {"op": "override", "path": sc["path"], "value": sc["ours"], "previous": sc["existing"]})
         target = root / final_dest
         existed = target.exists()
-        if existed:
+        if final_dest in here:  # moved a moment ago: its old version is in the backup under its old name
+            pass
+        elif existed:
             backup(final_dest)
             modified.append(final_dest)
         else:
@@ -978,7 +1010,13 @@ def apply(root, staging, decisions):
         (root / rel).unlink()
         st["files"].pop(rel, None)
         (setup_dir(root) / "base" / rel).unlink(missing_ok=True)
-    tidy.prune(root, {(root / rel).parent for rel in going}, st)
+    dirs = {(root / rel).parent for rel in going}.union(*(layout.drop_pycache(root / rel) for rel in going))
+    dirs |= layout.remove_old_places(root, moved)  # last: settings.json names the new places by now
+    tidy.prune(root, {d for d in dirs if d.is_dir()}, st)
+    git_hooks = layout.refresh_git_hooks((mv.get("git_hooks") or {}).get("refresh") or {})
+    lost = [r for r in mv.get("references") or [] if r["now"] == "removed"]
+    if lost:  # `validate` repeats them until fixed (it finds old names of moved files by itself)
+        st["stale_references"] = (st.get("stale_references") or []) + lost[:50]
     write_json(bdir / "manifest.json", {"kind": "apply", "ts": ts, "created": created, "modified": modified, "removed": sorted(going)})
     st["template_version"] = plugin_version()
     st["keel_version"] = plugin_version()
@@ -987,7 +1025,8 @@ def apply(root, staging, decisions):
     st["tidy"] = plan_data.get("tidy") or {}  # what `tidy` may touch: exactly what was reviewed
     save_state(root, st)
     return {"ok": True, "backup": str(bdir.relative_to(root)), "created": created, "modified": modified,
-            "skipped": skipped, "renamed": renamed, "removed": sorted(going), "post_actions": plan_data.get("post_actions", [])}
+            "skipped": skipped, "renamed": renamed, "removed": sorted(going), "moved": moved,
+            "git_hooks_updated": git_hooks, "stale_references": mv.get("references") or [], "post_actions": plan_data.get("post_actions", [])}
 
 
 def _file_record(c, target, prev):
@@ -1033,7 +1072,7 @@ def reset_plan(root, include_workdata=False):
     if cdir.is_dir():
         for p in cdir.rglob("*"):
             rel = os.path.relpath(p, root)
-            if not p.is_file() or rel.startswith((BACKUP_DIR, ".claude/setup/")) or rel in st["files"]:
+            if not p.is_file() or rel.startswith((BACKUP_DIR, SETUP_DIR + "/", OLD_SETUP_DIR + "/")) or rel in st["files"]:
                 continue
             if _is_workdata(rel):
                 continue
@@ -1146,6 +1185,13 @@ def restore(root, ts, dry_run=True):
         raise SystemExit(f"backup {ts} not found; available: {[b['ts'] for b in list_backups(root)]}")
     files = [os.path.relpath(p, bdir / "files") for p in (bdir / "files").rglob("*") if p.is_file()] if (bdir / "files").is_dir() else []
     to_delete = m.get("created", []) if m.get("kind") in ("apply", "tidy") else []
+    new_setup = root / SETUP_DIR
+    if f"{OLD_SETUP_DIR}/state.json" in files and new_setup.is_dir():
+        at = load_state(root).get("layout_moved")
+        if at and ts[:1].isdigit() and ts < at and m.get("kind") != "reset":
+            raise SystemExit(f"backup {ts} is from before keel moved its files to .claude/keel/ and holds only a part of them; "
+                             f"restore {at} first, then this one")
+        to_delete = sorted(set(to_delete) | {Path(os.path.relpath(p, root)).as_posix() for p in new_setup.rglob("*") if p.is_file()})
     res = {"ts": ts, "kind": m.get("kind"), "restore": sorted(files), "delete_created": to_delete, "dry_run": dry_run}
     if dry_run:
         return res
@@ -1164,6 +1210,9 @@ def restore(root, ts, dry_run=True):
     for rel in to_delete:
         if rel not in files and (root / rel).is_file():
             (root / rel).unlink()
+    _prune_empty(root / ".claude/keel", root / BACKUP_DIR)
+    if (root / ".claude/keel").is_dir() and not any((root / ".claude/keel").iterdir()):
+        (root / ".claude/keel").rmdir()
     res["pre_restore_backup"] = str(pre.relative_to(root))
     return res
 
@@ -1219,8 +1268,9 @@ def status(root, scan):
 def validate(root, scan):
     root = Path(root)
     problems, warnings = [], []
-    for rel in (".claude/settings.json", ".mcp.json", ".claude/hooks/keel-hooks.json", ".claude/settings.local.json",
-                ".claude/setup/answers.json", ".claude/setup/state.json"):
+    setup_rel = os.path.relpath(setup_dir(root), root)
+    for rel in (".claude/settings.json", ".mcp.json", layout.place(root, ".claude/keel/hooks/keel-hooks.json"), ".claude/settings.local.json",
+                f"{setup_rel}/answers.json", f"{setup_rel}/state.json"):
         p = root / rel
         if p.is_file():
             try:
@@ -1251,15 +1301,26 @@ def validate(root, scan):
         for imp in re.findall(r"(?:^|\s)@([\w./-]+\.md)\b", text):
             if not (md.parent / imp).is_file():
                 problems.append(f"{md.relative_to(root)}: @{imp} does not exist")
-    if (root / ".claude/hooks/env_guard.py").is_file():
+    if (root / layout.place(root, ".claude/keel/hooks/env_guard.py")).is_file():
         for c in envdocs.conflicts(root, scan)[:10]:
             warnings.append(f"{c['file']}:{c['line']}: tells Claude to read {c['env']}, which the env guard blocks; let a script load it instead")
+    st = load_state(root)
+    for dest, rec in st["files"].items():
+        if rec.get("kept") and dest.startswith(layout.OWN) and layout.still_old(read_text(root / dest) or ""):
+            warnings.append(f"{dest}: your version still looks in the old folders (.claude/hooks, ...), where nothing is left; use the new version or a merge")
+    old_hooks = layout.git_hooks(st, [git_path(root / r["path"], "hooks/pre-commit") for r in scan.get("repos", [])])
+    if setup_dir(root) == root / SETUP_DIR:
+        for h in [*old_hooks["refresh"], *old_hooks["changed"]]:
+            problems.append(f"{os.path.relpath(h, root)}: looks for the secret scanner in the old folder and lets commits through; "
+                            f"copy {layout.GIT_HOOK} over it")
+    for r in tidy.stale_references(root, layout.old_names(root), set(), set())[:10]:
+        warnings.append(f"{r['file']}:{r['line']}: names {r['path']}, which is now {layout.new_place(r['path'])}")
     refs = tidy.unfixed_references(root, load_state(root))
     for r in refs[:10]:
         warnings.append(f"{r['file']}:{r['line']}: still points to {r['path']}, which the clean-up removed")
     if len(refs) > 10:
         warnings.append(f"… and {len(refs) - 10} more references to files the clean-up removed")
-    if (root / ".claude/codemap/codemap.py").is_file() and not _codemap().find_graphify():
+    if (root / layout.place(root, ".claude/keel/codemap/codemap.py")).is_file() and not _codemap().find_graphify():
         warnings.append("code map: graphify is not installed on this machine, so lookups use text search only "
                         f"(uv tool install graphifyy=={_codemap().TESTED_GRAPHIFY})")
     agents_dir = root / ".claude/agents"

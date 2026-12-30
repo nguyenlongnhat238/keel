@@ -19,6 +19,7 @@ from pathlib import Path
 
 from .docsrc import HISTORY_DIRS, claude_docs, history_files
 from .legacy import BACKUP_RE, NOT_BACKUP, legacy_permissions
+from .state import setup_dir
 from .util import BACKUP_DIR, TEMPLATES, iso, read_text, sha256_file, ts_compact, write_json
 
 SOURCE_DIR = ".claude/docs/source"
@@ -127,7 +128,7 @@ TOKEN = re.compile(r"""[^\s`"'()\[\]|,;]+""")
 MAX_REFS = 50
 
 
-def _emptied_dirs(root, removing, dests):
+def emptied_dirs(root, removing, dests):
     """Folders `prune` will remove once these files are gone (the plan may still write files into some of them)."""
     out, todo = set(), {(root / p).parent for p in removing}
     while todo:
@@ -135,7 +136,7 @@ def _emptied_dirs(root, removing, dests):
         rel = _rel(d, root)
         if d == root / ".claude" or root / ".claude" not in d.parents or any(x.startswith(rel + "/") for x in dests):
             continue
-        left = [_rel(p, root) for p in d.rglob("*") if not p.is_dir() and _rel(p, root) not in removing]
+        left = [_rel(p, root) for p in d.rglob("*") if not p.is_dir() and p.parent.name != "__pycache__" and _rel(p, root) not in removing]
         if not left or (left == [f"{rel}/.gitkeep"] and d.name.lower() in HISTORY_DIRS):
             out.add(rel)
             todo.add(d.parent)
@@ -176,7 +177,8 @@ def stale_references(root, files, dirs, own, texts=None):
         texts = {"CLAUDE.md": None, **(texts or {})}
     for dp, dns, fns in os.walk(root / ".claude"):
         top = Path(dp) == root / ".claude"
-        dns[:] = sorted(d for d in dns if not (top and d in REF_SKIP) and not BACKUP_RE.match(d))
+        inner = Path(dp) == root / ".claude/keel"
+        dns[:] = sorted(d for d in dns if not (top and d in REF_SKIP or inner and d == "setup") and not BACKUP_RE.match(d))
         for f in sorted(fns):
             texts.setdefault(_rel(Path(dp) / f, root), None)
     for rel, text in texts.items():
@@ -205,7 +207,7 @@ def _user_lines(ctx):
 
 def _plan_references(root, ctx, outs, state, removing, moved):
     """(references as they will be after `apply`, keel's own lines that mention what goes away)."""
-    files, dirs = set(removing), _emptied_dirs(root, set(removing), {o["dest"] for o in outs} | set(moved))
+    files, dirs = set(removing), emptied_dirs(root, set(removing), {o["dest"] for o in outs} | set(moved))
     user, own, texts = _user_lines(ctx), set(), {}
     for o in outs:
         content = o.get("content") if o.get("content") is not None else json.dumps(o.get("json"), ensure_ascii=False, indent=2)
@@ -214,7 +216,7 @@ def _plan_references(root, ctx, outs, state, removing, moved):
         rec, p = state["files"].get(o["dest"]) or {}, root / o["dest"]
         if o["mode"] in ("file", "copy") and (not p.is_file() or rec.get("sha256") == sha256_file(p)) or not p.exists() and content:
             texts[o["dest"]] = content  # what `apply` writes, not the version that is about to be replaced
-    for p in (root / ".claude/setup/base").rglob("*"):  # what an earlier version of keel wrote
+    for p in (setup_dir(root) / "base").rglob("*"):  # what an earlier version of keel wrote
         own |= {_norm(ln) for ln in (read_text(p) or "").splitlines()} - user if p.is_file() else set()
     return (stale_references(root, files, dirs, own, texts),
             sorted(ln for ln in own if any(_target(t, ".claude", root, files, dirs) for t in TOKEN.findall(ln))))
@@ -356,7 +358,7 @@ def run(root, state, mode="dry"):
         n = 1
         while bdir.exists():
             bdir, n = root / BACKUP_DIR / f"{ts}-{n}", n + 1
-        saved = [x["path"] for x in todo] + [".claude/setup/state.json"]
+        saved = [x["path"] for x in todo] + [_rel(setup_dir(root) / "state.json", root)]
         for rel in saved:
             if (root / rel).is_file():
                 dst = bdir / "files" / rel

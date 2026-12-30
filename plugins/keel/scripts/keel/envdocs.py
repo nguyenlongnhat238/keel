@@ -45,7 +45,7 @@ def _files(root, scan):
     yield from ("CLAUDE.md", "AGENTS.md", *(f"{r['path']}/CLAUDE.md" for r in scan.get("repos", []) if r["path"] != "."))
     base = Path(root) / ".claude"
     for dp, dns, fns in os.walk(base):
-        dns[:] = sorted(d for d in dns if not (Path(dp) == base and d in SKIP_TOP))
+        dns[:] = sorted(d for d in dns if not (Path(dp) == base and d in SKIP_TOP or Path(dp) == base / "keel" and d == "setup"))
         yield from (Path(os.path.relpath(Path(dp) / f, root)).as_posix() for f in sorted(fns) if Path(f).suffix.lower() in DOCS)
 
 

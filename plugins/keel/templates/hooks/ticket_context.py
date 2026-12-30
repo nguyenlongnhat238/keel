@@ -39,7 +39,7 @@ def find_tickets(prompt, prefixes):
 
 
 def open_index(project):
-    memdb = os.path.join(project, ".claude", "memdb")
+    memdb = os.path.join(project, ".claude", "keel", "memdb")
     if not os.path.isfile(os.path.join(memdb, "keel_memdb.py")):
         return None
     sys.path.insert(0, memdb)

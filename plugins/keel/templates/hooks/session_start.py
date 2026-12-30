@@ -32,6 +32,20 @@ def last_h2(path):
     return last
 
 
+def old_git_hook(project, repo):
+    """The repo's pre-commit hook when it is a keel one from before `.claude/keel/`: each clone has its own copy."""
+    if not os.path.isfile(os.path.join(project, ".claude/keel/hooks/git-pre-commit.sh")):
+        return None
+    rc, out = lib.git(repo, "rev-parse", "--git-path", "hooks/pre-commit")
+    hook = os.path.join(repo, out.strip())
+    try:
+        with open(hook, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except OSError:
+        return None
+    return hook if rc == 0 and "Installed by /keel:setup" in text and ".claude/keel/hooks" not in text else None
+
+
 def context(cfg, project):
     ss = cfg["session_start"]
     out = [lib.t(cfg, "ss_date", d=datetime.date.today().isoformat())]
@@ -47,6 +61,9 @@ def context(cfg, project):
             behind, ahead = cnt.split()
             ab = ", ahead %s / behind %s" % (ahead, behind)
         out.append(lib.t(cfg, "ss_repo", name=name, branch=branch, n=n, ab=ab))
+        hook = old_git_hook(project, path)
+        if hook:
+            out.append(lib.t(cfg, "ss_old_hook", name=name, hook=os.path.relpath(hook, project)))
     mdir = os.path.join(project, ss["memories_dir"])
     names = sorted(lib._memfiles(mdir), reverse=True)[:int(ss.get("max_memories", 3))]
     if names:

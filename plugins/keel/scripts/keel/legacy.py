@@ -241,8 +241,8 @@ PRE_SKIP = {".cache", ".backup", "settings.local.json", "__pycache__"}
 
 
 def _pre_backup_files(claude):
-    """What the user had before setup. keel's own answers are in .claude/setup/ from the first question on."""
-    ours = {claude / "setup/answers.json", claude / "setup/state.json"}
+    """What the user had before setup. keel's own answers are in .claude/keel/setup/ from the first question on."""
+    ours = {claude / d / n for d in ("keel/setup", "setup") for n in ("answers.json", "state.json")}
     return [p for p in claude.rglob("*") if p.is_file() and p not in ours and not (set(p.relative_to(claude).parts) & PRE_SKIP)]
 
 

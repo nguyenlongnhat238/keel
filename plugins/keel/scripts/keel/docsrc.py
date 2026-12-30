@@ -11,6 +11,7 @@ import shutil
 import zipfile
 from pathlib import Path
 
+from .state import setup_dir
 from .util import BACKUP_DIR, iso, read_json, read_text, write_json
 
 DOC_DIRS = ["docs", "doc", "documentation", "wiki", "adr", "decisions", "design", "specs", "spec", "requirements"]
@@ -30,7 +31,7 @@ SENSITIVE = re.compile(r"h[ợo]p[\s_-]*[đd][ồo]ng|contract|nda|invoice|h[oó
 
 
 # parts of a .claude/ folder that are configuration, runtime data or work history, not documentation
-CLAUDE_NOT_DOCS = {"agents", "skills", "commands", "output-styles", "hooks", "setup", "templates", "memdb", "codemap", "data", "export",
+CLAUDE_NOT_DOCS = {"agents", "skills", "commands", "output-styles", "keel", "hooks", "setup", "templates", "memdb", "codemap", "data", "export",
                    "decisions", "rules", "worktrees", "plugins", "projects", "todos", "agent-memory", "agent-memory-local",
                    "scripts", "statsig", "shell-snapshots", "logs"}
 HISTORY_DIRS = {"memories": "memory", "memory": "memory", "plans": "plan", "plan": "plan",
@@ -64,7 +65,7 @@ def claude_docs(root):
     c = root / ".claude"
     if not c.is_dir():
         return []
-    state = read_json(root / ".claude/setup/state.json") or {}
+    state = read_json(setup_dir(root) / "state.json") or {}
     tracked = set(state.get("files") or {})
     history = {p for p, _ in history_files(c)}
     out = []
@@ -112,7 +113,7 @@ def inventory(root, repos):
     repo_abs = {(root / r["path"]).resolve(): r["path"] for r in repos}
     root_is_git = (root / ".git").exists()
     seen, items = set(), []
-    ours = set((read_json(root / ".claude/setup/state.json") or {}).get("files") or {})  # e.g. keel's docs/README.md
+    ours = set((read_json(setup_dir(root) / "state.json") or {}).get("files") or {})  # e.g. keel's docs/README.md
 
     def add(p, origin):
         p = p.resolve()

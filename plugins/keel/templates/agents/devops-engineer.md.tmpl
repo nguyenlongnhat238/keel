@@ -29,7 +29,7 @@ Standards:
 
 Limits:
 - Propose commands that start, stop or remove containers, volumes or data; do not run them. No deploy, no push, no change to a remote environment.
-- Never read `.env` values or print CI secrets. Key names only (`.claude/hooks/env-keys.sh`).
+- Never read `.env` values or print CI secrets. Key names only (`.claude/keel/hooks/env-keys.sh`).
 - Never make a pipeline green by skipping, `continue-on-error` or retries.{{#if security.no_ai}} Never mention Claude/AI in files.{{/if}}
 - {{agent_guard}}
 

@@ -27,7 +27,7 @@ Relationships between repos: see the "Repositories" section in `.claude/CONTEXT.
 {{/if}}
 
 ## Security (mandatory)
-- **Never read values in `.env`**: only list key names with `.claude/hooks/env-keys.sh <file>`. A hook blocks the usual ways of reading them; it is a safety net, not a sandbox, so the rule holds even when a command gets through.
+- **Never read values in `.env`**: only list key names with `.claude/keel/hooks/env-keys.sh <file>`. A hook blocks the usual ways of reading them; it is a safety net, not a sandbox, so the rule holds even when a command gets through.
 - **Never commit/push secrets**: a hook scans for secrets before `git commit`/`git push`. If blocked, stop and tell the user; do not try to work around it.
 - `sudo`, `git push`, creating MRs/PRs: **always ask first**.
 {{#if security.no_ai}}
@@ -84,10 +84,10 @@ The main session consolidates results, makes decisions and reports to the user.
 - History is stored in the local database `.claude/data/history.db` (MCP `keel-memory`): save plans, memories and worklog entries with `memory_save`, update them with `memory_update`, find them with `memory_search`. Do not create `.claude/memories`/`.claude/plans` files.
 {{else}}
 {{#if workflow.plans}}
-- Plan: `.claude/plans/YYYY-MM-DD_HHmm-<slug>.md` (template `.claude/templates/plan.md`)
+- Plan: `.claude/plans/YYYY-MM-DD_HHmm-<slug>.md` (template `.claude/keel/templates/plan.md`)
 {{/if}}
 {{#if workflow.memories}}
-- Memory (change history): `.claude/memories/YYYY-MM-DD_HHmm-<slug>.md` (template `.claude/templates/memory.md`)
+- Memory (change history): `.claude/memories/YYYY-MM-DD_HHmm-<slug>.md` (template `.claude/keel/templates/memory.md`)
 {{/if}}
 {{#if workflow.memdb}}
 - Write and find these with the tools `memory_save`, `memory_update`, `memory_search` (MCP `keel-memory`), without asking.

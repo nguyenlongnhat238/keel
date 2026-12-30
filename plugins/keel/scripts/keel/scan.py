@@ -11,7 +11,7 @@ import subprocess
 from pathlib import Path
 
 from . import docsrc, gitdetect, legacy
-from .state import load_answers
+from .state import load_answers, setup_dir
 from .util import TEMPLATES, read_json, read_text, slug_id
 
 SKIP_DIRS = {"node_modules", ".git", "vendor", "dist", "build", ".venv", "venv", "__pycache__", "target",
@@ -467,13 +467,13 @@ def _existing(root):
         "agents": names("agents", "*.md"),
         "skills": names("skills", "*"),
         "commands": names("commands", "*.md"),
-        "setup_state": (c / "setup" / "state.json").is_file(),
+        "setup_state": (setup_dir(root) / "state.json").is_file(),
     }
 
 
 def _legacy(root, repos):
-    state = read_json(root / ".claude/setup/state.json") or {}
-    answers = read_json(root / ".claude/setup/answers.json") or {}
+    state = read_json(setup_dir(root) / "state.json") or {}
+    answers = read_json(setup_dir(root) / "answers.json") or {}
     extra = (answers.get("values") or {}).get("legacy.paths") or ""
     extra = [x.strip() for x in re.split(r"[\n,;]+", extra) if x.strip()] if isinstance(extra, str) else extra
     sources = legacy.find_sources(root, repos, extra, (state.get("files") or {}).keys())

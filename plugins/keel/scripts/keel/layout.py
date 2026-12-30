@@ -1,36 +1,173 @@
-"""Files keel wrote earlier and does not write any more: which of them a plan may take away."""
+"""Where keel keeps its own files, and what a plan does with files keel wrote earlier: moved, or no longer written.
+
+keel's own files live in `.claude/keel/` (hooks, templates, memdb, codemap, setup). Up to 0.12 each of these was a folder
+directly in `.claude/`; `apply` moves them, after the user has seen the plan. Until then the old places keep working."""
 import os
+import re
+import shutil
 from pathlib import Path
 
-from .util import sha256_file
+from .state import OLD_SETUP_DIR, SETUP_FILES, setup_dir
+from .util import SETUP_DIR, TEMPLATES, read_text, sha256_file, write_text
+
+OWN = ".claude/keel/"
+FOLDERS = ("hooks", "templates", "memdb", "codemap")
+OLD = tuple(f".claude/{f}/" for f in FOLDERS)
+GIT_HOOK = OWN + "hooks/git-pre-commit.sh"
+GIT_HOOK_MARK, GIT_HOOK_DIR = "Installed by /keel:setup", OWN + "hooks"
 
 
-def _skill_folder(rel):
-    """.claude/skills/tdd/x/y.md -> .claude/skills/tdd: a skill goes or stays as a whole."""
+def new_place(rel):
+    return OWN + rel[len(".claude/"):] if rel.startswith(OLD) else rel
+
+
+def place(root, rel):
+    """A file of keel's as it is on disk now: `.claude/keel/x`, or `.claude/x` in a project set up before the move."""
+    old = ".claude/" + rel[len(OWN):]
+    return old if not (Path(root) / rel).is_file() and (Path(root) / old).is_file() else rel
+
+
+def old_names(root):
+    """Former names of keel's files in this project, where nothing is left under them."""
+    root = Path(root)
+    new = [_rel(p, root) for f in FOLDERS for p in (root / OWN / f).rglob("*") if p.is_file() and p.suffix != ".pyc"]
+    return {old for old in (".claude/" + n[len(OWN):] for n in new) if not (root / old).exists()}
+
+
+def moves(root, state, dests):
+    """{old: new}: files keel wrote (and tracks) in an old folder and still writes. Files of the user's own never move."""
+    root = Path(root)
+    return {rel: new_place(rel) for rel, rec in sorted(state["files"].items())
+            if rel.startswith(OLD) and rec.get("mode") in ("file", "copy") and new_place(rel) in dests
+            and (root / rel).is_file() and not (root / new_place(rel)).exists()}
+
+
+def relocate(value, moved, root):
+    """The same JSON value with the paths of moved files updated, e.g. in a hook entry whose timeout the user changed."""
+    if isinstance(value, dict):
+        return {k: relocate(v, moved, root) for k, v in value.items()}
+    if isinstance(value, list):
+        return [relocate(v, moved, root) for v in value]
+    if isinstance(value, str) and ".claude/" in value:
+        for old, new in moved.items():  # only paths of this project: not /other/project/.claude/hooks/env_guard.py
+            value = re.sub(r"(^|[\s\"'(=]|\$\{?CLAUDE_PROJECT_DIR(?::-[^}]*)?\}?\"?/|(?<![\w.])\./|" + re.escape(f"{root}/") + ")"
+                           + re.escape(old) + r"(?![\w-]|\.\w)", lambda m: m.group(1) + new, value)
+    return value
+
+
+def _group(rel):
+    """.claude/skills/tdd/x/y.md -> .claude/skills/tdd: a skill goes or stays as a whole; keel's own files one by one."""
     parts = Path(rel).parts
     return "/".join(parts[:3]) if parts[:2] == (".claude", "skills") and len(parts) > 3 else rel
 
 
-def retired(root, state, dests):
-    """{"remove": {path: sha}, "kept": [{path, reason}]} for copied third-party skills that are no longer chosen.
+def retired(root, state, dests, moved, settings):
+    """{"remove": {path: sha}, "kept": [{path, reason}]}: copied third-party skills no longer chosen, and scripts of keel's
+    that this setup does not use any more.
 
     Only files keel tracks and nobody changed; with anything of the user's in a skill folder, that whole skill stays."""
     root, groups = Path(root), {}
     for rel, rec in state["files"].items():
-        if rec.get("section") == "vendor" and rec.get("mode") in ("file", "copy") and rel not in dests and (root / rel).is_file():
-            groups.setdefault(_skill_folder(rel), []).append(rel)
+        ours = rec.get("section") == "vendor" or rel.startswith(OLD) or rel.startswith(OWN)
+        if ours and rec.get("mode") in ("file", "copy") and rel not in dests and rel not in moved and (root / rel).is_file():
+            groups.setdefault(_group(rel), []).append(rel)
     out = {"remove": {}, "kept": []}
     notices = groups.pop(".claude/THIRD-PARTY-NOTICES.md", [])
-    for folder, files in sorted(groups.items()):
-        there = {Path(os.path.relpath(p, root)).as_posix() for p in (root / folder).rglob("*") if not p.is_dir()} if (root / folder).is_dir() else set(files)
-        if there - set(files):
-            reason = "has files of yours"
-        elif any(state["files"][f].get("kept") or sha256_file(root / f) != state["files"][f].get("sha256") for f in files):
-            reason = "you changed it"
+
+    def same(f):
+        return not state["files"][f].get("kept") and sha256_file(root / f) == state["files"][f].get("sha256")
+
+    for name, files in sorted(groups.items()):
+        there = {_rel(p, root) for p in (root / name).rglob("*") if not p.is_dir()} if (root / name).is_dir() else set(files)
+        reason = ("has files of yours" if there - set(files) else "you changed it" if not all(map(same, files)) else
+                  "still used in .claude/settings.json" if any(f in settings for f in files) else None)  # a hook without its script blocks
+        if reason:
+            out["kept"].append({"path": name, "reason": reason})
         else:
             out["remove"].update({f: sha256_file(root / f) for f in sorted(files)})
-            continue
-        out["kept"].append({"path": folder, "reason": reason})
-    if not out["kept"]:  # the licence notices stay as long as a copied skill does
-        out["remove"].update({f: sha256_file(root / f) for f in notices if sha256_file(root / f) == state["files"][f].get("sha256")})
+    if not any(k["path"].startswith(".claude/skills/") for k in out["kept"]):  # the notices stay as long as a copied skill does
+        out["remove"].update({f: sha256_file(root / f) for f in notices if same(f)})
     return out
+
+
+def _rel(p, root):
+    return Path(os.path.relpath(p, root)).as_posix()
+
+
+# ------------------------------------------------------------------ apply
+def copy_to_new_places(root, state, moved, backup):
+    """First half: copies, so that nothing is missing if `apply` stops half-way. Returns the files it created."""
+    root, created = Path(root), []
+    old_setup = root / OLD_SETUP_DIR
+    if setup_dir(root) == old_setup:
+        for p in _setup_files(old_setup):
+            rel = p.relative_to(old_setup).as_posix()
+            backup(_rel(p, root))
+            dst = root / SETUP_DIR / ("base/" + new_place(rel[len("base/"):]) if rel.startswith("base/") else rel)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(p, dst)
+            created.append(_rel(dst, root))
+    for old, new in moved.items():
+        backup(old)
+        (root / new).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(root / old, root / new)
+        state["files"][new] = state["files"].pop(old)
+        created.append(new)
+    return created
+
+
+def _setup_files(d):
+    return [p for p in [d / n for n in SETUP_FILES] + sorted((d / "base").rglob("*")) if p.is_file()]
+
+
+def remove_old_places(root, moved):
+    """Second half, after settings.json names the new places. Returns the folders that may be empty now."""
+    root, dirs, old_setup = Path(root), set(), Path(root) / OLD_SETUP_DIR
+    gone = [root / old for old in moved] + (_setup_files(old_setup) if setup_dir(root) != old_setup else [])
+    for p in gone:
+        p.unlink()
+        dirs.add(p.parent)
+        dirs |= drop_pycache(p)
+    return dirs
+
+
+def drop_pycache(script):
+    d = script.parent / "__pycache__"
+    if script.suffix != ".py" or not d.is_dir():
+        return set()
+    for c in d.glob(f"{script.stem}.*.pyc"):
+        c.unlink()
+    return {d}
+
+
+# ------------------------------------------------------------------ the copies in <repo>/.git/hooks
+def git_hooks(state, hooks):
+    """{"refresh": {path: sha}, "changed": [path]}: installed pre-commit hooks of keel's that are out of date. `refresh` = byte
+    for byte what an earlier version wrote. An old one looks for the scanner in the old folder and lets every commit
+    through when it is not there."""
+    want, out = read_text(TEMPLATES / "hooks/git-pre-commit.sh"), {"refresh": {}, "changed": []}
+    ours = {r.get("generated_sha") for d, r in state["files"].items() if new_place(d) == GIT_HOOK} - {None}
+    for hook in hooks:
+        text = read_text(hook) if hook and Path(hook).is_file() else None
+        if text and GIT_HOOK_MARK in text and text != want:
+            sha = sha256_file(hook)
+            if sha in ours:
+                out["refresh"][str(hook)] = sha
+            elif GIT_HOOK_DIR not in text:
+                out["changed"].append(str(hook))
+    return out
+
+
+def refresh_git_hooks(todo):
+    done = []
+    for hook, sha in todo.items():
+        if sha256_file(hook) == sha:
+            write_text(hook, read_text(TEMPLATES / "hooks/git-pre-commit.sh"))
+            os.chmod(hook, 0o755)
+            done.append(hook)
+    return done
+
+
+def still_old(text):
+    """Does a script the user kept still look in the old folders?"""
+    return any(o in text for o in OLD) or bool(re.search(r"[\"']\.claude[\"'],\s*[\"'](?:%s)[\"']" % "|".join(FOLDERS), text))

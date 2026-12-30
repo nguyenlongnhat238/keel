@@ -1,6 +1,8 @@
 """End-to-end tests for setupctl (run: python3 -m unittest discover -s plugins/keel/tests -v)."""
+import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -111,7 +113,7 @@ class PlainInputTest(unittest.TestCase):
             shutil.copytree(self.root, root)
             ctl(root, "answer", "--phase", "language", stdin="@@ answer Q1\nTiếng Việt\n")
             self.assertNotIn("errors", ctl(root, "answer", "--phase", "security", stdin=text))
-            saved.append(json.loads((root / ".claude/setup/answers.json").read_text()))
+            saved.append(json.loads((root / ".claude/keel/setup/answers.json").read_text()))
         self.assertEqual(saved[0]["lang"], "vi")
         self.assertEqual(saved[0]["values"]["context.summary"], md)
         self.assertEqual(saved[0]["values"]["security.bundles"], ["read"])
@@ -122,7 +124,7 @@ class PlainInputTest(unittest.TestCase):
         for text in ("English\n", "@@ anwser Q1\nEnglish\n", "@@ answer Q1\n", "@@ answer Q1\na\n@@ answer Q1\nb\n",
                      "@@ skip Q1\ntext\n", '{"answers": '):
             self.assertIn("stdin", self.refused(self.root, "answer", "--phase", "language", stdin=text), text)
-        self.assertFalse((self.root / ".claude/setup/answers.json").exists())
+        self.assertFalse((self.root / ".claude/keel/setup/answers.json").exists())
 
     def test_apply_decisions(self):
         (self.root / "CLAUDE.md").write_text("mine\n")
@@ -195,7 +197,7 @@ class ScanQuestionsTest(unittest.TestCase):
         self.assertIn("Q25", ids)
         ctl(self.root, "answer", "--phase", "security", stdin=json.dumps({
             "answers": {"Q25": "Cho phép: đọc an toàn, Hỏi trước: git ghi, allow Bash(make *)"}}))
-        ans = json.loads((self.root / ".claude/setup/answers.json").read_text())
+        ans = json.loads((self.root / ".claude/keel/setup/answers.json").read_text())
         self.assertEqual(ans["values"]["security.bundles"], ["read", "git_write"])
         self.assertIn("allow Bash(make *)", ans["values"]["security.custom_rules"])
 
@@ -216,7 +218,7 @@ class LifecycleTest(unittest.TestCase):
     def test_compose_config_asks_and_upgrade_withdraws_only_our_allow(self):
         full_setup(self.root)
         rule, bare = "Bash(docker compose config *)", "Bash(docker compose config)"
-        sp, stp = self.root / ".claude/settings.json", self.root / ".claude/setup/state.json"
+        sp, stp = self.root / ".claude/settings.json", self.root / ".claude/keel/setup/state.json"
         fresh = json.loads(sp.read_text())["permissions"]
         self.assertFalse([r for r in fresh["allow"] if "compose config" in r])        # prints values interpolated from .env
         self.assertLessEqual({rule, bare}, set(fresh["ask"]))
@@ -257,7 +259,7 @@ class LifecycleTest(unittest.TestCase):
 
     def test_docker_exec_is_the_users_choice(self):
         full_setup(self.root)
-        sp, stp = self.root / ".claude/settings.json", self.root / ".claude/setup/state.json"
+        sp, stp = self.root / ".claude/settings.json", self.root / ".claude/keel/setup/state.json"
         settings, state = json.loads(sp.read_text()), json.loads(stp.read_text())      # what 0.11.1 left behind
         perms = settings["permissions"]
         contrib = [c for c in state["contributions"][".claude/settings.json"] if str(c["value"]) not in self.EXEC]
@@ -280,10 +282,10 @@ class LifecycleTest(unittest.TestCase):
     def test_full_cycle(self):
         plan, res = full_setup(self.root)
         r = self.root
-        for f in ("CLAUDE.md", ".claude/settings.json", ".claude/rules/security.md", ".claude/hooks/env_guard.py",
+        for f in ("CLAUDE.md", ".claude/settings.json", ".claude/rules/security.md", ".claude/keel/hooks/env_guard.py",
                   ".claude/agents/explorer.md", ".claude/WORKLOG.md", ".mcp.json", "backend/CLAUDE.md"):
             self.assertTrue((r / f).is_file(), f)
-        self.assertTrue(os.access(r / ".claude/hooks/env_guard.py", os.X_OK))
+        self.assertTrue(os.access(r / ".claude/keel/hooks/env_guard.py", os.X_OK))
         settings = json.loads((r / ".claude/settings.json").read_text())
         self.assertEqual(settings["attribution"], {"commit": "", "pr": ""})
         self.assertIn("Bash(git push *)", settings["permissions"]["ask"])
@@ -310,7 +312,7 @@ class LifecycleTest(unittest.TestCase):
         self.assertEqual(set(p3["summary"]) - {"unchanged", "skip"}, set(), p3["summary"])
 
         # answer change -> GIT.md conflict (user edited) with clean 3-way merge; settings entry withdrawn
-        ans_p = r / ".claude/setup/answers.json"
+        ans_p = r / ".claude/keel/setup/answers.json"
         ans = json.loads(ans_p.read_text())
         ans["values"]["git.autocommit"] = "yes"
         ans["values"]["git.commit_style"] = "conventional"
@@ -354,7 +356,7 @@ class LifecycleTest(unittest.TestCase):
         ts = done["backup"].split("/")[-1]
         ctl(r, "restore", ts, "--yes")
         self.assertTrue((r / "CLAUDE.md").exists())
-        self.assertTrue((r / ".claude/setup/state.json").exists())
+        self.assertTrue((r / ".claude/keel/setup/state.json").exists())
 
     def test_existing_config_is_merged_not_replaced(self):
         r = self.root
@@ -404,7 +406,7 @@ class TicketMcpTest(unittest.TestCase):
 
     def setup_with(self, **values):
         """Set answers, then plan and apply. Returns (servers or None, start-task text)."""
-        p = self.root / ".claude/setup/answers.json"
+        p = self.root / ".claude/keel/setup/answers.json"
         a = json.loads(p.read_text())
         a["values"].update({k.replace("__", "."): v for k, v in values.items()})
         p.write_text(json.dumps(a))
@@ -465,7 +467,7 @@ class AnswerAgainTest(unittest.TestCase):
         return r
 
     def saved(self):
-        return json.loads((self.root / ".claude/setup/answers.json").read_text())
+        return json.loads((self.root / ".claude/keel/setup/answers.json").read_text())
 
     def ask_again(self, phase, qid):
         ctl(self.root, "phase-reset", "--phase", phase)
@@ -512,7 +514,7 @@ class AnswerAgainTest(unittest.TestCase):
             plan = ctl(self.root, "plan", "--out", str(self.tmp / "s"))
             return (Path(plan["staging"]) / "files/backend/CLAUDE.md").read_text()
         self.assertNotIn("make t", commands())
-        p = self.root / ".claude/setup/answers.json"                         # left behind by 0.11.1
+        p = self.root / ".claude/keel/setup/answers.json"                         # left behind by 0.11.1
         a = self.saved()
         a["values"]["repos.backend.commands_custom"] = "test=make t"
         p.write_text(json.dumps(a))
@@ -528,7 +530,7 @@ class AnswerAgainTest(unittest.TestCase):
     def test_new_options_after_an_upgrade_keep_the_rest(self):
         self.answer("agents", "@@ answer Q29\nUse suggested table\n")
         self.answer("agents", "@@ choices Q29d\ndebugger\n@@ note Q29d\nkeep\n")
-        p = self.root / ".claude/setup/answers.json"
+        p = self.root / ".claude/keel/setup/answers.json"
         a = self.saved()
         a["offered"]["Q29d"] = [x for x in a["offered"]["Q29d"] if x != "upgrade-engineer"]   # as if it was added later
         p.write_text(json.dumps(a))
@@ -786,7 +788,7 @@ class EnvInDocsTest(unittest.TestCase):
     def test_warned_in_plan_and_validate(self):
         files = {".claude/skills/deploy/SKILL.md": "---\nname: deploy\ndescription: d\n---\nRun `. .env` first.\n\n```bash\n$ set -a; source ./api/.env.local\n```\n",
                  ".claude/rules/ok.md": "Copy `.env.example`; the file `.env` holds the keys.\n`cat .env.example`\n```python\nopen('.env')\n```\n"
-                                        "Use `.claude/hooks/env-keys.sh .env`. Never run cat .env\n",
+                                        "Use `.claude/keel/hooks/env-keys.sh .env`. Never run cat .env\n",
                  "backend/CLAUDE.md": "# B\n```\nexport $(cat .env | xargs)\n```\n", ".claude/data/x.md": "`. .env`\n", "CLAUDE.md": "`git commit -m 'x .env'`\n"}
         for f, t in files.items():
             (self.root / f).parent.mkdir(parents=True, exist_ok=True)
@@ -1209,8 +1211,8 @@ class MemDbTest(unittest.TestCase):
 
     def test_files_store(self):
         """files mode: memory_save writes markdown into the history folders only, and never replaces anything."""
-        (self.root / ".claude/setup").mkdir()
-        (self.root / ".claude/setup/answers.json").write_text('{"values": {"workflow.memory_store": "sqlite"}}')
+        (self.root / ".claude/keel/setup").mkdir(parents=True)
+        (self.root / ".claude/keel/setup/answers.json").write_text('{"values": {"workflow.memory_store": "sqlite"}}')
         def call(name, **args):
             r = subprocess.run([sys.executable, str(MEMDB), "--project", str(self.root), "serve"], capture_output=True, text=True,
                                input=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}}) + "\n")
@@ -1332,7 +1334,7 @@ class MemDbTest(unittest.TestCase):
         self.assertIn("memory_save", rules)
         self.assertNotIn(".claude/memories/YYYY", rules)
         self.assertIn("memory_update", (f / ".claude/skills/finish-task/SKILL.md").read_text())
-        self.assertEqual(json.loads((f / ".claude/hooks/keel-hooks.json").read_text())["stop_reminder"]["history_db"],
+        self.assertEqual(json.loads((f / ".claude/keel/hooks/keel-hooks.json").read_text())["stop_reminder"]["history_db"],
                          ".claude/data/history.db")
         dests = {c["dest"] for c in plan["changes"]}
         self.assertNotIn(".claude/WORKLOG.md", dests)
@@ -1350,12 +1352,12 @@ class MemDbTest(unittest.TestCase):
         ctl(self.root, "plan", "--out", str(out))
         mcp = json.loads((out / "files/.mcp.json").read_text())
         self.assertIn("keel-memory", mcp["mcpServers"])
-        self.assertTrue((out / "files/.claude/memdb/keel_memdb.py").is_file())
+        self.assertTrue((out / "files/.claude/keel/memdb/keel_memdb.py").is_file())
         self.assertIn("mcp__keel-memory__memory_search", (out / "files/.claude/settings.json").read_text())
         self.assertIn("memory_search", (out / "files/.claude/rules/workflow.md").read_text())
         self.assertIs(mcp["mcpServers"]["keel-memory"]["alwaysLoad"], True)
         self.assertIn("mcp__keel-memory__memory_search", (out / "files/.claude/agents/planner.md").read_text().split("---")[1])
-        self.assertTrue(json.loads((out / "files/.claude/hooks/keel-hooks.json").read_text())["history_recall"]["enabled"])
+        self.assertTrue(json.loads((out / "files/.claude/keel/hooks/keel-hooks.json").read_text())["history_recall"]["enabled"])
         # opting out removes all of it
         ctl(self.root, "phase-reset", "--phase", "workflow")
         ctl(self.root, "answer", "--phase", "workflow", stdin='{"answers":{"Q30":"Yes","Q31":"Yes"}}')
@@ -1363,10 +1365,10 @@ class MemDbTest(unittest.TestCase):
         ctl(self.root, "autofill")
         out2 = self.tmp / "stg2"
         ctl(self.root, "plan", "--out", str(out2))
-        self.assertFalse((out2 / "files/.claude/memdb/keel_memdb.py").exists())
+        self.assertFalse((out2 / "files/.claude/keel/memdb/keel_memdb.py").exists())
         self.assertFalse((out2 / "files/.mcp.json").exists())
         self.assertNotIn("keel-memory", (out2 / "files/.claude/agents/planner.md").read_text())
-        self.assertFalse(json.loads((out2 / "files/.claude/hooks/keel-hooks.json").read_text())["history_recall"]["enabled"])
+        self.assertFalse(json.loads((out2 / "files/.claude/keel/hooks/keel-hooks.json").read_text())["history_recall"]["enabled"])
 
 
 HOOKS = Path(__file__).resolve().parents[1] / "templates/hooks"
@@ -1378,25 +1380,25 @@ class TicketContextTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.root = self.tmp / "p"
-        hooks = self.root / ".claude/hooks"
+        hooks = self.root / ".claude/keel/hooks"
         hooks.mkdir(parents=True)
         for f in ("_keel_hooklib.py", "ticket_context.py"):
             shutil.copy(HOOKS / f, hooks / f)
-        (self.root / ".claude/memdb").mkdir()
-        shutil.copy(MEMDB, self.root / ".claude/memdb/keel_memdb.py")
+        (self.root / ".claude/keel/memdb").mkdir()
+        shutil.copy(MEMDB, self.root / ".claude/keel/memdb/keel_memdb.py")
         (self.root / ".claude/skills/start-task").mkdir(parents=True)
         (self.root / ".claude/skills/start-task/SKILL.md").write_text("x")
         (self.root / ".claude/memories").mkdir()
         (self.root / ".claude/memories/2026-11-02_1000-timer.md").write_text("# Quiz timer\nLMS-41 timezone\n")
         (self.root / ".claude/WORKLOG.md").write_text("## 2026-11-02 10:00, LMS-41, quiz timer\n")
-        self.cfg = self.root / ".claude/hooks/keel-hooks.json"
+        self.cfg = self.root / ".claude/keel/hooks/keel-hooks.json"
         self.cfg.write_text(json.dumps({"lang": "en", "ticket_context": {"prefixes": ["LMS"]}}))
 
     def tearDown(self):
         shutil.rmtree(self.tmp)
 
     def run_hook(self, prompt, sid="s1"):
-        r = subprocess.run([sys.executable, str(self.root / ".claude/hooks/ticket_context.py")],
+        r = subprocess.run([sys.executable, str(self.root / ".claude/keel/hooks/ticket_context.py")],
                            input=json.dumps({"prompt": prompt, "session_id": sid, "hook_event_name": "UserPromptSubmit"}),
                            capture_output=True, text=True, env=dict(os.environ, CLAUDE_PROJECT_DIR=str(self.root)))
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -1440,7 +1442,7 @@ class TicketContextTest(unittest.TestCase):
         self.assertIsNone(self.run_hook("quiz timer timezone", sid="s6"))          # files only: off
 
     def test_grep_fallback_without_memdb(self):
-        shutil.rmtree(self.root / ".claude/memdb")
+        shutil.rmtree(self.root / ".claude/keel/memdb")
         ctx = self.run_hook("LMS-41")
         self.assertIn("WORKLOG.md: 2026-11-02 10:00, LMS-41, quiz timer", ctx)
 
@@ -1459,7 +1461,7 @@ class TicketContextTest(unittest.TestCase):
         ctl(root, "plan", "--out", str(out))
         settings = json.loads((out / "files/.claude/settings.json").read_text())
         self.assertIn("ticket_context.py", json.dumps(settings["hooks"]["UserPromptSubmit"]))
-        hc = json.loads((out / "files/.claude/hooks/keel-hooks.json").read_text())
+        hc = json.loads((out / "files/.claude/keel/hooks/keel-hooks.json").read_text())
         self.assertEqual(hc["ticket_context"]["prefixes"], ["LMS"])
         st = (out / "files/.claude/skills/start-task/SKILL.md").read_text()
         self.assertIn("EnterPlanMode", st)
@@ -1472,6 +1474,210 @@ def make_docx(path, paras):
     body = "".join(f"<w:p><w:r><w:t>{p}</w:t></w:r></w:p>" for p in paras)
     with zipfile.ZipFile(path, "w") as z:
         z.writestr("word/document.xml", f'<w:document xmlns:w="x"><w:body>{body}</w:body></w:document>')
+
+
+OLD_GIT_HOOK = """#!/bin/sh
+# Installed by /keel:setup (copied to <repo>/.git/hooks/pre-commit).
+[ -f ../.claude/hooks/secret_scan.py ] || { echo "not found; skipping secret scan" >&2; exit 0; }
+"""
+
+
+def rewind_layout(root):
+    """What keel 0.12 left behind: its folders directly in .claude/, and those paths in every file it wrote."""
+    c, old = root / ".claude", re.compile(r"\.claude/keel/(hooks|templates|memdb|codemap|setup)\b")
+    if (c / "keel/hooks/git-pre-commit.sh").is_file():
+        (c / "keel/hooks/git-pre-commit.sh").write_text(OLD_GIT_HOOK)
+    for d in list((c / "keel").iterdir()):
+        d.rename(c / d.name)
+    (c / "keel").rmdir()
+    base = c / "setup/base/.claude"
+    for d in list((base / "keel").iterdir()):
+        d.rename(base / d.name)
+    (base / "keel").rmdir()
+    for p in [root / "CLAUDE.md", root / ".mcp.json", *c.rglob("*")]:
+        if p.is_file() and ".backup" not in p.parts:
+            t = p.read_text()
+            if old.search(t):
+                p.write_text(old.sub(r".claude/\1", t))
+    sp = c / "setup/state.json"
+    st = json.loads(sp.read_text())
+    for rel, rec in st["files"].items():
+        if (root / rel).is_file() and rec.get("generated_sha"):
+            rec["sha256"] = rec["generated_sha"] = hashlib.sha256((root / rel).read_bytes()).hexdigest()
+    st["template_version"] = "0.11.1"
+    sp.write_text(json.dumps(st))
+
+
+class LayoutTest(unittest.TestCase):
+    """keel's own files live in .claude/keel/; a project set up before that is moved by `apply`."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.root = self.tmp / "proj"
+        self.root.mkdir()
+        make_multi(self.root)
+        self.c = self.root / ".claude"
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def folders(self):
+        return {p.name for p in self.c.iterdir() if p.is_dir()} - {".backup", ".cache"}
+
+    def files(self):
+        return {str(p.relative_to(self.root)): p.read_bytes() for p in self.root.rglob("*")
+                if p.is_file() and ".backup" not in p.parts and ".git" not in p.parts}
+
+    def plan(self, name):
+        return ctl(self.root, "plan", "--out", str(self.tmp / name))
+
+    def apply(self, plan, decisions=""):
+        res = ctl(self.root, "apply", "--staging", plan["staging"], stdin=decisions)
+        self.assertTrue(res["ok"], res)
+        return res
+
+    def old_project(self, *sections):
+        ctl(self.root, "answer", "--phase", "language", stdin="@@ answer Q1\nEnglish\n")
+        for s in sections:
+            ctl(self.root, "answer", "--phase", s[0], stdin=s[1])
+        full_setup(self.root)
+        rewind_layout(self.root)
+
+    def guard(self, command):
+        return subprocess.run([sys.executable, str(self.c / "keel/hooks/env_guard.py")], input=json.dumps(
+            {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(self.root)}), text=True, capture_output=True,
+            env={**os.environ, "CLAUDE_PROJECT_DIR": str(self.root)}).returncode
+
+    def test_a_new_setup_has_one_folder_for_keels_own_files(self):
+        full_setup(self.root)
+        self.assertEqual(self.folders(), {"agents", "keel", "memories", "plans", "rules", "skills"})
+        self.assertEqual({p.name for p in (self.c / "keel").iterdir()}, {"hooks", "memdb", "setup", "templates"})
+        self.assertEqual((self.guard("cat backend/.env"), self.guard(".claude/keel/hooks/env-keys.sh backend/.env")), (2, 0))
+        self.assertTrue(ctl(self.root, "validate")["ok"])
+
+    def test_upgrade_moves_only_keels_files_and_can_be_undone(self):
+        self.old_project(("security", "@@ answer Q34\nYes\n"))
+        sp, git = self.c / "settings.json", [self.root / r / ".git/hooks/pre-commit" for r in ("backend", "frontend")]
+        s = json.loads(sp.read_text())
+        s["hooks"]["PreToolUse"][0]["hooks"][0]["timeout"] = 30                      # a keel entry the user tuned
+        mine = {"hooks": [{"type": "command", "command": 'sh "$CLAUDE_PROJECT_DIR/.claude/hooks/mine.sh"'}]}
+        s["hooks"]["PostToolUse"] = [mine]
+        other = "Bash(/other/proj/.claude/hooks/env-keys.sh *)"
+        s["permissions"]["allow"].append(other)
+        sp.write_text(json.dumps(s))
+        (self.c / "hooks/mine.sh").write_text("exit 0\n")
+        (self.c / "hooks/__pycache__").mkdir()
+        (self.c / "hooks/__pycache__/_keel_hooklib.cpython-312.pyc").write_bytes(b"x")
+        (self.c / "templates/memory.md").write_text((self.c / "templates/memory.md").read_text() + "\n## Mine\n")
+        with open(self.root / "CLAUDE.md", "a") as f:
+            f.write("\nKeys: `.claude/hooks/env-keys.sh backend/.env`\n")
+        for h, text in zip(git, (OLD_GIT_HOOK, OLD_GIT_HOOK + "echo mine\n")):
+            h.parent.mkdir(exist_ok=True)
+            h.write_text(text)
+        before = self.files()
+
+        self.assertEqual(ctl(self.root, "whats-new")["new_questions"], [])           # the answers are found in the old place
+        self.assertTrue(ctl(self.root, "status")["upgrade_available"])
+        plan = self.plan("s1")
+        self.assertEqual(self.files(), before)                                       # the plan writes nothing
+        self.assertEqual(plan["moves"]["files"][".claude/hooks/env_guard.py"], ".claude/keel/hooks/env_guard.py")
+        self.assertNotIn(".claude/hooks/mine.sh", plan["moves"]["files"])
+        self.assertEqual([(r["path"], r["now"]) for r in plan["moves"]["references"] if r["file"] == "CLAUDE.md"],
+                         [(".claude/hooks/env-keys.sh", ".claude/keel/hooks/env-keys.sh")])
+        res = self.apply(plan)
+
+        self.assertEqual(self.folders(), {"agents", "hooks", "keel", "memories", "plans", "rules", "skills"})
+        self.assertEqual([p.name for p in (self.c / "hooks").iterdir()], ["mine.sh"])
+        self.assertIn("## Mine", (self.c / "keel/templates/memory.md").read_text())
+        text = sp.read_text() + (self.root / ".mcp.json").read_text()
+        self.assertEqual(set(re.findall(r"[^\s\"]*\.claude/(?:hooks|memdb)/[\w.-]+", text)),
+                         {"$CLAUDE_PROJECT_DIR/.claude/hooks/mine.sh", "Bash(/other/proj/.claude/hooks/env-keys.sh"})
+        self.assertIn('"timeout": 30', text)
+        self.assertEqual((self.guard("cat backend/.env"), self.guard(".claude/keel/hooks/env-keys.sh backend/.env")), (2, 0))
+        self.assertIn(".claude/keel/hooks", git[0].read_text())                      # keel's own hook, unchanged: updated
+        self.assertIn("echo mine", git[1].read_text())                               # changed by the user: reported, not touched
+        problems = ctl(self.root, "validate")["problems"]
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("frontend/.git/hooks/pre-commit", problems[0])
+        again = self.plan("s2")
+        self.assertEqual(set(again["summary"]) - {"unchanged", "skip"}, set())
+
+        ctl(self.root, "restore", res["backup"].rsplit("/", 1)[1], "--yes")
+        now = {k: v for k, v in self.files().items() if ".cache" not in k and ".pyc" not in k}
+        self.assertEqual(now, {k: v for k, v in before.items() if ".cache" not in k and ".pyc" not in k})
+        self.assertFalse((self.c / "keel").exists())
+        self.assertIsNone(ctl(self.root, "next-phase")["phase"])
+
+    def test_the_new_git_hook_blocks_a_secret_in_both_layouts(self):
+        full_setup(self.root)
+        repo = self.root / "backend"
+        hook = repo / ".git/hooks/pre-commit"
+        hook.parent.mkdir(exist_ok=True)
+        shutil.copy(HERE.parent / "templates/hooks/git-pre-commit.sh", hook)
+        hook.chmod(0o755)
+        (repo / "k.txt").write_text("AKIA" + "ABCDEFGHIJKLMNOP\n")
+        sh("git", "add", "k.txt", cwd=repo)
+        for _ in range(2):
+            self.assertNotEqual(subprocess.run([*GIT, "commit", "-m", "x"], cwd=repo, capture_output=True).returncode, 0)
+            if (self.c / "keel/hooks").is_dir():
+                (self.c / "keel/hooks").rename(self.c / "hooks")
+
+    def test_an_unfinished_setup_goes_on_and_moves_with_the_first_apply(self):
+        ctl(self.root, "answer", "--phase", "language", stdin="@@ answer Q1\nEnglish\n")
+        (self.c / "keel/setup").rename(self.c / "setup")
+        (self.c / "keel").rmdir()
+        (self.c / "setup/notes.txt").write_text("the user's")
+        ctl(self.root, "autofill")
+        self.assertFalse((self.c / "keel").exists())                                 # one place at a time
+        self.assertEqual(json.loads((self.c / "setup/answers.json").read_text())["lang"], "en")
+        self.apply(self.plan("s1"))
+        self.assertEqual(json.loads((self.c / "keel/setup/answers.json").read_text())["lang"], "en")
+        self.assertEqual([p.name for p in (self.c / "setup").iterdir()], ["notes.txt"])
+
+    def test_a_backup_from_before_the_move_is_not_restored_on_top(self):
+        self.old_project()
+        first = ctl(self.root, "backups")[0]["ts"]
+        d = self.c / ".backup" / first
+        old = d.with_name("2020-01-01_000000")
+        d.rename(old)
+        (old / "files/.claude/setup").mkdir(parents=True, exist_ok=True)
+        shutil.copy(self.c / "setup/state.json", old / "files/.claude/setup/state.json")
+        res = self.apply(self.plan("s1"))
+        with self.assertRaises(AssertionError) as e:                                 # it would bring back settings without their hooks
+            ctl(self.root, "restore", old.name, "--yes")
+        self.assertIn(res["backup"].rsplit("/", 1)[1], str(e.exception))
+        self.assertTrue((self.c / "keel/hooks/env_guard.py").is_file())
+
+    def test_a_kept_old_script_is_reported(self):
+        self.old_project()
+        lib = self.c / "hooks/_keel_hooklib.py"
+        lib.write_text('CONFIG = (".claude", "hooks", "keel-hooks.json")\n')
+        plan = self.plan("s1")
+        self.assertIn(".claude/keel/hooks/_keel_hooklib.py", plan["needs_decision"])
+        self.apply(plan, "keep .claude/keel/hooks/_keel_hooklib.py\n")
+        self.assertIn("CONFIG", (self.c / "keel/hooks/_keel_hooklib.py").read_text())
+        self.assertTrue([w for w in ctl(self.root, "validate")["warnings"] if "_keel_hooklib.py: your version still looks" in w])
+
+    def test_scripts_no_longer_used_go_away_unless_something_still_calls_them(self):
+        full_setup(self.root)
+        for used in (True, False):
+            ctl(self.root, "answer", "--phase", "workflow", stdin="@@ answer Q31b\nFile + index SQLite\n")
+            self.apply(self.plan("on"))
+            mcp = self.root / ".mcp.json"
+            if used:
+                d = json.loads(mcp.read_text())
+                d["mcpServers"]["mine"] = {"command": "python3", "args": [".claude/keel/memdb/keel_memdb.py", "serve"]}
+                mcp.write_text(json.dumps(d))
+            ctl(self.root, "answer", "--phase", "workflow", stdin="@@ answer Q31b\nChỉ file\n")
+            plan = self.plan("off")
+            self.assertEqual([k["path"] for k in plan["retired"]["kept"]], [".claude/keel/memdb/keel_memdb.py"] if used else [])
+            self.apply(plan)
+            self.assertEqual((self.c / "keel/memdb/keel_memdb.py").is_file(), used)
+            if used:
+                d = json.loads(mcp.read_text())
+                d["mcpServers"].pop("mine")
+                mcp.write_text(json.dumps(d))
+        self.assertFalse((self.c / "keel/memdb").exists())
 
 
 class LanguageFirstTest(unittest.TestCase):
@@ -1562,7 +1768,7 @@ class DocsVendorBackupTest(unittest.TestCase):
     def test_no_pre_backup_when_only_answers_exist(self):
         shutil.rmtree(self.root / ".claude")
         ctl(self.root, "answer", "--phase", "language", stdin="@@ answer Q1\nEnglish\n")
-        self.assertTrue((self.root / ".claude/setup/answers.json").is_file())
+        self.assertTrue((self.root / ".claude/keel/setup/answers.json").is_file())
         self.assertFalse(ctl(self.root, "scan")["pre_backup"]["suggested"])
         self.assertIn("skipped", ctl(self.root, "pre-backup", "--yes"))
 
@@ -1656,7 +1862,7 @@ class DocsVendorBackupTest(unittest.TestCase):
     def test_skills_chosen_before_stay_on_an_upgrade(self):
         self.choose_skills("@@ choices Q28b", "Debug & TDD")
         self.write("s1")
-        sp = self.root / ".claude/setup/state.json"
+        sp = self.root / ".claude/keel/setup/state.json"
         st = json.loads(sp.read_text())
         st["template_version"] = "0.12.0"
         sp.write_text(json.dumps(st))
@@ -2006,11 +2212,11 @@ class FactsAndGapsTest(unittest.TestCase):
         self.assertEqual([o["label"].split()[0] for o in ask["options"] if o["description"].startswith("Đang bật")], ["contract-reviewer", "ui-reviewer"])
         ctl(self.root, "answer", "--phase", "agents", stdin='{"answers":{"Q29e":[]}}')
         ctl(self.root, "autofill")
-        self.assertEqual(json.loads((self.root / ".claude/setup/answers.json").read_text())["values"]["agents.review"], [])
+        self.assertEqual(json.loads((self.root / ".claude/keel/setup/answers.json").read_text())["values"]["agents.review"], [])
 
     def forget(self, qids=(), options=None, version="0.0.1"):
         """Rewrite the saved state as an older keel would have left it."""
-        d = self.root / ".claude/setup"
+        d = self.root / ".claude/keel/setup"
         a, st = json.loads((d / "answers.json").read_text()), json.loads((d / "state.json").read_text())
         for q in qids:
             a["asked"].pop(q)
@@ -2096,10 +2302,10 @@ class CodeMapTest(unittest.TestCase):
         self.root, self.bin = self.tmp / "proj", self.tmp / "bin"
         self.bin.mkdir()
         be, fe = self.root / "be", self.root / "fe"
-        (self.root / ".claude/hooks").mkdir(parents=True)
-        (self.root / ".claude/codemap").mkdir()
-        (self.root / ".claude/hooks/keel-hooks.json").write_text('{"repos": ["be", "fe"]}')
-        self.script = self.root / ".claude/codemap/codemap.py"
+        (self.root / ".claude/keel/hooks").mkdir(parents=True)
+        (self.root / ".claude/keel/codemap").mkdir()
+        (self.root / ".claude/keel/hooks/keel-hooks.json").write_text('{"repos": ["be", "fe"]}')
+        self.script = self.root / ".claude/keel/codemap/codemap.py"
         shutil.copy(HERE.parent / "templates/codemap/codemap.py", self.script)
         for d in (be, fe):
             d.mkdir()
@@ -2196,7 +2402,7 @@ class CodeMapTest(unittest.TestCase):
         ctl(root, "autofill")
         plan = ctl(root, "plan", "--out", str(self.tmp / "s1"))
         files = self.tmp / "s1/files/.claude"
-        self.assertFalse((files / "codemap").exists())
+        self.assertFalse((files / "keel/codemap").exists())
         self.assertNotIn("codemap", (files / "settings.json").read_text() + (files / "rules/workflow.md").read_text()
                          + (files / "agents/explorer.md").read_text())
         self.assertNotIn("codemap", [a["kind"] for a in plan["post_actions"]])
@@ -2206,8 +2412,8 @@ class CodeMapTest(unittest.TestCase):
         ctl(root, "autofill")
         plan = ctl(root, "plan", "--out", str(self.tmp / "s2"))
         files = self.tmp / "s2/files/.claude"
-        self.assertTrue((files / "codemap/codemap.py").is_file())
-        self.assertIn("Bash(python3 .claude/codemap/codemap.py *)", json.loads((files / "settings.json").read_text())["permissions"]["allow"])
+        self.assertTrue((files / "keel/codemap/codemap.py").is_file())
+        self.assertIn("Bash(python3 .claude/keel/codemap/codemap.py *)", json.loads((files / "settings.json").read_text())["permissions"]["allow"])
         self.assertIn("codemap.py callers NAME", (files / "rules/workflow.md").read_text())
         for a in ("explorer", "code-analyst", "impact-analyst", "debugger"):
             self.assertIn("codemap.py callers NAME", (files / f"agents/{a}.md").read_text(), a)

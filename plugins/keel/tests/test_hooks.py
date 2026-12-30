@@ -82,18 +82,18 @@ class EnvGuardTest(Base):
         for c in ("cat .env", "source .env", "cat .env; ls", "cat ./api/.env.local", ". .env",
                   "echo $(< .env)", "less prod.env", "grep X .env", "cp .env /tmp",
                   "docker run --env-file .env x", "cat .claude/settings.local.json",
-                  "ls && cat .env", ".claude/hooks/env-keys.sh .env; cat .env",
-                  ".claude/hooks/env-keys.sh .env && cat .env",
-                  ".claude/hooks/env-keys.sh .env | cat", ".claude/hooks/env-keys.sh $(cat .env)"):
+                  "ls && cat .env", ".claude/keel/hooks/env-keys.sh .env; cat .env",
+                  ".claude/keel/hooks/env-keys.sh .env && cat .env",
+                  ".claude/keel/hooks/env-keys.sh .env | cat", ".claude/keel/hooks/env-keys.sh $(cat .env)"):
             self.assertEqual(self.bash(c), 2, c)
 
     def test_bash_allowed(self):
         for c in ("ls -la", "cat .env.example", "node -e 'console.log(process.env.FOO)'",
                   "python -c 'import os; os.environ[\"A\"]'",
-                  ".claude/hooks/env-keys.sh .env", "./.claude/hooks/env-keys.sh api/.env",
-                  "sh .claude/hooks/env-keys.sh .env",
-                  '"$CLAUDE_PROJECT_DIR/.claude/hooks/env-keys.sh" .env',
-                  'bash "$CLAUDE_PROJECT_DIR"/.claude/hooks/env-keys.sh a/.env b/.env'):
+                  ".claude/keel/hooks/env-keys.sh .env", "./.claude/keel/hooks/env-keys.sh api/.env",
+                  "sh .claude/keel/hooks/env-keys.sh .env",
+                  '"$CLAUDE_PROJECT_DIR/.claude/keel/hooks/env-keys.sh" .env',
+                  'bash "$CLAUDE_PROJECT_DIR"/.claude/keel/hooks/env-keys.sh a/.env b/.env'):
             self.assertEqual(self.bash(c), 0, c)
 
     def files(self, *names):
@@ -116,7 +116,7 @@ class EnvGuardTest(Base):
         self.assertBash(0, "cat *.md", "cat src/*", "cat *", "cat .env.exam*", "cat .env.example", "cat .env.sample",
                         "cat .env.template", "cat a.md", "ls .e*", "ls -la *", "cat .g*", "cat package*.json",
                         "grep -E 'e?v.*' a.md", "sed -n 's/.*x//p' a.md", "echo 'a.*b'", "git log --format='%h*'",
-                        'python3 -c "print([x for x in (1, 2)])"', "echo it's fine", "cat .claude/hooks/env-keys.sh")
+                        'python3 -c "print([x for x in (1, 2)])"', "echo it's fine", "cat .claude/keel/hooks/env-keys.sh")
 
     MENTIONS = "Ghi chú: đọc .env.dev, rồi cat .env; it's `x` $(y)"
 
@@ -124,7 +124,7 @@ class EnvGuardTest(Base):
         """The name of an env file in a note, a message or a listing is not a read."""
         text = f"\n{self.MENTIONS}\n.claude/settings.local.json\nX"
         body = "<<'X'" + text
-        memdb = "python3 .claude/memdb/keel_memdb.py save --kind memory --title t"
+        memdb = "python3 .claude/keel/memdb/keel_memdb.py save --kind memory --title t"
         ctl = 'python3 "/p/keel/scripts/setupctl.py" --root "${CLAUDE_PROJECT_DIR}" answer --phase context'
         self.assertBash(0, f"cat > note.md {body}", f"cat <<'X' > note.md{text}", f"tee note.md {body}", f"tee -a note.md {body}",
                         f"cat {body}", f"mkdir -p a && cat > a/n.md {body}\nls -la a", f"cat >> n.md \\\n  {body}",
@@ -132,14 +132,14 @@ class EnvGuardTest(Base):
                         "git -C api commit --message='x .env' -m 'y .env.dev'", "git add n.md && git commit -m 'x .env' && git push",
                         f"git commit -F - {body}", f"git commit --file=- {body}", f"cat <<'X' | git commit -F -{text}", "ls --color=auto .env",
                         f'git commit -m "$(cat {body}\n)"', f"{memdb} {body}", f"cat <<'X' | {memdb}{text}", f"{ctl} {body}",
-                        f'python3 "$CLAUDE_PROJECT_DIR/.claude/memdb/keel_memdb.py" save --title "rotate .env.dev" {body}',
+                        f'python3 "$CLAUDE_PROJECT_DIR/.claude/keel/memdb/keel_memdb.py" save --title "rotate .env.dev" {body}',
                         "echo 'see .env.dev'", 'echo "see .env.dev in $HOME"', "ls -la .env", "ls -la .env .env.local 2>/dev/null | head -5",
                         "test -f .env && echo has", "[ -f .env ] || echo 'no .env'", "stat .env", "echo 'x .env' >> n.md",
                         "cat > n.md <<X\nsee .env.dev\nX", f"cat > a.md {body}\ncat > b.md {body}")
 
     def test_reads_next_to_data_blocked(self):
         read, py = "<<'X'\ncat .env\nX", "<<'X'\nprint(open('.env').read())\nX"
-        memdb = "python3 .claude/memdb/keel_memdb.py save --kind memory --title t"
+        memdb = "python3 .claude/keel/memdb/keel_memdb.py save --kind memory --title t"
         self.assertBash(2, "cat .env", f"bash {read}", f"python3 - {py}", f"python3 {py}", "cat <<'X' | bash\ncat .env\nX",
                         "tee f <<'X' | sh\ncat .env\nX", f"{{ cat {read}\n}} | bash", f"cat > >(bash) {read}",
                         "cat > o <<X\n$(cat .env)\nX", "cat > o <<X\n`cat .env`\nX", f"cat > o {read}\ncat .env",
@@ -189,7 +189,7 @@ class EnvGuardTest(Base):
                         "rg --hidden -g '!.env*' -g '!*.env' PASSWORD", "rg -uu -t py PASSWORD", "cat a.py | grep -r x src",
                         "grep -rn P * --exclude='.env*' --exclude='*.env' --exclude-dir=api",
                         "git grep -n PASSWORD", "echo 'grep -r x .'", "grep PASSWORD .env.example",
-                        ".claude/hooks/env-keys.sh .env")
+                        ".claude/keel/hooks/env-keys.sh .env")
 
     def test_recursive_search_no_env_in_scope(self):
         self.files(".env.example", ".env.sample", ".env.template", "a.py")
@@ -254,7 +254,7 @@ class EnvGuardTest(Base):
         self.assertEqual(r.returncode, 2)
 
     def test_vi_lang(self):
-        write(os.path.join(self.tmp, ".claude/hooks/keel-hooks.json"), '{"lang": "vi"}')
+        write(os.path.join(self.tmp, ".claude/keel/hooks/keel-hooks.json"), '{"lang": "vi"}')
         r = self.tool("Read", file_path=".env")
         self.assertEqual(r.returncode, 2)
         self.assertIn("BỊ CHẶN", r.stderr)
@@ -345,7 +345,7 @@ class SecretScanTest(Base):
         self.assertEqual(self.scan("git push origin main").returncode, 2)
 
     def test_disabled(self):
-        write(os.path.join(self.tmp, ".claude/hooks/keel-hooks.json"),
+        write(os.path.join(self.tmp, ".claude/keel/hooks/keel-hooks.json"),
               '{"secret_scan": {"enabled": false}}')
         self.stage(self.tmp, "a.py", FAKE_AWS + "\n")
         self.assertEqual(self.scan("git commit -m x").returncode, 0)
@@ -366,6 +366,19 @@ class SessionTest(Base):
     def payload(self, sid="s1", **kw):
         return dict({"session_id": sid, "hook_event_name": "SessionStart"}, **kw)
 
+    def test_session_start_reports_a_git_hook_from_the_old_layout(self):
+        """Each clone has its own .git/hooks: after a teammate's upgrade, an old copy finds no scanner and lets commits through."""
+        repo = os.path.join(self.tmp, "api")
+        init_repo(repo)
+        write(os.path.join(self.tmp, ".claude/keel/hooks/keel-hooks.json"), '{"repos": ["api"]}')
+        with open(os.path.join(HOOKS, "git-pre-commit.sh")) as f:
+            new = f.read()
+        write(os.path.join(self.tmp, ".claude/keel/hooks/git-pre-commit.sh"), new)
+        for text, warned in ((new.replace(".claude/keel/hooks", ".claude/hooks"), True), (new, False), ("#!/bin/sh\n# mine\n", False)):
+            write(os.path.join(repo, ".git/hooks/pre-commit"), text)
+            out = run_hook("session_start.py", {"session_id": "s"}, self.tmp).stdout
+            self.assertEqual("api/.git/hooks/pre-commit" in out, warned, out)
+
     def test_session_start(self):
         write(os.path.join(self.tmp, ".claude/memories/2026-12-20_1030-a.md"), "# Memory A\nbody\n")
         write(os.path.join(self.tmp, ".claude/WORKLOG.md"), "## 2026-12-19 10:00, T-1, did x\n")
@@ -385,7 +398,7 @@ class SessionTest(Base):
         self.assertEqual(d["memories"], ["2026-12-20_1030-a.md"])
 
     def test_disabled_still_snapshots(self):
-        write(os.path.join(self.tmp, ".claude/hooks/keel-hooks.json"),
+        write(os.path.join(self.tmp, ".claude/keel/hooks/keel-hooks.json"),
               '{"session_start": {"enabled": false}}')
         r = run_hook("session_start.py", self.payload("s2"), self.tmp)
         self.assertEqual((r.returncode, r.stdout), (0, ""))
@@ -458,7 +471,7 @@ class SessionDbTest(Base):
         init_repo(self.tmp)
         cfg = {"session_start": {"history_db": ".claude/data/history.db"},
                "stop_reminder": {"history_db": ".claude/data/history.db"}}
-        write(os.path.join(self.tmp, ".claude/hooks/keel-hooks.json"), json.dumps(cfg))
+        write(os.path.join(self.tmp, ".claude/keel/hooks/keel-hooks.json"), json.dumps(cfg))
 
     def save(self, kind, title, body="x"):
         subprocess.run([sys.executable, self.MEMDB, "--project", self.tmp, "save", "--kind", kind, "--title", title,

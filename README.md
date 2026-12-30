@@ -31,11 +31,14 @@ Generated (depending on your answers):
 │   ├── skills/                /start-task (plan mode), /finish-task, /sync-context, /view-history
 │   │                          + only if you pick them: curated skills from Matt Pocock, superpowers, frontend-design
 │   ├── THIRD-PARTY-NOTICES.md licence notices for the copied skills, if any
-│   ├── memdb/                 keel-memory: SQLite FTS5 index + MCP server + history viewer
-│   ├── codemap/               optional: function-level code map over graphify
-│   ├── hooks/                 .env guard, secret scan (gitleaks or built-in), SessionStart, ticket detection, Stop reminder
-│   ├── templates/ memories/ plans/ decisions/
-│   └── setup/                 answers.json, state.json (resume, upgrade, status)
+│   ├── memories/ plans/       work history as markdown (a database instead, if you choose that)
+│   ├── decisions/ docs/       only if you turn on ADRs or move loose documents there
+│   └── keel/                  everything keel needs for itself, in one folder:
+│       ├── hooks/             .env guard, secret scan (gitleaks or built-in), SessionStart, ticket detection, Stop reminder
+│       ├── memdb/             keel-memory: SQLite FTS5 index + MCP server + history viewer
+│       ├── codemap/           optional: function-level code map over graphify
+│       ├── templates/         memory and plan templates
+│       └── setup/             answers.json, state.json (resume, upgrade, status)
 └── <repo>/CLAUDE.md           per-repo commands and convention link
 ```
 
@@ -69,22 +72,22 @@ Generated (depending on your answers):
   | Strength | Reviewable in MRs, `git diff`, shared through git, cheap to search | Tidy `.claude/`, no file clutter, structured | Nothing extra that can break |
   | Limit | File count grows | Local only: the team sees it only via `export`; no hand edits; back the file up | Slower and costlier as history grows |
 
-  Search goes through the bundled `keel-memory` MCP server (stdio, stdlib only, no network), using a SQLite FTS5 index in `.claude/.cache/` that refreshes itself on every query. Accents are optional, so `thoi gian` finds `thời gian` and `diem` finds `điểm`. Secrets are redacted before anything is indexed or saved. Architecture decisions (`decisions/`) are always files. CLI: `python3 .claude/memdb/keel_memdb.py search <words> [--ticket X] [--since YYYY-MM-DD]`, plus `save` and `update`. Database mode adds `export` (markdown into `.claude/export/<timestamp>/`). When you switch to database mode, the existing files are imported (see the tidy rules above).
+  Search goes through the bundled `keel-memory` MCP server (stdio, stdlib only, no network), using a SQLite FTS5 index in `.claude/.cache/` that refreshes itself on every query. Accents are optional, so `thoi gian` finds `thời gian` and `diem` finds `điểm`. Secrets are redacted before anything is indexed or saved. Architecture decisions (`decisions/`) are always files. CLI: `python3 .claude/keel/memdb/keel_memdb.py search <words> [--ticket X] [--since YYYY-MM-DD]`, plus `save` and `update`. Database mode adds `export` (markdown into `.claude/export/<timestamp>/`). When you switch to database mode, the existing files are imported (see the tidy rules above).
 
-  **It works by itself, without questions.** The server and all its tools are approved in the project's `.claude/settings.json`, its tools are always loaded, and a prompt about something the project has dealt with before gets the matching history entries attached automatically (at most three titles, each once per session). One condition is outside keel's control: Claude Code ignores a project's allow rules until you trust that folder. Run `claude` in it once and choose "Yes, I trust this folder"; trusting a parent folder does not count. Setup and `/keel:setup-status` tell you when this is missing. To turn the automatic lookup off, set `"history_recall": {"enabled": false}` in `.claude/hooks/keel-hooks.json`.
+  **It works by itself, without questions.** The server and all its tools are approved in the project's `.claude/settings.json`, its tools are always loaded, and a prompt about something the project has dealt with before gets the matching history entries attached automatically (at most three titles, each once per session). One condition is outside keel's control: Claude Code ignores a project's allow rules until you trust that folder. Run `claude` in it once and choose "Yes, I trust this folder"; trusting a parent folder does not count. Setup and `/keel:setup-status` tell you when this is missing. To turn the automatic lookup off, set `"history_recall": {"enabled": false}` in `.claude/keel/hooks/keel-hooks.json`.
 
   Search never asks: the server is pre-approved in the project's `.claude/settings.json` and its tools are allowed, so it works as soon as you trust the folder.
 - **Optional code map: which function calls which.** Off unless you choose it. keel uses [graphify](https://github.com/Graphify-Labs/graphify) (Apache-2.0) to parse the code into a graph, and answers from it across every repository:
 
   ```
-  python3 .claude/codemap/codemap.py callers NAME [--depth N]   # also: callees NAME, def NAME, outline FILE, build, status
+  python3 .claude/keel/codemap/codemap.py callers NAME [--depth N]   # also: callees NAME, def NAME, outline FILE, build, status
   ```
 
   - A static graph misses calls it cannot resolve, such as Celery's `task.delay()`, decorators and names in strings. `callers` therefore always adds a text search and lists what only that search found separately.
   - It works on code only: no AI calls, no API key, nothing sent. Graphs live compressed in `.claude/.cache/codemap/`, never inside a repo, and refresh on the first lookup after the code changes.
   - `explorer`, `code-analyst`, `impact-analyst` and `debugger` use it instead of grepping a name. It saves tokens when it means fewer files are read; against a single grep the difference is small, so it suits larger or multi-repo projects.
   - Each person needs `graphify` (`uv tool install graphifyy==0.9.137`, about 200 MB); setup asks before installing it. Without it, lookups fall back to the text search. keel does not run `graphify install`, which edits `CLAUDE.md` and adds its own hooks.
-- **Browse the history yourself with `/view-history`.** It opens a local page over the database (or the files): type, ticket and date filters, accent-insensitive search with highlights, `"exact phrase"` and `-exclude`, sorting, formatted Markdown, related entries of the same ticket, and download of the filtered result. New entries appear while it is open. The page is read-only, listens on `127.0.0.1` behind a random address, and stops 15 minutes after you close it. `python3 .claude/memdb/keel_memdb.py ui --static history.html` writes the same page as one file with the data inside.
+- **Browse the history yourself with `/view-history`.** It opens a local page over the database (or the files): type, ticket and date filters, accent-insensitive search with highlights, `"exact phrase"` and `-exclude`, sorting, formatted Markdown, related entries of the same ticket, and download of the filtered result. New entries appear while it is open. The page is read-only, listens on `127.0.0.1` behind a random address, and stops 15 minutes after you close it. `python3 .claude/keel/memdb/keel_memdb.py ui --static history.html` writes the same page as one file with the data inside.
 - **Ticket-aware without commands.** When a prompt mentions a ticket id or link (Jira, GitLab, GitHub, Linear), a `UserPromptSubmit` hook injects related history from `keel-memory`, plus a pointer to the start-task flow. This happens once per ticket per session. Ticket prefixes are learned from git history, so `UTF-8` is never taken for a ticket. `/start-task` explores read-only, plans in real **plan mode** (approval via `ExitPlanMode`) and creates the branch only after approval.
 - **Curated skills from [mattpocock/skills](https://github.com/mattpocock/skills) (MIT).** These are skills, not agents. They are copied into `.claude/skills/` in groups you choose (none by default; take a group out later and its untouched copies are removed), and the upstream commit is pinned in `THIRD-PARTY-NOTICES.md`:
   - *Debug & TDD*: `diagnosing-bugs`, `tdd`.
@@ -107,7 +110,7 @@ Generated (depending on your answers):
 - **An update asks only what is new.** After a plugin update, `/keel:setup` keeps every earlier answer and asks only questions that did not exist before, or whose choices really changed. For the agents it offers just the new ones. Everything is asked again only after `/keel:setup-reset` or "Start over".
 - **Respects your edits.** Files are tracked by hash. If you edited a generated file and the template changed, you choose *keep mine*, *use new* or a *3-way merge*.
 - **Never touches user-level config.** Only files inside the project folder are written. Git identity is set with `--local` only.
-- **Security enforced by hooks, not just words.** A hook blocks the usual ways of reading `.env` values, including wildcards and recursive searches; key names stay available via `.claude/hooks/env-keys.sh`. This lowers the risk but is not a sandbox: scripts, shell variables or encoded commands can still get past it. Commits and pushes are scanned for secrets. `sudo`, push and MR/PR always ask.
+- **Security enforced by hooks, not just words.** A hook blocks the usual ways of reading `.env` values, including wildcards and recursive searches; key names stay available via `.claude/keel/hooks/env-keys.sh`. This lowers the risk but is not a sandbox: scripts, shell variables or encoded commands can still get past it. Commits and pushes are scanned for secrets. `sudo`, push and MR/PR always ask.
 - **Optional "no AI footprint" mode.** It turns off attribution, adds a rule against mentioning AI anywhere in the repo, and hides `.claude/` via `.git/info/exclude` instead of `.gitignore`.
 - **Specialist, cost-aware subagents.** haiku explores, opus plans once, sonnet does the specialist work, and the main session decides. Each detected stack gets its own engineer (`nestjs-engineer`, `django-engineer`, `nextjs-engineer`…). Its prompt combines a knowledge pack on that framework's production failure modes with this project's paths, commands, versions, libraries and conventions. The reviewer checks diffs against the same failure lists. The others are **opt-in**: setup asks about each one by area, recommends a few based on your project, and creates only those you pick:
 
@@ -139,7 +142,7 @@ claude plugin marketplace add nguyenlongnhat238/keel
 claude plugin install keel@keel
 ```
 
-To update: `/plugin marketplace update keel`, then run `/keel:setup` in each project: it goes straight to the new questions and shows the changed files.
+To update: `/plugin marketplace update keel`, then run `/keel:setup` in each project: it goes straight to the new questions and shows the changed files. A project set up with 0.12 or older also gets its keel folders moved into `.claude/keel/`; your own files stay where they are, and the whole step can be undone with `/keel:setup-reset --restore <timestamp>`. Teams that commit `.claude/` should update the plugin together: an older keel does not find the answers in the new place.
 
 ### Recommended model for setup: Opus, effort high
 

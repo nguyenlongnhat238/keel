@@ -12,7 +12,7 @@ TEMPLATES = PLUGIN_ROOT / "templates"
 QUESTIONS = PLUGIN_ROOT / "questions"
 PRESETS = PLUGIN_ROOT / "presets"
 
-SETUP_DIR = ".claude/setup"
+SETUP_DIR = ".claude/keel/setup"
 BACKUP_DIR = ".claude/.backup"
 WORKDATA = (".claude/memories", ".claude/plans", ".claude/WORKLOG.md", ".claude/settings.local.json", ".claude/data",
             ".claude/export")

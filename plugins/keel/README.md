@@ -19,7 +19,7 @@ Claude Code, Python 3.8+ (standard library only) and git. [gitleaks](https://git
 
 ## What it runs, reads and writes
 
-- **Runs:** a local Python helper and git. Your answers are saved in `.claude/setup/` as you go; generated files are written only after you confirm.
+- **Runs:** a local Python helper and git. Your answers are saved in `.claude/keel/setup/` as you go; generated files are written only after you confirm.
 - **Writes:** `.claude/`, `CLAUDE.md`, `.mcp.json` and git ignore entries in the project; with your approval also local git config, branches and a pre-commit hook. Changed files are first copied to `.claude/.backup/<timestamp>/`.
 - **Permissions:** merges allow, ask and deny rules into `.claude/settings.json` and keeps yours. Push, merge requests and `sudo` always ask.
 - **Hooks (project level):** env-file guard and secret scan before tool calls; optionally session summary, ticket and history lookup, and a worklog reminder.

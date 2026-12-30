@@ -27,7 +27,7 @@ Quan hệ giữa các repo: xem mục "Repository" trong `.claude/CONTEXT.md`.
 {{/if}}
 
 ## Bảo mật (bắt buộc)
-- **Không đọc giá trị trong `.env`**: chỉ xem tên key bằng `.claude/hooks/env-keys.sh <file>`. Hook chặn các cách đọc thông thường; đây là lớp giảm rủi ro, không phải sandbox, nên lệnh nào lọt qua hook thì vẫn không được dùng.
+- **Không đọc giá trị trong `.env`**: chỉ xem tên key bằng `.claude/keel/hooks/env-keys.sh <file>`. Hook chặn các cách đọc thông thường; đây là lớp giảm rủi ro, không phải sandbox, nên lệnh nào lọt qua hook thì vẫn không được dùng.
 - **Không commit/push secret**: hook quét secret trước `git commit`/`git push`. Nếu bị chặn thì dừng lại và báo người dùng, không tìm cách lách.
 - `sudo`, `git push`, tạo MR/PR: **luôn hỏi trước**.
 {{#if security.no_ai}}
@@ -84,10 +84,10 @@ Session chính tổng hợp kết quả, quyết định và báo cáo cho ngư�
 - Lịch sử lưu trong database local `.claude/data/history.db` (MCP `keel-memory`): lưu plan, memory, worklog bằng `memory_save`, sửa bằng `memory_update`, tìm bằng `memory_search`. Không tạo file trong `.claude/memories`/`.claude/plans`.
 {{else}}
 {{#if workflow.plans}}
-- Plan: `.claude/plans/YYYY-MM-DD_HHmm-<slug>.md` (template `.claude/templates/plan.md`)
+- Plan: `.claude/plans/YYYY-MM-DD_HHmm-<slug>.md` (template `.claude/keel/templates/plan.md`)
 {{/if}}
 {{#if workflow.memories}}
-- Memory (lịch sử thay đổi): `.claude/memories/YYYY-MM-DD_HHmm-<slug>.md` (template `.claude/templates/memory.md`)
+- Memory (lịch sử thay đổi): `.claude/memories/YYYY-MM-DD_HHmm-<slug>.md` (template `.claude/keel/templates/memory.md`)
 {{/if}}
 {{#if workflow.memdb}}
 - Ghi và tìm các mục trên bằng tool `memory_save`, `memory_update`, `memory_search` (MCP `keel-memory`), không cần hỏi.

@@ -11,13 +11,14 @@ allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" *), Read
 Arguments: `$ARGUMENTS`
 
 Run the helper as `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" --root "${CLAUDE_PROJECT_DIR}" <command>`; it prints JSON. If `${CLAUDE_PLUGIN_ROOT}` is not expanded, use `${CLAUDE_SKILL_DIR}/../../scripts/setupctl.py`.
-Talk in the language stored in `.claude/setup/answers.json` (`lang`) if present, otherwise in the user's language.
+Talk in the language stored in `.claude/keel/setup/answers.json` (`lang`; up to keel 0.12: `.claude/setup/`) if present, otherwise in the user's language.
 
 **Never delete anything without an explicit confirmation in this conversation. Never use `rm` yourself — only the helper deletes, after backing up.**
 
 ## Restore (`--restore [<ts>]`)
 1. Without a timestamp: `backups` and ask which one (AskUserQuestion, newest first, ≤4 options; Other for older).
 2. `restore <ts>` (dry run) → show the files that will be restored and the files that will be removed (files created by that apply).
+   A backup from before keel moved its files into `.claude/keel/` is refused with the name of the backup to restore first: tell the user, and restore both in that order if they agree.
 3. Confirm → `restore <ts> --yes` → report, including the automatic pre-restore backup path.
 
 ## Reset

@@ -5,18 +5,20 @@ repo=$(git rev-parse --show-toplevel) || exit 1
 dir=$repo
 project=""
 while [ "$dir" != "/" ]; do
-  if [ -f "$dir/.claude/hooks/secret_scan.py" ]; then project=$dir; break; fi
+  for d in .claude/keel/hooks .claude/hooks; do # the second one: projects set up before keel 0.13
+    if [ -f "$dir/$d/secret_scan.py" ]; then project=$dir; scan=$dir/$d/secret_scan.py; break 2; fi
+  done
   dir=$(dirname "$dir")
 done
 if [ -z "$project" ]; then
-  echo "pre-commit: .claude/hooks/secret_scan.py not found; skipping secret scan" >&2
+  echo "pre-commit: .claude/keel/hooks/secret_scan.py not found; skipping secret scan" >&2
   exit 0
 fi
 py=python3
 command -v python3 >/dev/null 2>&1 || py=python
 esc=$(printf '%s' "$repo" | sed 's/\\/\\\\/g; s/"/\\"/g')
 printf '{"tool_name":"Bash","tool_input":{"command":"git commit"},"cwd":"%s","session_id":"git-pre-commit"}' "$esc" \
-  | CLAUDE_PROJECT_DIR="$project" "$py" "$project/.claude/hooks/secret_scan.py"
+  | CLAUDE_PROJECT_DIR="$project" "$py" "$scan"
 status=$?
 if [ "$status" -ne 0 ]; then
   echo "pre-commit: commit blocked by secret scan (see above)." >&2

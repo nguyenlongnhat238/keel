@@ -68,7 +68,7 @@ def project_root():
     env = os.environ.get("CLAUDE_PROJECT_DIR")
     if env and Path(env, ".claude").is_dir():
         return Path(env)
-    return Path(__file__).resolve().parents[2]  # <root>/.claude/memdb/keel_memdb.py
+    return Path(__file__).resolve().parents[3]  # <root>/.claude/keel/memdb/keel_memdb.py
 
 
 def redact(text):
@@ -596,7 +596,7 @@ WRITE_TOOLS = [
     {"name": "memory_save",
      "description": "Save a new entry in the project's work history: a memory (what was done, why, result, "
                     "what remains) when a task or significant change is done, an approved plan, or a worklog line. "
-                    "Follow .claude/templates/memory.md / plan.md for the body. Secrets are redacted. Returns the id.",
+                    "Follow .claude/keel/templates/memory.md / plan.md for the body. Secrets are redacted. Returns the id.",
      "inputSchema": {"type": "object", "properties": {
          "kind": {"type": "string", "enum": SAVE_KINDS},
          "title": {"type": "string", "description": "Short title (worklog: the one-line summary)"},
@@ -713,7 +713,7 @@ def _viewer_data(root, static=False):
     import datetime as dt
     idx = Index(root)
     try:
-        answers = json.loads((Path(root) / ".claude/setup/answers.json").read_text(encoding="utf-8"))
+        answers = json.loads((Path(root) / ".claude/keel/setup/answers.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         answers = {}
     try:
@@ -817,7 +817,7 @@ def ui(root, words="", port=0, open_browser=True, idle=900):
 def store_mode(root):
     """For the command line; the MCP server is told with --store."""
     try:
-        v = json.loads((Path(root) / ".claude/setup/answers.json").read_text(encoding="utf-8"))["values"]
+        v = json.loads((Path(root) / ".claude/keel/setup/answers.json").read_text(encoding="utf-8"))["values"]
         return "files" if v.get("workflow.memory_store", "sqlite") != "db" else "db"
     except (OSError, ValueError, KeyError, AttributeError):
         return "db"

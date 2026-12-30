@@ -28,7 +28,7 @@ Limits:
 - Project history: `memory_search` / `memory_get` (keel-memory) need no permission. Look there first for the same symptom or an earlier fix; an old entry can be outdated, so check it against the code.
 {{/if}}
 - Remove all temporary logging and files before you report. Leave the working tree as you found it, apart from what you were asked to change.
-- Never read `.env` values; compare key names only (`.claude/hooks/env-keys.sh`). No destructive commands and nothing against production.
+- Never read `.env` values; compare key names only (`.claude/keel/hooks/env-keys.sh`). No destructive commands and nothing against production.
 - {{agent_guard}}
 - No retries, sleeps, wider timeouts or swallowed errors offered as a fix.
 - After three disproved hypotheses, step back: question the assumption they share and report where you stand.

@@ -31,7 +31,7 @@ from pathlib import Path
 
 VERSION = "1.0.0"
 TESTED_GRAPHIFY = "0.9.137"
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 CACHE = ".claude/.cache/codemap"
 SKIP_DIRS = {"node_modules", ".git", "vendor", "dist", "build", ".venv", "venv", "__pycache__", "target", ".next",
              ".nuxt", "coverage", ".claude", "graphify-out"}
@@ -49,7 +49,7 @@ MAX_GRAPH = 40
 # ---------------------------------------------------------------- repositories
 def repos(root):
     try:
-        cfg = json.loads((root / ".claude/hooks/keel-hooks.json").read_text(encoding="utf-8"))
+        cfg = json.loads((root / ".claude/keel/hooks/keel-hooks.json").read_text(encoding="utf-8"))
         paths = [p for p in cfg.get("repos") or [] if isinstance(p, str)]
     except (OSError, ValueError, AttributeError):
         paths = []

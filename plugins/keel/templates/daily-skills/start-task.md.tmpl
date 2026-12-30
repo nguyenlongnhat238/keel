@@ -46,9 +46,9 @@ Steps 1–4 are **read-only**: no edits, no branch, no commands that change anyt
 6. **After approval**:
 {{#if workflow.plans}}
 {{#if workflow.memdb}}
-   - Save the approved plan with `memory_save` (kind `plan`, ticket id, body following `.claude/templates/plan.md`) and keep the returned id.
+   - Save the approved plan with `memory_save` (kind `plan`, ticket id, body following `.claude/keel/templates/plan.md`) and keep the returned id.
 {{else}}
-   - Save the approved plan as `.claude/plans/$(date +%Y-%m-%d_%H%M)-<slug>.md` using `.claude/templates/plan.md`, with the ticket id in it.
+   - Save the approved plan as `.claude/plans/$(date +%Y-%m-%d_%H%M)-<slug>.md` using `.claude/keel/templates/plan.md`, with the ticket id in it.
 {{/if}}
 {{/if}}
    - Branch (per affected repo): show the commands, then run them after the user confirms:

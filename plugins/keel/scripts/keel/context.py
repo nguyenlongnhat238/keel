@@ -444,7 +444,7 @@ def build_context(scan, answers):
 
 
 def _codemap_ctx(vals, python):
-    cmd = f"{python} .claude/codemap/codemap.py"
+    cmd = f"{python} .claude/keel/codemap/codemap.py"
     return {
         "enabled": vals.get("agents.codemap") == "graphify",
         "cmd": cmd,
