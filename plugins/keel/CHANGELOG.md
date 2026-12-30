@@ -2,6 +2,11 @@
 
 `/keel:update` shows the sections newer than the installed version, and the notice at the start of a session shows the title of the newest one. Keep both short.
 
+## 0.14.0: a backlog in the project history
+- Work for later is saved with the history (database or files) as kind `backlog`, with a priority. Ask "what is left?", or see it at the start of a session and on `/view-history`.
+- A finished item becomes a memory: same entry, the result on top, the original request below.
+- An existing `.claude/backlog/` is searched too, and imported when the history is a database.
+
 ## 0.13.1: one command for updates, a new history page
 - `/keel:update` checks keel, graphify, gitleaks and imported skills, shows what changed and updates what you pick. graphify is tried on a sample after the update and goes back by itself if the code map stops working.
 - A notice at the start of a session when keel is behind, or when a project was set up with another version. At most once a day; choose it in the hooks question.
