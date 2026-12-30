@@ -37,7 +37,7 @@ Reply to the user in {{lang_name}}. Follow `.claude/GIT.md` and `.claude/rules/s
 {{#if workflow.memdb}}
    - Save a worklog entry with `memory_save` (kind `worklog`, title = summary, ticket, body = key points and MR/PR link).
 {{#if workflow.memories}}
-   - Save a memory with `memory_save` (kind `memory`, body following `.claude/keel/templates/memory.md`).
+   - Save a memory with `memory_save` (kind `memory`, body following `.claude/keel/templates/memory.md`, `keywords` = synonyms, the terms in every language the team uses, the symptom, file and class names).
 {{/if}}
 {{#if workflow.plans}}
    - Find the ticket's plan with `memory_search` (kind `plan`), then `memory_update` it: status done and its "Kết quả/Result" section.

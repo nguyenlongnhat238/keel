@@ -26,8 +26,8 @@ def find_tickets(prompt, prefixes):
     for r in LINK_RES:
         for m in r.finditer(prompt):
             links.append(m.group(0))
-            if not m.group(1).isdigit():
-                found.append(m.group(1))
+            # entries saved with a number carry it as GitHub and GitLab write it
+            found.append(m.group(1) if not m.group(1).isdigit() else ("!" if "/merge_requests/" in m.group(0) else "#") + m.group(1))
     for m in KEY_RE.finditer(prompt):
         key = m.group(0)
         if prefixes and m.group(1) not in prefixes:
@@ -85,16 +85,17 @@ def recall(project, cfg, prompt, sid):
 def history_grep(project, ticket, cfg, limit):
     out = []
     tc = cfg["ticket_context"]
+    whole = re.compile(r"(?<![\w-])%s(?!\d)" % re.escape(ticket))  # LMS-4 is not LMS-41
     for d in tc["history_dirs"]:
         root = os.path.join(project, d)
         for dp, _, files in os.walk(root):
             for fn in sorted(files, reverse=True):
                 p = os.path.join(dp, fn)
-                if fn.endswith(".md") and ticket in _read(p):
+                if fn.endswith(".md") and whole.search(_read(p)):
                     out.append(f"- {os.path.relpath(p, project)}")
     wl = os.path.join(project, tc["worklog"])
     for line in _read(wl).splitlines():
-        if line.startswith("## ") and ticket in line:
+        if line.startswith("## ") and whole.search(line):
             out.append(f"- {tc['worklog']}: {line[3:].strip()}")
     return out[-limit:]
 

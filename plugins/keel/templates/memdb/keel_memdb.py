@@ -15,8 +15,8 @@ Usage:
   keel_memdb.py search <words> [--kind K] [--ticket T] [--since YYYY-MM-DD] [--limit N]
   keel_memdb.py get <id>
   keel_memdb.py stats
-  keel_memdb.py save --kind memory|plan|worklog --title T [--tickets "A-1 B-2"] [--date "YYYY-MM-DD HH:mm"] < body
-  keel_memdb.py update <id> [--title T] [--append] < body
+  keel_memdb.py save --kind memory|plan|worklog --title T [--tickets "A-1 #2"] [--keywords "a, b"] [--date "YYYY-MM-DD HH:mm"] < body
+  keel_memdb.py update <id> [--title T] [--append] [--keywords "a, b"] < body
   keel_memdb.py ui [words] [--no-open]    browse and filter everything in the browser (127.0.0.1 only, read-only)
   keel_memdb.py ui --static FILE.html     the same page as one self-contained file with the data inside
   keel_memdb.py export [--out DIR]        write db entries as markdown (default .claude/export/<timestamp>/)
@@ -32,7 +32,7 @@ import sys
 import unicodedata
 from pathlib import Path
 
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 # FTS5 strips accents but "đ" is its own letter, so "diem" would never find "điểm": fold it ourselves
 FOLD = str.maketrans("đĐ", "dD")
 # words that say nothing about the topic; compared with their accents, so "đang" is dropped but "đăng" (nhập) is kept
@@ -46,7 +46,10 @@ cần muốn giúp tôi mình bạn em anh chị ơi nhé nha đi rồi vẫn c�
 từ đến để do vì bằng theo về hơn nữa thêm sửa xoá xóa làm viết tạo chạy xem kiểm tra lỗi phần việc cái chỗ file dự án
 hoặc hay chỉ rất quá lần bây giờ hiện tại tiếp tục
 """.split())
-SOURCES = [("memory", "memories"), ("plan", "plans"), ("decision", "decisions")]
+# folders in .claude/ and files such as WORKLOG.md, in the spellings people use
+SOURCES = {"memories": "memory", "memory": "memory", "plans": "plan", "plan": "plan", "decisions": "decision", "adr": "decision",
+           "adrs": "decision", "worklog": "worklog", "worklogs": "worklog"}
+TEXT = {".md", ".markdown", ".txt"}
 KINDS = ["memory", "plan", "decision", "worklog"]
 SAVE_KINDS = ["memory", "plan", "worklog"]  # decisions (ADRs) stay files: they are reviewed like code
 STORE_REL = ".claude/data/history.db"
@@ -54,8 +57,12 @@ MAX_SAVE = 200_000
 MAX_IMPORT = 2_000_000  # existing files may be longer than what an agent is allowed to save
 PAGE = 20_000  # characters memory_get returns per call
 MAX_BODY = 20_000_000  # WORKLOG grows forever; entries are split, so size is fine
-DATE_RE = re.compile(r"(20\d\d)[-_.]?(\d\d)[-_.]?(\d\d)")
+DATE_RE = re.compile(r"(20\d\d)[-_./]?(0[1-9]|1[0-2])[-_./]?(0[1-9]|[12]\d|3[01])")
+DMY_RE = re.compile(r"(?<!\d)(0?[1-9]|[12]\d|3[01])[/.-](0?[1-9]|1[0-2])[/.-](20\d\d)(?!\d)")  # 29/12/2026, day first
 TICKET_RE = re.compile(r"\b[A-Z][A-Z0-9]{1,9}-\d+\b")
+NUMBER_RE = re.compile(r"(?<![\w&#!])[#!]\d{1,7}\b")  # GitHub/GitLab #123, !45: only where a ticket is expected
+TICKET_LINE = re.compile(r"(?im)^[\s*_-]*tickets?[\s*_]*:(.*)$")
+KEYWORDS_LINE = re.compile(r"(?im)^[ \t*_-]*(?:keywords|tags|từ kho[áa]|từ khóa)[ \t*_]*:[ \t*_]*(.+)$")
 SECRET_RES = [re.compile(p) for p in (
     r"AKIA[0-9A-Z]{16}", r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----",
     r"gh[pousr]_[A-Za-z0-9]{36,}", r"github_pat_[A-Za-z0-9_]{22,}", r"glpat-[A-Za-z0-9_-]{20,}",
@@ -82,7 +89,43 @@ def find_date(*texts):
         m = DATE_RE.search(t or "")
         if m:
             return f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+        m = DMY_RE.search(t or "")
+        if m:
+            return f"{m.group(3)}-{int(m.group(2)):02d}-{int(m.group(1)):02d}"
     return None
+
+
+def ticket_ids(*fields, text=""):
+    """Ids in fields meant for tickets (LMS-41, #123, !45, any case) and LMS-41 style ids anywhere in the text."""
+    found = []
+    for f in [*fields, *TICKET_LINE.findall(text)]:
+        found += TICKET_RE.findall(str(f or "").upper()) + NUMBER_RE.findall(str(f or ""))
+    return list(dict.fromkeys(found + TICKET_RE.findall(text)))
+
+
+def add_keywords(body, keywords):
+    """One `Keywords:` line in the text itself, so that files, exports and the index all have it."""
+    if not isinstance(keywords, (list, tuple)):
+        keywords = re.split(r"[,;\n]", str(keywords or ""))
+    m = KEYWORDS_LINE.search(body)
+    words = (re.split(r"[,;]", m.group(1)) if m else []) + [re.sub(r"\s+", " ", str(k)) for k in keywords]
+    words = list({plain(w.strip()): w.strip() for w in reversed(words) if w.strip()}.values())[::-1]
+    if not keywords or not words:
+        return body
+    line = "Keywords: " + redact(", ".join(w[:80] for w in words[:40]))
+    return body[:m.start()] + line + body[m.end():] if m else body.rstrip() + "\n\n" + line
+
+
+def name_parts(word):
+    """QuizTimer -> quiz timer, parseHTML5 -> parse html5; "" for a plain word."""
+    parts = re.findall(r"[A-Z]+(?![a-z])\d*|[A-Z]?[a-z]+\d*|\d+", word)
+    return " ".join(parts).lower() if len(parts) > 1 else ""
+
+
+def index_extra(text):
+    """What the text means but does not spell out as separate words: its keywords line and the parts of code names."""
+    names = dict.fromkeys(name_parts(w) for w in dict.fromkeys(re.findall(r"[A-Za-z][A-Za-z0-9]{3,}", text)))
+    return " . ".join([k.translate(FOLD) for k in KEYWORDS_LINE.findall(text)] + [n for n in names if n])
 
 
 def doc_title(text, fallback):
@@ -103,7 +146,8 @@ def doc_title(text, fallback):
 
 def split_worklog(text):
     """[(heading, body)] of a worklog in any common shape: entries under "## ", or under the heading level that has dates."""
-    dated = {n: len(re.findall(r"(?m)^#{%d} .*20\d\d[-_./]?\d\d" % n, text)) for n in (1, 2, 3)}
+    dated = {n: sum(1 for h in re.findall(r"(?m)^#{%d} .*" % n, text) if re.search(r"20\d\d[-_./]?\d\d", h) or DMY_RE.search(h))
+             for n in (1, 2, 3)}
     level = 2 if dated[2] or not any(dated.values()) else max(dated, key=dated.get)
     parts = re.split(r"(?m)^(?=#{%d} )" % level, text)
     mark = "#" * level + " "
@@ -171,7 +215,7 @@ class Store:
                 if same:
                     self.c.execute("UPDATE entries SET src_sha=?, source=coalesce(source, ?) WHERE id=?", (sha, source, same[0]))
                     continue
-                tickets = " ".join(dict.fromkeys(TICKET_RE.findall(f"{e['title']}\n{e['body']}")))
+                tickets = " ".join(ticket_ids(e["title"], text=f"{e['title']}\n{e['body']}"))
                 self.c.execute("INSERT INTO entries(kind,title,date,tickets,body,created_at,updated_at,source,src_sha)"
                                " VALUES(?,?,?,?,?,?,?,?,?)",
                                (e["kind"], e["title"], e["date"], tickets, e["body"], now, now, source, sha))
@@ -196,17 +240,16 @@ class Store:
             return date.strip() if " " in date.strip() else date.strip() + now.strftime(" %H:%M")
         return now.strftime("%Y-%m-%d %H:%M")
 
-    def save(self, kind, title, body, tickets="", date=None):
+    def save(self, kind, title, body, tickets="", date=None, keywords=None):
         import time
         if kind not in SAVE_KINDS:
             raise ValueError(f"kind must be one of {SAVE_KINDS} (decisions/ADRs stay files)")
-        title, body = redact((title or "").strip()), redact(body or "")
+        title, body = redact((title or "").strip()), add_keywords(redact(body or ""), keywords)
         if not title:
             raise ValueError("title is required")
         if len(body) > MAX_SAVE:
             raise ValueError(f"body too long ({len(body)} chars, max {MAX_SAVE})")
-        found = TICKET_RE.findall((tickets or "").upper()) + TICKET_RE.findall(f"{title} {body[:2000]}")
-        tickets = " ".join(dict.fromkeys(found))
+        tickets = " ".join(ticket_ids(tickets, title, text=body[:2000]))
         stamp = self._stamp(date)
         if kind == "worklog":  # same shape as a WORKLOG.md heading
             title = f"{stamp}, {tickets.split()[0] if tickets else '—'}, {title}"
@@ -216,7 +259,7 @@ class Store:
         self.c.commit()
         return cur.lastrowid
 
-    def update(self, entry_id, body=None, title=None, append=False):
+    def update(self, entry_id, body=None, title=None, append=False, keywords=None):
         import time
         r = self.row(entry_id)
         if not r:
@@ -224,6 +267,7 @@ class Store:
         new_body = r["body"] or ""
         if body is not None:
             new_body = (new_body.rstrip() + "\n\n" + redact(body)) if append else redact(body)
+        new_body = add_keywords(new_body, keywords)
         if len(new_body) > MAX_SAVE:
             raise ValueError("body too long")
         self.c.execute("UPDATE entries SET body=?, title=?, updated_at=? WHERE id=?",
@@ -275,6 +319,57 @@ def topic_words(text, cap=40):
     return list(dict.fromkeys(plain(w) for w in words))[:cap]
 
 
+def query_terms(query, cap=24):
+    """The words of a search: [{word, at, exact: [forms], prefix}]. Question words are left out unless nothing else is there."""
+    query, terms, at = unicodedata.normalize("NFC", query or ""), {}, 0
+    tokens = re.findall(r"[A-Za-z][A-Za-z0-9]{1,9}-\d+\b|[^\W_]+", query)
+    topical = [w for w in tokens if w.lower() not in STOP and (len(w) > 1 or w.isdigit())]
+    for w in tokens:
+        at += 1
+        if topical and w not in topical:
+            continue
+        flat = plain(w).replace("-", " ")
+        parts, stem = name_parts(w), ""
+        if w.isascii() and w.isalpha() and len(w) >= 4:  # other forms of an English word; Vietnamese words have none
+            stem = re.sub(r"(?:(?<=[^s])s|es|ed|ing|ied|ies)$", "", flat)
+            stem = stem if len(stem) >= 4 else flat
+        terms.setdefault(flat, {"word": w, "at": at, "exact": [flat] + ([parts] if parts else []), "prefix": stem})
+    return list(terms.values())[:cap]
+
+
+def recency(date):
+    """1.0 to 1.15: between two equal matches the newer one is more often the one that still holds."""
+    import datetime as dt
+    try:
+        days = (dt.date.today() - dt.date(*map(int, date.split("-")))).days
+    except (AttributeError, TypeError, ValueError):
+        return 1.0
+    return 1 + 0.15 * 0.5 ** (max(0, days) / 180)
+
+
+def snippet(body, terms, size=240):
+    """The part of the text where most of the words are, with «» around them; the start when there are none."""
+    forms = [x for t in terms for x in t["exact"] + ([t["prefix"]] if t["prefix"] else [])]
+    lines = [ln.strip() for ln in body.splitlines() if ln.strip() and not re.match(r"^(---|\w+:$|#+$)", ln.strip())]
+    if not forms:
+        return re.sub(r"\s+", " ", " ".join(lines))[:size]
+    hits = [sum(1 for t in terms if any(x in p for x in t["exact"] + ([t["prefix"]] if t["prefix"] else [])))
+            for p in (plain(ln) + " " + name_parts(ln) for ln in lines)]
+    if not any(hits):
+        return re.sub(r"\s+", " ", " ".join(lines))[:size]
+    n = max(range(len(lines)), key=lambda i: (hits[i], -i) if i or not lines[0].startswith("#") else (hits[i] - 0.5, 0))
+    text = re.sub(r"\s+", " ", " ".join(lines[n:n + 4]))
+    marks = [m for m in re.finditer(r"[^\W_]+", text) if any(plain(m.group()) == x or t["prefix"] and plain(m.group()).startswith(t["prefix"])
+                                                             for t in terms for x in t["exact"])]
+    start = max(0, marks[0].start() - 80) if marks and marks[0].start() > size - 60 else 0
+    out, pos = [], start
+    for m in marks:
+        if m.start() >= start and m.end() <= start + size:
+            out += [text[pos:m.start()], "«", m.group(), "»"]
+            pos = m.end()
+    return ("…" if start else "") + "".join(out) + text[pos:start + size] + ("…" if len(text) > start + size else "")
+
+
 class FileStore:
     """memory_save / memory_update in 'files' mode. Writes markdown in the history folders and nowhere else: saving never
     replaces a file, and updating one first copies it to .claude/.backup/history/."""
@@ -283,29 +378,29 @@ class FileStore:
     def __init__(self, root):
         self.root, self.claude = Path(root), Path(root) / ".claude"
 
-    def save(self, kind, title, body, tickets="", date=None):
+    def save(self, kind, title, body, tickets="", date=None, keywords=None):
         if kind not in SAVE_KINDS:
             raise ValueError(f"kind must be one of {SAVE_KINDS} (write decisions/ADRs as files)")
-        title, body = re.sub(r"\s+", " ", redact(title or "")).strip(" #"), redact(body or "").strip()
+        title, body = re.sub(r"\s+", " ", redact(title or "")).strip(" #"), add_keywords(redact(body or "").strip(), keywords).strip()
         if not title:
             raise ValueError("title is required")
         if len(body) > MAX_SAVE:
             raise ValueError(f"body too long ({len(body)} chars, max {MAX_SAVE})")
-        found = list(dict.fromkeys(TICKET_RE.findall((tickets or "").upper()) + TICKET_RE.findall(title)))
+        found = ticket_ids(tickets, title)
         stamp = Store._stamp(date)
         if kind == "worklog":
             f = self.claude / "WORKLOG.md"
             old = f.read_text(encoding="utf-8", errors="replace") if f.is_file() else ""
             head = f"## {stamp}, {found[0] if found else '—'}, {title}"
             body = re.sub(r"(?m)^#{1,2} ", "### ", body)  # a "## " line would start another entry
-            more = "" if set(found[1:]) <= set(TICKET_RE.findall(body)) else "Tickets: " + " ".join(found) + "\n"
+            more = "" if set(found[1:]) <= set(ticket_ids(text=body)) else "Tickets: " + " ".join(found) + "\n"
             with open(f, "a", encoding="utf-8") as out:
                 out.write(("" if old else "# Worklog\n") + ("\n" if not old or old.endswith("\n") else "\n\n")
                           + head + "\n" + more + (body + "\n" if body else ""))
             return ".claude/WORKLOG.md"
         if not re.match(r"(---\n|# )", body):
             body = f"# {title}\n\n{body}"
-        if found and not set(found) <= set(TICKET_RE.findall(body)):
+        if found and not set(found) <= set(ticket_ids(text=body)):
             body += "\n\nTicket: " + " ".join(found)
         d = self.claude / self.DIRS[kind]
         d.mkdir(parents=True, exist_ok=True)
@@ -320,7 +415,7 @@ class FileStore:
             except FileExistsError:
                 n += 1
 
-    def update(self, rel, body=None, title=None, append=False):
+    def update(self, rel, body=None, title=None, append=False, keywords=None):
         import shutil
         import time
         f = (self.root / rel).resolve()
@@ -332,6 +427,8 @@ class FileStore:
         new = old
         if body is not None:
             new = (old.rstrip() + "\n\n" + redact(body).strip() if append else redact(body).strip()) + "\n"
+        if keywords:
+            new = add_keywords(new, keywords).rstrip() + "\n"
         title = re.sub(r"\s+", " ", redact(title or "")).strip(" #")
         if title:
             new, done = re.subn(r"(?m)^# .*$", lambda _: f"# {title}", new, count=1)
@@ -375,10 +472,11 @@ class Index:
         """)
         try:
             cols = [r[1] for r in self.c.execute("PRAGMA table_info(docs_fts)")]
-            if cols and "fold" not in cols:  # index from keel-memory 1.0: rebuild with the folded column
-                self.c.executescript("DROP TABLE docs_fts; DELETE FROM files; DELETE FROM docs;")
+            if cols and "extra" not in cols:  # index from before keel-memory 1.5: rebuild it from the files and the store
+                self.c.executescript("DROP TABLE IF EXISTS docs_vocab; DROP TABLE docs_fts; DELETE FROM files; DELETE FROM docs;")
             self.c.execute("CREATE VIRTUAL TABLE IF NOT EXISTS docs_fts USING fts5("
-                           "title, body, tickets, fold, tokenize='unicode61 remove_diacritics 2')")
+                           "title, body, tickets, fold, extra, tokenize='unicode61 remove_diacritics 2')")
+            self.c.execute("CREATE VIRTUAL TABLE IF NOT EXISTS docs_vocab USING fts5vocab(docs_fts, 'row')")
             self.fts = True
         except sqlite3.OperationalError:  # sqlite built without FTS5: fall back to LIKE
             self.fts = False
@@ -386,35 +484,34 @@ class Index:
     # ------------------------------------------------------------------ indexing
     def _wanted(self):
         out = {}
-        for kind, sub in SOURCES:
-            d = self.claude / sub
-            if d.is_dir():
-                for p in d.rglob("*.md"):
-                    if p.is_file() and p.name != ".gitkeep":
-                        out[p] = kind
-        wl = self.claude / "WORKLOG.md"
-        if wl.is_file():
-            out[wl] = "worklog"
+        for e in sorted(self.claude.iterdir()) if self.claude.is_dir() else []:
+            if e.is_dir() and not e.is_symlink() and e.name.lower() in SOURCES:
+                kind = SOURCES[e.name.lower()]
+                out.update({p: kind for p in e.rglob("*") if p.suffix.lower() in TEXT and p.is_file() and p.name != "0000-template.md"})
+            elif e.suffix.lower() in TEXT and e.is_file():
+                kind = SOURCES.get(re.sub(r"[-_ ]", "", e.stem.lower()))
+                if kind and kind != "decision":
+                    out[e] = kind
         return out
 
     def _entries(self, path, kind, text):
         rel = path.relative_to(self.root).as_posix()
         if kind == "worklog":
-            parts = re.split(r"(?m)^(?=## )", text)
-            for i, part in enumerate(p for p in parts if p.startswith("## ")):
-                head = part.splitlines()[0][3:].strip()
-                yield rel, i, head, find_date(head), part
-            return
+            entries = split_worklog(text)[1]
+            for i, (head, body) in enumerate(entries):
+                yield rel, i, head or "—", find_date(head, path.name), f"## {head}\n{body}\n"
+            if entries or not text.strip():
+                return
         title = doc_title(text, path.stem)
         yield rel, 0, title, find_date(path.name, text[:400]), text
 
     def _add(self, kind, rel, anchor, title, date, body, extra_tickets=""):
-        tickets = " ".join(dict.fromkeys(extra_tickets.split() + TICKET_RE.findall(title + "\n" + body)))
+        tickets = " ".join(dict.fromkeys(extra_tickets.split() + ticket_ids(title, text=title + "\n" + body)))
         cur = self.c.execute("INSERT INTO docs(kind,path,anchor,title,date,tickets,body) VALUES(?,?,?,?,?,?,?)",
                              (kind, rel, anchor, title, date, tickets, body))
         if self.fts:
-            self.c.execute("INSERT INTO docs_fts(rowid,title,body,tickets,fold) VALUES(?,?,?,?,?)",
-                           (cur.lastrowid, title, body, tickets, (title + "\n" + body).translate(FOLD)))
+            self.c.execute("INSERT INTO docs_fts(rowid,title,body,tickets,fold,extra) VALUES(?,?,?,?,?,?)",
+                           (cur.lastrowid, title, body, tickets, (title + "\n" + body).translate(FOLD), index_extra(title + "\n" + body)))
 
     def refresh(self, rebuild=False):
         if rebuild:
@@ -464,44 +561,106 @@ class Index:
 
     # ------------------------------------------------------------------ queries
     def search(self, query="", kind=None, ticket=None, since=None, until=None, limit=8):
-        self.refresh()
-        limit = max(1, min(int(limit or 8), 25))
+        return self.find(query, kind, ticket, since, until, limit)["hits"]
+
+    def _filter(self, kind, ticket, since, until):
         where, args = [], []
         if kind:
             where.append("d.kind=?")
             args.append(kind)
-        if ticket:
-            where.append("d.tickets LIKE ?")
-            args.append(f"%{ticket.upper()}%")
-        if since:
-            where.append("d.date>=?")
-            args.append(since)
-        if until:
-            where.append("d.date<=?")
-            args.append(until)
-        words = re.findall(r"[\w-]+", query or "", re.UNICODE)
-        rows = []
-        if words and self.fts:
-            for joiner in (" AND ", " OR "):  # all words first, then any word
-                match = joiner.join('"' + w.replace('"', "").translate(FOLD) + '"' for w in words)
-                sql = ("SELECT d.*, snippet(docs_fts, 1, '«', '»', '…', 14) AS snip FROM docs_fts "
-                       "JOIN docs d ON d.id = docs_fts.rowid WHERE docs_fts MATCH ?"
-                       + "".join(" AND " + w for w in where) + " ORDER BY bm25(docs_fts, 5.0, 1.0, 3.0, 1.0), d.date DESC LIMIT ?")
-                rows = list(self.c.execute(sql, [match] + args + [limit]))
-                if rows:
-                    break
-        elif words:
-            like = " AND ".join("(d.title LIKE ? OR d.body LIKE ? OR replace(replace(d.body,'đ','d'),'Đ','D') LIKE ?)"
-                                for _ in words)
-            sql = ("SELECT d.*, substr(d.body, 1, 160) AS snip FROM docs d WHERE " + like
-                   + "".join(" AND " + w for w in where) + " ORDER BY d.date DESC LIMIT ?")
-            rows = list(self.c.execute(sql, [x for w in words for x in (f"%{w}%", f"%{w}%", f"%{w.translate(FOLD)}%")] + args + [limit]))
-        else:
-            sql = ("SELECT d.*, substr(d.body, 1, 160) AS snip FROM docs d"
-                   + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY d.date DESC, d.id DESC LIMIT ?")
-            rows = list(self.c.execute(sql, args + [limit]))
-        return [{"id": r["id"], "kind": r["kind"], "date": r["date"], "tickets": r["tickets"], "path": r["path"],
-                 "title": r["title"], "snippet": re.sub(r"\s+", " ", r["snip"] or "")[:240]} for r in rows]
+        if ticket:  # whole ids: LMS-4 is not LMS-41; a bare number means #n or !n
+            t = str(ticket).strip().upper()
+            ids = [f"#{t}", f"!{t}"] if t.isdigit() else [t]
+            where.append("(" + " OR ".join("instr(' ' || upper(d.tickets) || ' ', ?) > 0" for _ in ids) + ")")
+            args += [f" {i} " for i in ids]
+        for op, day in ((">=", since), ("<=", until)):
+            if day:
+                if not re.match(r"^20\d\d(-\d\d(-\d\d)?)?$", str(day).strip()):
+                    raise ValueError(f"dates are YYYY-MM-DD (or YYYY-MM), not '{day}'")
+                where.append(f"d.date{op}?")
+                args.append(str(day).strip() + ("~" if op == "<=" else ""))  # until 2026-12 includes the whole month
+        return where, args
+
+    def find(self, query="", kind=None, ticket=None, since=None, until=None, limit=8):
+        """{"hits": [...], "total": n, "notes": [...]}, best first. An entry counts more the more of the words it has; words
+        also match their other forms (videos/video), the parts of code names, and a close spelling when nothing else does."""
+        self.refresh()
+        limit = max(1, min(int(limit or 8), 25))
+        where, args = self._filter(kind, ticket, since, until)
+        only = " WHERE " + " AND ".join(where) if where else ""
+        terms, notes = query_terms(query), []
+        if not terms:
+            rows = list(self.c.execute("SELECT d.* FROM docs d" + only + " ORDER BY d.date DESC, d.id DESC", args))
+            return {"hits": [self._hit(r, [], []) for r in rows[:limit]], "total": len(rows), "notes": notes}
+        scores, matched = self._score(terms, notes) if self.fts else self._score_like(terms)
+        if where:
+            allowed = {r[0] for r in self.c.execute("SELECT d.id FROM docs d" + only, args)}
+            outside = len(scores)
+            scores = {i: x for i, x in scores.items() if i in allowed}
+            if outside and not scores:
+                notes.append(f"{outside} entries match the words but not the filters: search again without kind, ticket or dates.")
+        dates = {r["id"]: r["date"] for r in self.c.execute("SELECT id, date FROM docs") if r["id"] in scores}
+        best = {i: len(matched[i]) for i in dates}
+        ranked = sorted(dates, key=lambda i: (scores[i] * (0.25 + 0.75 * (best[i] / len(terms)) ** 2) * recency(dates[i]),
+                                              dates[i] or ""), reverse=True)
+        if len(terms) > 1 and ranked:  # entries that share one common word with the question are noise next to a good match
+            ranked = [i for i in ranked if best[i] * 2 >= max(best.values())]
+            if max(best.values()) < len(terms):
+                notes.append("No entry has all the words; these come closest.")
+        hits = [self._hit(self.c.execute("SELECT * FROM docs WHERE id=?", (i,)).fetchone(), terms,
+                          [t["word"] for t in terms if t["word"] not in matched[i]]) for i in ranked[:limit]]
+        return {"hits": hits, "total": len(ranked), "notes": notes}
+
+    def _match(self, expr):
+        """{rowid: score}; a word in a title, a keywords line or a ticket field says more than one in the text."""
+        sql = "SELECT rowid, bm25(docs_fts, 5.0, 1.0, 5.0, 1.0, 4.0) FROM docs_fts WHERE docs_fts MATCH ?"
+        return {r[0]: max(0.05, -r[1]) for r in self.c.execute(sql, (expr,))}
+
+    def _score(self, terms, notes):
+        scores, matched, per = {}, {}, []
+        for t in terms:
+            found = self._match(" OR ".join(f'"{x}"' for x in t["exact"]))
+            if t["prefix"]:
+                for i, x in self._match(f'"{t["prefix"]}"*').items():
+                    found[i] = max(found.get(i, 0), 0.6 * x)
+            if not found:
+                close = self._close_words(t["exact"][0])
+                if close:
+                    found = {i: 0.5 * x for i, x in self._match(" OR ".join(f'"{x}"' for x in close)).items()}
+                    notes.append(f"'{t['word']}' is not in the history; searched for {', '.join(close)}.")
+            per.append(found)
+            for i, x in found.items():
+                scores[i] = scores.get(i, 0) + x
+                matched.setdefault(i, set()).add(t["word"])
+        for n, (a, b) in enumerate(zip(terms, terms[1:])):  # "đăng nhập", "rate limit": side by side is what was meant
+            if b["at"] == a["at"] + 1:
+                for i in self._match(f'"{a["exact"][0]} {b["exact"][0]}"'):
+                    scores[i] = scores.get(i, 0) + 0.7 * (per[n].get(i, 0) + per[n + 1].get(i, 0))
+        return scores, matched
+
+    def _close_words(self, word):
+        import difflib
+        if len(word) < 5 or not word.isascii() or not word.isalpha():
+            return []
+        vocab = [r[0] for r in self.c.execute("SELECT term FROM docs_vocab WHERE term >= ? AND term < ? AND length(term) BETWEEN ? AND ?",
+                                              (word[0], chr(ord(word[0]) + 1), len(word) - 2, len(word) + 2))]
+        return difflib.get_close_matches(word, vocab, 2, 0.8)
+
+    def _score_like(self, terms):
+        """SQLite without FTS5: plain substring search."""
+        scores, matched = {}, {}
+        for r in self.c.execute("SELECT id, title, body, tickets FROM docs"):
+            title, text = plain(r["title"]), plain(f"{r['title']}\n{r['body']}\n{r['tickets']}\n{index_extra(r['title'] + ' ' + r['body'])}")
+            for t in terms:
+                if any(x in text for x in t["exact"] + ([t["prefix"]] if t["prefix"] else [])):
+                    scores[r["id"]] = scores.get(r["id"], 0) + (3 if t["exact"][0] in title else 1)
+                    matched.setdefault(r["id"], set()).add(t["word"])
+        return scores, matched
+
+    @staticmethod
+    def _hit(r, terms, missing):
+        return {"id": r["id"], "kind": r["kind"], "date": r["date"], "tickets": r["tickets"], "path": r["path"], "title": r["title"],
+                "snippet": snippet(r["body"] or "", terms), "missing": missing}
 
     def related(self, text, limit=3):
         """Entries clearly about the same topic as a prompt; usually none. Used by the prompt hook, so it must stay quiet
@@ -575,14 +734,18 @@ class Index:
 TOOLS = [
     {"name": "memory_search",
      "description": "Search the project's work history (memories, plans, decisions, WORKLOG entries) before starting "
-                    "a task, when debugging, or to answer 'did we do/decide this before?'. Returns short hits with ids; "
-                    "use memory_get for the full text. Empty query lists the most recent entries.",
+                    "a task, when debugging, or to answer 'did we do/decide this before?'. Returns short hits with ids, best "
+                    "first; use memory_get for the full text. A whole question works, and so do code names (QuizTimer finds "
+                    "'quiz timer'). Entries may be written in another language than the question: add the terms in both "
+                    "languages plus the names of files, classes or error texts. 'without:' under a hit names the words it "
+                    "does not have. Nothing useful? Try other words before concluding that there is no history. "
+                    "Empty query lists the most recent entries.",
      "inputSchema": {"type": "object", "properties": {
-         "query": {"type": "string", "description": "Keywords (accents optional), e.g. 'quiz timer timezone'"},
+         "query": {"type": "string", "description": "Words or a question, accents optional, e.g. 'lệch múi giờ quiz timer timezone'"},
          "kind": {"type": "string", "enum": KINDS},
-         "ticket": {"type": "string", "description": "Ticket id, e.g. LMS-41"},
-         "since": {"type": "string", "description": "YYYY-MM-DD"},
-         "until": {"type": "string", "description": "YYYY-MM-DD"},
+         "ticket": {"type": "string", "description": "Whole ticket id, e.g. LMS-41, #123 or !45"},
+         "since": {"type": "string", "description": "YYYY-MM-DD or YYYY-MM"},
+         "until": {"type": "string", "description": "YYYY-MM-DD or YYYY-MM, included"},
          "limit": {"type": "integer", "minimum": 1, "maximum": 25}}}},
     {"name": "memory_get", "description": "Full text of one history entry found with memory_search.",
      "inputSchema": {"type": "object", "properties": {
@@ -596,12 +759,17 @@ WRITE_TOOLS = [
     {"name": "memory_save",
      "description": "Save a new entry in the project's work history: a memory (what was done, why, result, "
                     "what remains) when a task or significant change is done, an approved plan, or a worklog line. "
-                    "Follow .claude/keel/templates/memory.md / plan.md for the body. Secrets are redacted. Returns the id.",
+                    "Follow .claude/keel/templates/memory.md / plan.md for the body. Always give keywords: they are what later searches find it by. "
+                    "Secrets are redacted. Returns the id, and earlier entries on the same topic when there are any.",
      "inputSchema": {"type": "object", "properties": {
          "kind": {"type": "string", "enum": SAVE_KINDS},
-         "title": {"type": "string", "description": "Short title (worklog: the one-line summary)"},
+         "title": {"type": "string", "description": "What was done or decided, specific enough to recognise in a list: 'Fix quiz "
+                                                         "timer off by 7 hours (UTC)', not 'Fix bug' (worklog: the one-line summary)"},
          "body": {"type": "string", "description": "Markdown body"},
-         "tickets": {"type": "string", "description": "Ticket ids, space separated, e.g. LMS-41"},
+         "keywords": {"type": "array", "items": {"type": "string"}, "description": "5-15 words someone may search for later that the "
+                      "text does not say: synonyms, the same terms in the other languages the team uses (e.g. Vietnamese and English), the "
+                      "symptom as a user would put it, error texts, names of files, classes, tables"},
+         "tickets": {"type": "string", "description": "Ticket ids, space separated, e.g. LMS-41 or #123"},
          "date": {"type": "string", "description": "YYYY-MM-DD HH:mm, default now"}},
          "required": ["kind", "title", "body"]}},
     {"name": "memory_update",
@@ -609,7 +777,8 @@ WRITE_TOOLS = [
                     "append=true adds the body at the end instead of replacing it.",
      "inputSchema": {"type": "object", "properties": {
          "id": {"type": "string", "description": "What memory_save returned, or the path in memory_search results (db:<n> or a file path, not the [n] hit number)"},
-         "body": {"type": "string"}, "title": {"type": "string"}, "append": {"type": "boolean"}},
+         "body": {"type": "string"}, "title": {"type": "string"}, "append": {"type": "boolean"},
+         "keywords": {"type": "array", "items": {"type": "string"}, "description": "Added to the entry's keywords"}},
          "required": ["id"]}},
 ]
 INSTRUCTIONS = ("This project's work history (memories, plans, worklog) lives in markdown files under .claude. Search it with "
@@ -627,17 +796,32 @@ def _store_id(ref):
     return int(m.group(1))
 
 
-def _fmt_hits(hits):
+def _fmt_hits(found):
+    hits, notes = found["hits"], "".join(n + "\n" for n in found["notes"])
     if not hits:
-        return "No matching history."
-    return "\n".join(f"[{h['id']}] {h['kind']} · {h['date'] or '?'}{' · ' + h['tickets'] if h['tickets'] else ''} · "
-                     f"{h['path']}\n  {h['title']}\n  {h['snippet']}" for h in hits)
+        return ("No matching history.\n" + notes).strip()
+    more = found["total"] - len(hits)
+    return notes + "\n".join(f"[{h['id']}] {h['kind']} · {h['date'] or '?'}{' · ' + h['tickets'] if h['tickets'] else ''} · "
+                             f"{h['path']}\n  {h['title']}\n  {h['snippet']}" + (f"\n  without: {', '.join(h['missing'])}" if h["missing"] else "")
+                             for h in hits) + (f"\n({more} more; narrow the search or raise limit)" if more else "")
+
+
+def _earlier(idx, ref, args):
+    """Entries on the same topic as the one just saved, so that they can be continued instead of repeated."""
+    kw = args.get("keywords") or []
+    text = f"{args.get('title') or ''} {' '.join(map(str, kw)) if isinstance(kw, (list, tuple)) else kw}"
+    try:
+        hits = [h for h in idx.related(text, 4) if h["path"] != ref and h["kind"] != "worklog"][:3] if args.get("kind") != "worklog" else []
+    except sqlite3.Error:  # it is saved; this is only a hint
+        hits = []
+    return "" if not hits else ("\nEarlier entries on the same topic (to continue one, use memory_update instead of saving again):\n"
+                                + "\n".join(f"- {h['path']} · {h['date'] or '?'} · {h['title']}" for h in hits))
 
 
 def call_tool(idx, name, args, store_mode="files"):
     if name == "memory_search":
-        return _fmt_hits(idx.search(args.get("query", ""), args.get("kind"), args.get("ticket"),
-                                    args.get("since"), args.get("until"), args.get("limit", 8)))
+        return _fmt_hits(idx.find(args.get("query", ""), args.get("kind"), args.get("ticket"),
+                                  args.get("since"), args.get("until"), args.get("limit", 8)))
     if name == "memory_get":
         d = idx.get(args["id"], max(0, int(args.get("offset") or 0)))
         if not d:
@@ -647,18 +831,17 @@ def call_tool(idx, name, args, store_mode="files"):
     if name == "memory_stats":
         return json.dumps(idx.stats(), ensure_ascii=False)
     if name == "memory_save":
-        if store_mode != "db":
-            return "saved " + FileStore(idx.root).save(args.get("kind"), args.get("title"), args.get("body"),
-                                                       args.get("tickets", ""), args.get("date"))
-        new = Store(idx.root, create=True).save(args.get("kind"), args.get("title"), args.get("body"),
-                                                args.get("tickets", ""), args.get("date"))
-        return f"saved db:{new}"
+        store = Store(idx.root, create=True) if store_mode == "db" else FileStore(idx.root)
+        ref = store.save(args.get("kind"), args.get("title"), args.get("body"), args.get("tickets", ""), args.get("date"), args.get("keywords"))
+        ref = f"db:{ref}" if store_mode == "db" else ref
+        return f"saved {ref}" + _earlier(idx, ref, args)
     if name == "memory_update":
+        change = (args.get("body"), args.get("title"), bool(args.get("append")), args.get("keywords"))
         if store_mode != "db" and not str(args.get("id")).startswith("db:"):
-            FileStore(idx.root).update(str(args.get("id")), args.get("body"), args.get("title"), bool(args.get("append")))
+            FileStore(idx.root).update(str(args.get("id")), *change)
             return f"updated {args.get('id')}"
         sid = _store_id(args.get("id"))
-        Store(idx.root, create=True).update(sid, args.get("body"), args.get("title"), bool(args.get("append")))
+        Store(idx.root, create=True).update(sid, *change)
         return f"updated db:{sid}"
     raise ValueError(f"unknown tool {name}")
 
@@ -846,11 +1029,13 @@ def main(argv=None):
     sp.add_argument("--kind", choices=SAVE_KINDS, required=True)
     sp.add_argument("--title", required=True)
     sp.add_argument("--tickets", default="")
+    sp.add_argument("--keywords", default="", help="comma separated; words later searches may use")
     sp.add_argument("--date")
     sp = sub.add_parser("update")
     sp.add_argument("id")
     sp.add_argument("--title")
     sp.add_argument("--append", action="store_true")
+    sp.add_argument("--keywords", default="")
     sp = sub.add_parser("export")
     sp.add_argument("--out")
     sp = sub.add_parser("ui")
@@ -871,12 +1056,12 @@ def main(argv=None):
         return 0
     if a.cmd == "save":
         print(call_tool(Index(root), "memory_save", {"kind": a.kind, "title": a.title, "body": sys.stdin.read(),
-                                                     "tickets": a.tickets, "date": a.date}, store_mode(root)))
+                                                     "tickets": a.tickets, "date": a.date, "keywords": a.keywords}, store_mode(root)))
         return 0
     if a.cmd == "update":
         body = None if sys.stdin.isatty() else sys.stdin.read()
         print(call_tool(Index(root), "memory_update", {"id": a.id, "body": body or None, "title": a.title,
-                                                       "append": a.append}, store_mode(root)))
+                                                       "append": a.append, "keywords": a.keywords}, store_mode(root)))
         return 0
     if a.cmd == "export":
         st = Store(root)
@@ -889,7 +1074,7 @@ def main(argv=None):
     if a.cmd == "index":
         print(json.dumps({"changed": idx.refresh(rebuild=a.rebuild), **idx.stats()}, ensure_ascii=False))
     elif a.cmd == "search":
-        print(_fmt_hits(idx.search(" ".join(a.words), a.kind, a.ticket, a.since, a.until, a.limit)))
+        print(_fmt_hits(idx.find(" ".join(a.words), a.kind, a.ticket, a.since, a.until, a.limit)))
     elif a.cmd == "get":
         print(call_tool(idx, "memory_get", {"id": a.id, "offset": a.offset}))
     elif a.cmd == "stats":

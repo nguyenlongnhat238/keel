@@ -14,7 +14,8 @@
 - Khi hoàn thành một task hoặc một thay đổi đáng kể, lưu memory bằng `memory_save` (kind `memory`, body theo `.claude/keel/templates/memory.md`): đã làm gì, vì sao, kết quả, việc còn lại. Khác với auto-memory của Claude Code.
 {{/if}}
 - Sau mỗi task, lưu một entry worklog bằng `memory_save` (kind `worklog`, title = tóm tắt một dòng, ticket, 1–5 dòng chi tiết).
-- Thiếu MCP thì dùng CLI: `{{python}} .claude/keel/memdb/keel_memdb.py save --kind memory --title "…" --tickets "…" <<'EOF' … EOF`.
+- Để sau này tìm lại được: tiêu đề nói rõ việc đã làm ("Sửa đồng hồ quiz lệch 7 giờ do múi giờ", không phải "Sửa lỗi"), và luôn điền `keywords`: từ đồng nghĩa, cùng thuật ngữ bằng cả tiếng Việt lẫn tiếng Anh, triệu chứng theo lời người dùng, câu lỗi, tên file/class/bảng. Nếu kết quả lưu liệt kê entry cũ cùng chủ đề mà việc này chỉ là làm tiếp, dùng `memory_update` cho entry đó ở lần sau thay vì lưu thêm.
+- Thiếu MCP thì dùng CLI: `{{python}} .claude/keel/memdb/keel_memdb.py save --kind memory --title "…" --tickets "…" --keywords "…, …" <<'EOF' … EOF`.
 {{#if workflow.db}}
 - Database chỉ nằm ở máy local và đã gitignore. Muốn chia sẻ hoặc review lịch sử thì chạy `{{python}} .claude/keel/memdb/keel_memdb.py export` (ra markdown trong `.claude/export/<timestamp>/`).
 {{/if}}
@@ -29,7 +30,7 @@
 ## Memory
 - `.claude/memories/` chỉ chứa **lịch sử thay đổi khi làm việc** (đã làm gì, vì sao, kết quả, việc còn lại). Khác với auto-memory của Claude Code: memory của dự án **bắt buộc lưu ở đây**.
 - Tên file: `.claude/memories/YYYY-MM-DD_HHmm-<slug>.md`, theo template `.claude/keel/templates/memory.md`.
-- Ghi memory khi hoàn thành một task hoặc một thay đổi đáng kể.
+- Ghi memory khi hoàn thành một task hoặc một thay đổi đáng kể. Cuối file thêm dòng `Keywords: …` (từ đồng nghĩa, thuật ngữ Việt và Anh, câu lỗi, tên file/class) để sau này grep ra.
 {{/if}}
 
 ## Worklog
@@ -46,7 +47,7 @@
 {{#if workflow.memdb}}
 
 ## Tìm lại lịch sử (keel-memory)
-- Tự tìm, không hỏi người dùng trước: các tool này đã được cấp quyền sẵn. Trước khi bắt đầu task, khi gặp lỗi lạ hoặc khi người dùng nhắc tới việc cũ ("lần trước", "sao hồi đó…"): gọi `memory_search` (MCP `keel-memory`) theo ticket, từ khoá hoặc khoảng ngày; đọc chi tiết bằng `memory_get`. Khi prompt có dòng `[keel]` liệt kê lịch sử cùng chủ đề, đọc entry có ích trước khi làm. Chỉ đọc vài kết quả liên quan, không đọc tràn lan.
+- Tự tìm, không hỏi người dùng trước: các tool này đã được cấp quyền sẵn. Trước khi bắt đầu task, khi gặp lỗi lạ hoặc khi người dùng nhắc tới việc cũ ("lần trước", "sao hồi đó…"): gọi `memory_search` (MCP `keel-memory`) theo ticket, từ khoá hoặc khoảng ngày; đọc chi tiết bằng `memory_get`. Đưa cả từ tiếng Việt lẫn tiếng Anh và tên file/class liên quan vào `query`; dòng `without:` cho biết kết quả thiếu từ nào. Chưa thấy thì thử từ khác một lần nữa rồi mới kết luận là chưa có. Khi prompt có dòng `[keel]` liệt kê lịch sử cùng chủ đề, đọc entry có ích trước khi làm. Chỉ đọc vài kết quả liên quan, không đọc tràn lan.
 - Tự lưu, không hỏi "có muốn lưu không". Index tìm kiếm (`.claude/.cache/keel/`) tự cập nhật, kể cả khi file được sửa tay.
 - Người dùng xem toàn bộ lịch sử trên trình duyệt bằng `/view-history`.
 - Thiếu MCP thì dùng CLI: `{{python}} .claude/keel/memdb/keel_memdb.py search <từ khoá> [--ticket X] [--since YYYY-MM-DD]`.

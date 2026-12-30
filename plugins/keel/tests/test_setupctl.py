@@ -1221,7 +1221,9 @@ class MemDbTest(unittest.TestCase):
         c = self.root / ".claude"
         new = dict(kind="memory", title="Sửa điểm / danh", body="## Kết quả\nok password=hunter2xyz", tickets="lms-70", date="2026-12-01 09:05")
         self.assertEqual(call("memory_save", **new), (False, "saved .claude/memories/2026-12-01_0905-sua-diem-danh.md"))
-        self.assertEqual(call("memory_save", **new)[1], "saved .claude/memories/2026-12-01_0905-sua-diem-danh-2.md")
+        again = call("memory_save", **new)[1].splitlines()
+        self.assertEqual(again[0], "saved .claude/memories/2026-12-01_0905-sua-diem-danh-2.md")
+        self.assertIn(".claude/memories/2026-12-01_0905-sua-diem-danh.md", again[-1])     # points at the entry that is already there
         f = c / "memories/2026-12-01_0905-sua-diem-danh.md"
         self.assertEqual(f.read_text(), "# Sửa điểm / danh\n\n## Kết quả\nok [REDACTED]\n\nTicket: LMS-70\n")
         self.assertIn("sua-diem-danh.md", call("memory_search", ticket="LMS-70")[1])
@@ -1374,6 +1376,122 @@ class MemDbTest(unittest.TestCase):
 HOOKS = Path(__file__).resolve().parents[1] / "templates/hooks"
 
 
+
+class HistorySearchTest(unittest.TestCase):
+    """What a search has to find, and what saving does so that it can be found."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.c = self.tmp / ".claude"
+        self.c.mkdir()
+        sys.path.insert(0, str(MEMDB.parent))
+        self.addCleanup(sys.path.remove, str(MEMDB.parent))
+        import keel_memdb
+        self.m = keel_memdb
+
+    def add(self, rel, text):
+        p = self.c / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+
+    def sample(self):
+        self.add("memories/2026-03-02_0900-timer.md", "# Sửa đồng hồ bài quiz lệch múi giờ\nTicket: LMS-41\n`QuizTimer.tsx` dùng giờ máy khách, đổi sang UTC\n")
+        self.add("memories/2026-06-15_0900-lock.md", "# Migration 0042 locked the enrollment table\nTicket: LMS-4\nCREATE INDEX CONCURRENTLY\n")
+        self.add("memories/2026-05-06_0900-upload.md", "# Large video upload fails with 413\nTicket: #123\nNginx body size\n")
+        self.add("decisions/0001-db.md", "# Chọn PostgreSQL thay vì MySQL\nCần JSONB\n")
+        self.add("memories/2026-07-01_0900-other.md", "# Đổi màu nút\nTrang upload có nút mới, bảng table\n")
+
+    def names(self, *a, **k):
+        return [Path(h["path"]).stem.split("-")[-1] for h in self.m.Index(self.tmp).search(*a, **k)]
+
+    def test_whole_ticket_ids(self):
+        self.sample()
+        self.assertEqual(self.names(ticket="LMS-4"), ["lock"])                     # not LMS-41
+        self.assertEqual(self.names(ticket="lms-41"), ["timer"])
+        self.assertEqual((self.names(ticket="#123"), self.names(ticket="123"), self.names(ticket="12")), (["upload"], ["upload"], []))
+        self.assertEqual(self.names("lms-41")[0], "timer")
+
+    def test_words_as_people_write_them(self):
+        self.sample()
+        for query, first in (("quiz timer", "timer"), ("QuizTimer", "timer"), ("quiztimer", "timer"), ("lech mui gio", "timer"),
+                             ("why did we choose postgres", "db"), ("uploading videos", "upload"), ("sao hồi đó mình không chọn mysql", "db"),
+                             ("migrations locking enrollment", "lock"), ('"video" AND (upload* OR', "upload")):
+            self.assertEqual(self.names(query)[:1], [first], query)
+            idx = self.m.Index(self.tmp)
+            idx.fts = False                                                         # SQLite without FTS5
+            if "locking" not in query:
+                self.assertEqual(Path(idx.search(query)[0]["path"]).stem.split("-")[-1], first, "without FTS5: " + query)
+
+    def test_the_answer_says_how_good_it_is(self):
+        self.sample()
+        idx = self.m.Index(self.tmp)
+        def text(**a):
+            return self.m.call_tool(idx, "memory_search", a)
+        self.assertIn("without: redis", text(query="video upload redis"))
+        self.assertIn("No entry has all the words", text(query="video upload redis"))
+        self.assertNotIn("other.md", text(query="video upload nginx"))              # one shared common word is not a match
+        self.assertIn("'enrolment' is not in the history; searched for enrollment", text(query="enrolment"))
+        self.assertIn("match the words but not the filters", text(query="video", kind="plan"))
+        self.assertIn("4 more", text(limit=1))
+        self.assertIn("«upload»", text(query="uploads"))
+        self.assertEqual(text(query="kubernetes"), "No matching history.")
+        with self.assertRaises(ValueError):
+            text(since="last week")
+        self.assertEqual(self.names(until="2026-05"), ["upload", "timer"])          # the whole month counts
+
+    def test_other_spellings_of_history_files(self):
+        self.add("memory/2026-01-02-a.md", "# Alpha\n")
+        self.add("Plan/b.txt", "Beta\n")
+        self.add("worklogs/w.md", "# Nhật ký\n### 29/12/2026 gamma\n- x\n### 30/12/2026 delta\n")
+        self.add("plans/20260302100000-stamp.md", "# Zeta\n")
+        self.add("work-log.md", "epsilon, không có heading\n")
+        self.add("decisions/0000-template.md", "# Mẫu\n")
+        idx = self.m.Index(self.tmp)
+        got = {(h["kind"], h["date"]) for h in idx.search(limit=20)}
+        self.assertEqual(got, {("memory", "2026-01-02"), ("plan", None), ("plan", "2026-03-02"), ("worklog", "2026-12-29"), ("worklog", "2026-12-30"), ("worklog", None)})
+        self.assertEqual(idx.search("gamma")[0]["date"], "2026-12-29")
+
+    def test_keywords_are_part_of_the_entry_in_both_stores(self):
+        for mode in ("files", "db"):
+            root = self.tmp / mode
+            (root / ".claude").mkdir(parents=True)
+            idx = self.m.Index(root)
+            def call(name, **a):
+                return self.m.call_tool(idx, name, a, mode)
+            ref = call("memory_save", kind="memory", title="Teacher could see grades of other classes", body="Missing object permission.",
+                       tickets="#77", keywords=["phân quyền giáo viên", "xem điểm lớp khác", "password=hunter2xyz"]).split()[1]
+            self.assertIn(ref, call("memory_search", query="giáo viên xem được điểm lớp khác"), mode)
+            self.assertIn(ref, call("memory_search", ticket="#77"), mode)
+            body = call("memory_get", id=ref)
+            self.assertIn("Keywords: phân quyền giáo viên, xem điểm lớp khác, [REDACTED]", body)
+            call("memory_update", id=ref, keywords=["IDOR", "Phân quyền giáo viên"])
+            body = call("memory_get", id=ref)
+            self.assertEqual(body.count("Keywords:"), 1)
+            self.assertIn("IDOR", body)
+            self.assertIn("Missing object permission.", body)
+            self.assertIn(ref, call("memory_search", query="idor"), mode)
+            again = call("memory_save", kind="memory", title="Teacher could still see grades in the export", body="x", keywords="phân quyền, điểm")
+            self.assertIn(ref, again.split("\n", 1)[1], mode)                       # to be continued instead of repeated
+            self.assertNotIn("Earlier entries", call("memory_save", kind="memory", title="Đổi màu nút trang chủ", body="x"))
+            call("memory_save", kind="worklog", title="xong", body="- a", keywords=["zeta"])
+            self.assertIn("xong", call("memory_search", query="zeta"), mode)
+
+    def test_an_index_from_before_the_keywords_is_rebuilt(self):
+        import sqlite3
+        self.sample()
+        db = self.c / ".cache/keel/memory.db"
+        db.parent.mkdir(parents=True)
+        old = sqlite3.connect(str(db))
+        old.executescript("CREATE TABLE files(path TEXT PRIMARY KEY, mtime REAL, size INTEGER);"
+                          "CREATE TABLE docs(id INTEGER PRIMARY KEY, kind TEXT, path TEXT, anchor INTEGER, title TEXT, date TEXT, tickets TEXT, body TEXT);"
+                          "CREATE VIRTUAL TABLE docs_fts USING fts5(title, body, tickets, fold, tokenize='unicode61 remove_diacritics 2');")
+        p = self.c / "memories/2026-03-02_0900-timer.md"
+        old.execute("INSERT INTO files VALUES(?,?,?)", (".claude/memories/" + p.name, p.stat().st_mtime, p.stat().st_size))
+        old.commit()
+        old.close()
+        self.assertEqual(self.names("quiz timer")[0], "timer")
+
 class TicketContextTest(unittest.TestCase):
     """UserPromptSubmit hook: ticket id/link in a prompt -> related history + start-task pointer, once per session."""
 
@@ -1417,6 +1535,8 @@ class TicketContextTest(unittest.TestCase):
         self.assertIn("LMS-99", ctx)
         self.assertIn("No project history", ctx)
         self.assertIn("gitlab.example.com/g/p/-/issues/12", self.run_hook("https://gitlab.example.com/g/p/-/issues/12"))
+        (self.root / ".claude/memories/2026-11-05_1000-mr.md").write_text("# Nút tải về\nTicket: !45\n")
+        self.assertIn("Nút tải về", self.run_hook("xem https://gitlab.example.com/g/p/-/merge_requests/45", sid="mr"))
         self.assertIsNone(self.run_hook("convert to UTF-8 and SHA-256, ABC-12"))  # ABC is not a project prefix
         self.cfg.write_text(json.dumps({"lang": "en", "ticket_context": {"enabled": False}}))
         self.assertIsNone(self.run_hook("LMS-7", sid="s3"))

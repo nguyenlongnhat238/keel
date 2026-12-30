@@ -14,7 +14,8 @@
 - When a task or a significant change is completed, save a memory with `memory_save` (kind `memory`, body following `.claude/keel/templates/memory.md`): what was done, why, the result, remaining work. This differs from Claude Code's auto-memory.
 {{/if}}
 - After each task, save a worklog entry with `memory_save` (kind `worklog`, title = one-line summary, ticket, 1–5 lines of detail).
-- Without MCP, use the CLI: `{{python}} .claude/keel/memdb/keel_memdb.py save --kind memory --title "…" --tickets "…" <<'EOF' … EOF`.
+- Make it findable later: a title that says what was done ("Fix quiz timer off by 7 hours (time zone)", not "Fix bug"), and always fill `keywords`: synonyms, the same terms in the other language the team uses, the symptom in a user's words, error texts, names of files, classes, tables. When the save result lists earlier entries on the same topic and this work only continues one, use `memory_update` on that entry next time instead of saving another.
+- Without MCP, use the CLI: `{{python}} .claude/keel/memdb/keel_memdb.py save --kind memory --title "…" --tickets "…" --keywords "…, …" <<'EOF' … EOF`.
 {{#if workflow.db}}
 - The database is local and gitignored. To share or review history, run `{{python}} .claude/keel/memdb/keel_memdb.py export` (markdown in `.claude/export/<timestamp>/`).
 {{/if}}
@@ -29,7 +30,7 @@
 ## Memory
 - `.claude/memories/` holds only the **change history of the work** (what was done, why, the result, remaining work). This differs from Claude Code's auto-memory: project memory **must be saved here**.
 - File name: `.claude/memories/YYYY-MM-DD_HHmm-<slug>.md`, using the template `.claude/keel/templates/memory.md`.
-- Write a memory when a task or a significant change is completed.
+- Write a memory when a task or a significant change is completed. End the file with a line `Keywords: …` (synonyms, terms in the team's other language, error texts, file and class names) so that a later grep finds it.
 {{/if}}
 
 ## Worklog
@@ -46,7 +47,7 @@
 {{#if workflow.memdb}}
 
 ## Searching history (keel-memory)
-- Search on your own initiative, never ask the user first: these tools are pre-approved. Before starting a task, on an unfamiliar error, or when the user refers to earlier work ("last time", "why did we…"): call `memory_search` (MCP `keel-memory`) by ticket, keywords or date range; read details with `memory_get`. When a prompt comes with a `[keel]` list of history on the same topic, read the useful entries before starting. Read only the few relevant hits.
+- Search on your own initiative, never ask the user first: these tools are pre-approved. Before starting a task, on an unfamiliar error, or when the user refers to earlier work ("last time", "why did we…"): call `memory_search` (MCP `keel-memory`) by ticket, keywords or date range; read details with `memory_get`. Put the terms in every language the team uses and the names of files or classes in `query`; `without:` shows which words a hit lacks. Nothing found: try other words once more before concluding that there is no history. When a prompt comes with a `[keel]` list of history on the same topic, read the useful entries before starting. Read only the few relevant hits.
 - Save on your own initiative, do not ask whether to save. The search index (`.claude/.cache/keel/`) refreshes itself, also after manual edits.
 - The user can browse everything in the browser with `/view-history`.
 - Without MCP, use the CLI: `{{python}} .claude/keel/memdb/keel_memdb.py search <words> [--ticket X] [--since YYYY-MM-DD]`.
