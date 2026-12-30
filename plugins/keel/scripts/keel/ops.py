@@ -244,8 +244,9 @@ def build_settings(scan, ctx):
              "hooks": [{"type": "command", "command": _hook_cmd(ctx, "secret_scan.py"), "timeout": 60}]},
         ]
     }
-    if ctx["workflow"]["session_start"]:
-        hooks["SessionStart"] = [{"hooks": [{"type": "command", "command": _hook_cmd(ctx, "session_start.py")}]}]
+    start = [n for n in ("session_start", "update_notice") if ctx["workflow"][n]]
+    if start:
+        hooks["SessionStart"] = [{"hooks": [{"type": "command", "command": _hook_cmd(ctx, f"{n}.py")}]} for n in start]
     if ctx["workflow"]["ticket_context"] or ctx["workflow"]["memdb"]:  # memdb: also recalls history by topic
         hooks["UserPromptSubmit"] = [{"hooks": [{"type": "command", "command": _hook_cmd(ctx, "ticket_context.py"),
                                                  "timeout": 10}]}]
@@ -313,6 +314,7 @@ def build_hooks_config(scan, ctx):
                           "memories_dir": ".claude/memories", "history_db": hdb, "mcp_save": ctx["workflow"]["memdb"]},
         "ticket_context": {"enabled": ctx["workflow"]["ticket_context"], "prefixes": _ticket_prefixes(scan, ctx)},
         "history_recall": {"enabled": ctx["workflow"]["memdb"]},
+        "update_notice": {"enabled": ctx["workflow"]["update_notice"]},
     }
 
 
@@ -1184,7 +1186,7 @@ def restore(root, ts, dry_run=True):
     if not m:
         raise SystemExit(f"backup {ts} not found; available: {[b['ts'] for b in list_backups(root)]}")
     files = [os.path.relpath(p, bdir / "files") for p in (bdir / "files").rglob("*") if p.is_file()] if (bdir / "files").is_dir() else []
-    to_delete = m.get("created", []) if m.get("kind") in ("apply", "tidy") else []
+    to_delete = m.get("created", []) if m.get("kind") in ("apply", "tidy", "skills") else []
     new_setup = root / SETUP_DIR
     if f"{OLD_SETUP_DIR}/state.json" in files and new_setup.is_dir():
         at = load_state(root).get("layout_moved")

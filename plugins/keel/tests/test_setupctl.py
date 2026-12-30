@@ -2353,16 +2353,16 @@ class FactsAndGapsTest(unittest.TestCase):
         full_setup(self.root)
         self.assertEqual(ctl(self.root, "whats-new")["new_questions"], [])
         self.assertIsNone(ctl(self.root, "next-phase")["phase"])
-        # an older keel did not know Q2, offered no security-auditor, and its history question had other choices
+        # an older keel did not know Q2, offered no security-auditor, and its history and hooks questions had other choices
         self.forget(["Q2"], {"Q29f": ["security-auditor"]}, version="0.5.1")
         news = ctl(self.root, "whats-new")["new_questions"]
-        self.assertEqual([n["id"] for n in news], ["Q2", "Q28", "Q29f", "Q31b"])
+        self.assertEqual([n["id"] for n in news], ["Q2", "Q28", "Q29f", "Q31b", "Q33"])
         self.assertEqual(ctl(self.root, "next-phase")["phase"], "language")          # finished phases with news are found
         ask = next(b for b in ctl(self.root, "questions", "--phase", "agents")["batch"] if b["id"] == "Q29f")["ask"]
         self.assertEqual([o["label"] for o in ask["options"]], ["security-auditor (Khuyến nghị)", "Không bật"])
         ctl(self.root, "answer", "--phase", "agents", stdin='{"answers":{"Q29f":["security-auditor (Khuyến nghị)"]},"skip":["Q28"]}')
         ctl(self.root, "answer", "--phase", "language", stdin='{"skip":["Q2"]}')
-        ctl(self.root, "answer", "--phase", "workflow", stdin='{"skip":["Q31b"]}')
+        ctl(self.root, "answer", "--phase", "workflow", stdin='{"skip":["Q31b", "Q33"]}')
         self.assertEqual(ctl(self.root, "whats-new")["new_questions"], [])           # settled before anything is written
         self.reapply()
         self.assertEqual(self.agents(), self.CORE | {"test-engineer", "security-auditor"})   # the earlier choice stays
@@ -2374,7 +2374,7 @@ class FactsAndGapsTest(unittest.TestCase):
         full_setup(self.root)
         self.forget(options={"Q29f": ["security-auditor"]}, version="0.9.0")
         ctl(self.root, "answer", "--phase", "agents", stdin='{"answers":{"Q29f":["Không bật"]}}')
-        self.assertEqual(ctl(self.root, "whats-new")["new_questions"], [])
+        self.assertEqual([n["id"] for n in ctl(self.root, "whats-new")["new_questions"]], ["Q33"])   # only the hooks question, revised since 0.9
         self.reapply()
         self.assertEqual(self.agents(), self.CORE | {"test-engineer"})
 
@@ -2394,6 +2394,9 @@ class FactsAndGapsTest(unittest.TestCase):
 
 FAKE_GRAPHIFY = """#!%s
 import json, os, sys
+if "--version" in sys.argv:
+    print("graphify " + open(os.path.join(os.path.dirname(os.path.realpath(__file__)), "version")).read())
+    sys.exit()
 out = os.environ["GRAPHIFY_OUT"]
 with open(os.path.join(os.path.dirname(out), "calls.log"), "a") as f:
     f.write(json.dumps([sys.argv[1:], os.environ.get("GRAPHIFY_BACKEND")]) + "\\n")
@@ -2449,6 +2452,7 @@ class CodeMapTest(unittest.TestCase):
         g = self.bin / "graphify"
         g.write_text(FAKE_GRAPHIFY % sys.executable)
         g.chmod(0o755)
+        (self.bin / "version").write_text("0.9.1")
 
     def run_map(self, *args, code=0):
         env = dict(os.environ, HOME=str(self.tmp), PATH=f"{self.bin}{os.pathsep}/usr/bin{os.pathsep}/bin")
@@ -2493,6 +2497,11 @@ class CodeMapTest(unittest.TestCase):
         self.assertEqual(plain, "")                                        # a plain grep over the project stays readable
         self.assertEqual(subprocess.run(["git", "status", "--porcelain"], cwd=self.be, capture_output=True, text=True).stdout, "?? new.py\n")
         self.assertIn("be: up to date", self.run_map("status"))
+        (self.bin / "version").write_text("0.9.2")
+        self.run_map("build")
+        self.assertEqual([c[0][0] for c in self.calls()][-1], "extract")             # another graphify: from scratch, not mixed
+        self.run_map("build")
+        self.assertEqual([c[0][0] for c in self.calls()][-1], "update")
         (self.be / "BREAK").write_text("")
         out = self.run_map("callers", "helper")
         self.assertIn("graph not refreshed (boom) [be]", out)
@@ -2561,6 +2570,46 @@ class ViewerTest(unittest.TestCase):
         self.assertEqual([e["title"] for e in json.loads(data)["entries"]], ["A"])
         self.assertNotIn("innerHTML", html)
 
+    def docs(self):
+        code = "import json,sys; sys.path.insert(0, sys.argv[1]); import keel_memdb as m; print(json.dumps(m.documents(sys.argv[2])))"
+        r = subprocess.run([sys.executable, "-c", code, str(MEMDB.parent), str(self.root)], capture_output=True, text=True, check=True)
+        return {f["path"]: f for f in json.loads(r.stdout)}
+
+    def test_documents_are_the_projects_own_markdown(self):
+        outside = self.tmp / "outside.md"
+        outside.write_text("# Outside\n")
+        fake = "ghp_" + "a1B2" * 9
+        for f, t in {"CLAUDE.md": "# Root\n", "notes.md": "# Notes\n", ".claude/rules/git.md": "# Git rules\n", ".claude/WORKLOG.md": "## 2026-01-02\n- x\n",
+                     ".claude/skills/tdd/SKILL.md": "---\nname: tdd\ndescription: a long text\n---\n# Body\n", ".claude/plans/p.md": "# Plan\n",
+                     ".claude/.backup/1/CLAUDE.md": "# Old\n", ".claude/.cache/x.md": "x", ".claude/keel/templates/t.md": "x", ".claude/export/1/e.md": "x",
+                     ".claude/keel/hooks/keel-hooks.json": '{"repos": ["api", "../elsewhere"]}', "api/README.md": "# Api\ntoken " + fake + "\n",
+                     "api/docs/run.md": "# Run\n", "api/node_modules/x/README.md": "x", "api/private.md": "x", "api/.gitignore": "private.md\n",
+                     "api/big.md": "# Big\n" + "x" * 400000}.items():
+            (self.root / f).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / f).write_text(t)
+        (self.tmp / "elsewhere").mkdir()
+        (self.tmp / "elsewhere/secret.md").write_text("x")
+        (self.root / "api/link.md").symlink_to(outside)
+        sh("git", "init", "-q", cwd=self.root / "api")
+        docs = self.docs()
+        self.assertEqual(list(docs), ["CLAUDE.md", ".claude/rules/git.md", ".claude/skills/tdd/SKILL.md", "notes.md", "api/big.md", "api/README.md", "api/docs/run.md"])
+        self.assertEqual([docs[f]["group"] for f in ("CLAUDE.md", "notes.md", "api/README.md")], ["Claude", "p", "api"])
+        self.assertEqual(docs[".claude/skills/tdd/SKILL.md"]["title"], "tdd")
+        self.assertNotIn(fake, docs["api/README.md"]["body"])
+        self.assertTrue(docs["api/big.md"]["cut"] and len(docs["api/big.md"]["body"]) <= 300000)
+
+    def test_static_page_leaves_the_documents_out(self):
+        (self.root / "README.md").write_text("# Only on the server\n")
+        out = self.tmp / "h.html"
+        subprocess.run([sys.executable, str(MEMDB), "--project", str(self.root), "ui", "--static", str(out)], check=True, capture_output=True)
+        self.assertNotIn("Only on the server", out.read_text())
+
+    def test_page_loads_nothing_from_outside(self):
+        html = (MEMDB.parent / "viewer.html").read_text(encoding="utf-8")
+        self.assertIn("default-src 'none'", html)
+        found = re.findall(r"(?i)\b(?:src|srcset)=|<link\b|@import|\burl\(|insertAdjacentHTML|outerHTML|document\.write|\beval\(", html)
+        self.assertEqual(found, [])
+
     def test_server_is_private_and_stops(self):
         import http.client
         p = subprocess.Popen([sys.executable, str(MEMDB), "--project", str(self.root), "ui", "--no-open", "--idle", "3"],
@@ -2579,7 +2628,10 @@ class ViewerTest(unittest.TestCase):
             (self.root / ".claude/memories/b.md").write_text("# B\n")
             self.assertNotEqual(before, get(f"/{rest}api/stamp")[1])              # new entries show up live
             self.assertEqual(len(json.loads(get(f"/{rest}api/all")[1])["entries"]), 2)
-            for path, h in (("/", host), ("/wrong/api/all", host), ("/" + rest, "evil.example")):
+            (self.root / "README.md").write_text("# Readme\n")
+            self.assertEqual([f["path"] for f in json.loads(get(f"/{rest}api/docs")[1])["files"]], ["README.md"])
+            for path, h in (("/", host), ("/wrong/api/all", host), ("/wrong/api/docs", host), (f"/{rest}api/docs?f=/etc/passwd/..", "evil.example"),
+                            (f"/{rest}README.md", host), ("/" + rest, "evil.example")):
                 self.assertEqual(get(path, h)[0], 404)
             self.assertEqual(p.wait(timeout=15), 0)
         finally:
@@ -2632,6 +2684,162 @@ class SkillImportTest(unittest.TestCase):
         self.assertIn("skill-import kit@m --yes", acts["skill_import"]["commands"][0])
         self.assertNotIn("kit@m", (Path(plan["staging"]) / "files/.claude/settings.json").read_text())
 
+    def ctl(self, *args):
+        r = subprocess.run([sys.executable, str(SETUPCTL), "--root", str(self.root), *args], capture_output=True, text=True, env=self.env)
+        return json.loads(r.stdout) if r.returncode == 0 else r.stderr
+
+    def test_imported_skills_follow_their_source(self):
+        self.run_import("kit@m", "--yes")
+        src, mine = self.tmp / "cfg/plugins/marketplaces/m/kit/skills", self.root / ".claude/skills"
+        st = {s["name"]: s["status"] for s in self.ctl("skill-update", "kit@m")["skills"]}
+        self.assertEqual(st, {"a": "current", "b": "current"})
+        (src / "a/SKILL.md").write_text("---\nname: a\n---\nnew kit:b\n")
+        (src / "a/run.sh").unlink()
+        (src / "a/more.md").write_text("more\n")
+        (src / "b/SKILL.md").write_text("---\nname: b\n---\nnew\n")
+        (mine / "b/SKILL.md").write_text("edited by me")
+        dry = self.ctl("skill-update", "kit@m")
+        self.assertEqual({s["name"]: s["status"] for s in dry["skills"]}, {"a": "to update", "b": "edited here, kept"})
+        self.assertEqual(dry["skills"][0]["files"], ["SKILL.md", "more.md", "run.sh"])
+        self.assertTrue((mine / "a/run.sh").exists())
+        item = next(i for i in self.ctl("updates")["items"] if i["id"] == "skills:kit@m")
+        self.assertEqual((item["status"], item["update_with"]), ("update", "skill-update kit@m"))
+        res = self.ctl("skill-update", "kit@m", "--yes")
+        self.assertEqual(((mine / "a/SKILL.md").read_text(), (mine / "a/run.sh").exists()), ("---\nname: a\n---\nnew b\n", False))
+        self.assertEqual((mine / "b/SKILL.md").read_text(), "edited by me")
+        self.assertEqual(self.ctl("skill-update", "kit@m")["skills"][0]["status"], "current")
+        self.ctl("restore", res["backup"].rsplit("/", 1)[1], "--yes")
+        self.assertIn("use b", (mine / "a/SKILL.md").read_text())
+        self.assertEqual(((mine / "a/run.sh").exists(), (mine / "a/more.md").exists()), (True, False))
+        self.assertEqual(self.ctl("skill-update", "kit@m")["skills"][0]["status"], "to update")
+        self.assertIn("no skills were imported from x", self.ctl("skill-update", "x"))
+
+
+class UpdatesTest(unittest.TestCase):
+    """What /keel:update reports and does. The network and the installers are replaced."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.root = self.tmp / "p"
+        (self.root / ".claude/keel/codemap").mkdir(parents=True)
+        (self.root / ".claude/keel/setup").mkdir()
+        shutil.copy(HERE.parent / "templates/codemap/codemap.py", self.root / ".claude/keel/codemap/codemap.py")
+        (self.root / ".claude/keel/setup/state.json").write_text('{"template_version": "0.12.0", "phases": {}, "files": {}}')
+        (self.tmp / "cfg/plugins").mkdir(parents=True)
+        self.installed("0.13.0")
+        from keel import updates
+        self.u = updates
+        self.pages = {".claude-plugin/plugin.json": '{"version": "0.14.0"}',
+                      "CHANGELOG.md": "# C\n## 0.14.0: big\n- one\n- two\n## 0.13.0: old\n- three\n",
+                      "pypi.org/pypi/graphifyy/json": json.dumps({"info": {"version": "0.9.200"}, "releases": {"0.9.200": [{"upload_time": "2026-12-30T01:00:00"}]}}),
+                      "graphify/releases?per_page=40": json.dumps([{"tag_name": "v0.9.200", "published_at": "2026-12-30", "body": "Faster.\n\n### Security\n- **x** hole\n\n### Fix\n- y"},
+                                                                  {"tag_name": "v0.9.1", "body": "older"}])}
+        old, orig = dict(os.environ), updates._module
+        self.addCleanup(lambda: (os.environ.clear(), os.environ.update(old)))
+        self.addCleanup(setattr, updates, "_module", orig)
+        self.bin = self.tmp / "tools/graphifyy/bin"
+        self.bin.mkdir(parents=True)
+        os.environ.update(CLAUDE_CONFIG_DIR=str(self.tmp / "cfg"), HOME=str(self.tmp), PATH=f"{self.bin}:/usr/bin:/bin")
+
+        def module(rel, name):
+            mod = orig(rel, name)
+            if name == "keel_update_notice":
+                mod.get = self.get
+            return mod
+        updates._module = module
+
+    def get(self, url, limit=0):
+        for end, text in self.pages.items():
+            if url.endswith(end):
+                return text
+        raise OSError("HTTP Error 404: " + url)
+
+    def installed(self, version):
+        (self.tmp / "cfg/plugins/installed_plugins.json").write_text(json.dumps({"plugins": {"keel@mk": [{"scope": "user", "version": version}]}}))
+
+    def graphify(self, version="0.9.100", broken_from=None):
+        """A graphify whose version `uv tool install` changes; from `broken_from` on it finds no calls."""
+        (self.bin / "version").write_text(version)
+        g = self.bin / "graphify"
+        g.write_text(f"""#!{sys.executable}
+import json, os, sys
+v = open({str(self.bin / "version")!r}).read()
+if "--version" in sys.argv:
+    sys.exit(print("graphify", v))
+n = lambda i, label, f: dict(id=i, label=label, source_file=f, source_location="L1", file_type="code")
+nodes = [n("V", "View", "app.py"), n("p", ".post()", "app.py"), n("h", "helper()", "lib.py"), n("l", "leaf()", "lib.py"),
+         n("a", "added()", "lib.py"), n("d", "draw()", "ui.ts"), n("s", "size()", "ui.ts")]
+calls = [] if v == {broken_from!r} else [("p", "h"), ("h", "l"), ("a", "h"), ("d", "s")]
+links = [dict(source="V", target="p", relation="method")] + [dict(source=a, target=b, relation="calls") for a, b in calls]
+json.dump(dict(nodes=nodes, links=links), open(os.path.join(os.environ["GRAPHIFY_OUT"], "graph.json"), "w"))
+""")
+        g.chmod(0o755)
+        uv = self.bin / "uv"
+        uv.write_text(f"""#!/bin/sh
+echo "$@" >> {self.tmp}/uv.log
+case "$3" in *9.9.9) echo "no such version" >&2; exit 1;; esac
+printf %s "${{3##*==}}" > {self.bin}/version
+""")
+        uv.chmod(0o755)
+
+    def test_report(self):
+        self.graphify()
+        res = self.u.check(self.root)
+        it = {i["id"]: i for i in res["items"]}
+        self.assertEqual(res["updates"], ["keel", "project", "graphify"])
+        self.assertEqual([h["version"] for h in it["keel"]["highlights"]], ["0.14.0"])
+        self.assertEqual(it["keel"]["highlights"][0]["changes"], ["one", "two"])
+        self.assertEqual(it["keel"]["commands"], ["claude plugin marketplace update mk", "claude plugin update keel@mk --scope user"])
+        self.assertEqual((it["graphify"]["installed"], it["graphify"]["latest"], it["graphify"]["released"]), ("0.9.100", "0.9.200", "2026-12-30"))
+        self.assertEqual([(h["version"], h["security"]) for h in it["graphify"]["highlights"]], [("0.9.200", ["**x** hole"])])
+        self.assertIn("newer than the version keel is tested with", it["graphify"]["note"])
+        self.assertEqual(json.loads((self.root / ".claude/.cache/keel/updates.json").read_text())["keel"], "0.14.0")   # the notice knows it too
+
+    def test_a_source_that_does_not_answer(self):
+        self.graphify()
+        self.pages.pop("CHANGELOG.md")
+        self.pages.pop("pypi.org/pypi/graphifyy/json")
+        it = {i["id"]: i for i in self.u.check(self.root)["items"]}
+        self.assertEqual((it["keel"]["status"], it["keel"]["highlights"]), ("update", []))
+        self.assertEqual(it["graphify"]["status"], "unknown")                       # never reported as up to date
+        self.installed("0.14.0")
+        self.assertEqual({i["id"]: i["status"] for i in self.u.check(self.root)["items"]}["keel"], "current")
+
+    def test_graphify_update_is_tried_and_taken_back(self):
+        self.graphify(broken_from="0.9.200")
+        def run(v, **k):
+            return self.u.graphify_update(self.root, v, **k)
+        self.assertTrue(run("0.9.150")["dry_run"])
+        self.assertFalse((self.tmp / "uv.log").exists())
+        self.assertTrue(run("0.9.150", dry_run=False)["ok"])
+        res = run("0.9.200", dry_run=False)
+        self.assertEqual((res["ok"], res["restored"]), (False, "0.9.150"))
+        self.assertIn("calls missing from the graph", res["problem"])
+        self.assertEqual((self.bin / "version").read_text(), "0.9.150")
+        res = run("9.9.9", dry_run=False)
+        self.assertEqual((res["ok"], res["problem"], res["restored"]), (False, "no such version", "0.9.150"))
+        self.assertTrue(run("0.9.150", dry_run=False)["unchanged"])
+        for bad in ("1.0; id", "--force", "latest"):
+            with self.assertRaises(SystemExit):
+                run(bad, dry_run=False)
+        (self.bin.parent / "uv-receipt.toml").write_text('[tool]\nrequirements = [{ name = "graphifyy", extras = ["mcp"], specifier = "==0.9.1" }]\n')
+        self.assertEqual(run("0.9.160")["command"], "uv tool install graphifyy[mcp]==0.9.160")
+
+    def test_the_hook_is_a_choice_and_asked_after_an_update(self):
+        root = self.tmp / "q"
+        root.mkdir()
+        make_multi(root)
+        full_setup(root)
+        s = json.loads((root / ".claude/settings.json").read_text())
+        self.assertEqual([h["hooks"][0]["command"].rsplit("/", 1)[1].strip('"') for h in s["hooks"]["SessionStart"]], ["session_start.py", "update_notice.py"])
+        self.assertTrue((root / ".claude/keel/hooks/update_notice.py").is_file())
+        ans = root / ".claude/keel/setup/answers.json"
+        d = json.loads(ans.read_text())
+        d["values"]["workflow.hooks"] = ["session_start"]
+        d["asked"]["Q33"], d["answered_with"]["Q33"] = True, "0.13.0"
+        ans.write_text(json.dumps(d))
+        self.assertIn("Q33", [q["id"] for q in ctl(root, "whats-new")["new_questions"]])
 
 if __name__ == "__main__":
     unittest.main()

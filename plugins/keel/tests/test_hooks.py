@@ -521,5 +521,101 @@ class EnvKeysTest(Base):
         self.assertIn("not found", r.stderr)
 
 
+class UpdateNoticeTest(Base):
+    """The highlighted line at the start of a session. Tests never use the network: DISABLE_UPDATES is set."""
+
+    def setUp(self):
+        super().setUp()
+        self.cfg = os.path.join(self.tmp, "cfg")
+        self.p = os.path.join(self.tmp, "p")
+        self.cache = os.path.join(self.p, ".claude/.cache/keel/updates.json")
+        self.plugin("0.13.0")
+
+    def plugin(self, version, **entry):
+        plugins = {"keel@keel": [dict({"scope": "user", "version": version}, **entry)]} if version else {}
+        write(os.path.join(self.cfg, "plugins/installed_plugins.json"), json.dumps({"plugins": plugins}))
+
+    def found(self, **data):
+        write(self.cache, json.dumps(data))
+
+    def start(self, source="startup", **env):
+        r = run_hook("update_notice.py", {"source": source}, self.p, env_extra=dict(
+            {"CLAUDE_CONFIG_DIR": self.cfg, "DISABLE_UPDATES": "1", "HOME": self.tmp, "PATH": self.tmp + "/bin:/usr/bin:/bin"}, **env))
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        if not r.stdout:
+            return ""
+        out = json.loads(r.stdout)
+        self.assertEqual(list(out), ["systemMessage"])                      # for the user; Claude's context stays as it is
+        return out["systemMessage"]
+
+    def test_new_keel_once_a_day(self):
+        self.assertEqual(self.start(), "")
+        self.found(keel="0.14.0", title="shiny \x1b[31mthings\nand more")
+        self.assertEqual(self.start("resume"), "")
+        out = self.start()
+        self.assertIn("keel 0.14.0", out)
+        self.assertIn("you have 0.13.0: shiny [31mthings and more\n", out)   # no control characters from the network
+        self.assertIn("/keel:update", out)
+        self.assertEqual(self.start(), "")
+        self.found(keel="0.14.0", shown="2020-01-01")
+        self.assertIn("keel 0.14.0", self.start())
+        for v in ("0.13.0", "0.9.0", "evil; rm -rf", None, 5):
+            self.found(keel=v)
+            self.assertEqual(self.start(), "", v)
+
+    def test_project_and_plugin_of_different_age(self):
+        state = os.path.join(self.p, ".claude/keel/setup/state.json")
+        write(state, '{"template_version": "0.12.0"}')
+        out = self.start()
+        self.assertIn("keel 0.12.0", out)
+        self.assertIn("/keel:setup", out)
+        write(state, '{"template_version": "0.15.0"}')
+        self.found()
+        self.assertIn("yours is older (0.13.0)", self.start())
+        self.found()
+        self.plugin(None)                                                    # a teammate without the plugin
+        self.assertEqual(self.start(), "")
+        self.plugin("0.13.0", scope="project", projectPath="/somewhere/else")
+        self.assertEqual(self.start(), "")
+
+    def test_old_graphify_and_language(self):
+        write(os.path.join(self.p, ".claude/keel/codemap/codemap.py"), 'TESTED_GRAPHIFY = "0.9.138"\n')
+        write(os.path.join(self.p, ".claude/keel/hooks/keel-hooks.json"), '{"lang": "vi"}')
+        exe = os.path.join(self.tmp, "bin/graphify")
+        write(exe, "#!/bin/sh\necho graphify 0.9.100\n")
+        os.chmod(exe, 0o755)
+        self.assertIn("graphify 0.9.100 cũ hơn bản mà keel đã kiểm thử (0.9.138)", self.start())
+        write(exe, "#!/bin/sh\necho graphify 0.10.0\n")
+        self.found()
+        self.assertEqual(self.start(), "")
+
+    def test_the_look_is_daily_in_the_background_and_can_be_off(self):
+        import time
+        fake = os.path.join(self.tmp, "site")
+        write(os.path.join(fake, "sitecustomize.py"), "import urllib.request, io, os\n"
+              "def f(req, timeout=0):\n    open(os.environ['LOG'], 'a').write(req.full_url + ' ' + str(sorted(req.header_items())) + '\\n')\n"
+              "    return io.BytesIO(b'{\"version\": \"0.15.0\"}' if req.full_url.endswith('.json') else b'# C\\n## 0.15.0: new page\\n- a\\n')\n"
+              "urllib.request.urlopen = f\n")
+        log = os.path.join(self.tmp, "log")
+        env = {"DISABLE_UPDATES": "", "DISABLE_AUTOUPDATER": "", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "", "PYTHONPATH": fake, "LOG": log}
+        write(os.path.join(self.p, ".claude/keel/hooks/keel-hooks.json"), '{"update_notice": {"enabled": false}}')
+        self.start(**env)
+        write(os.path.join(self.p, ".claude/keel/hooks/keel-hooks.json"), "{}")
+        self.start(**dict(env, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1"))
+        time.sleep(0.5)
+        self.assertFalse(os.path.exists(log))
+        self.start(**env)
+        end = time.time() + 10
+        while time.time() < end and not os.path.exists(self.cache):
+            time.sleep(0.05)
+        with open(log) as f:
+            asked = f.read()
+        self.assertEqual(asked.count("https://raw.githubusercontent.com/nguyenlongnhat238/keel/"), 2)
+        self.assertNotIn(os.path.basename(self.tmp), asked)                  # nothing about the project in the request
+        self.assertIn("keel 0.15.0\x1b[0m is out, you have 0.13.0: new page", self.start(**env))
+        time.sleep(0.3)
+        with open(log) as f:
+            self.assertEqual(f.read(), asked)                                # not again within a day
+
 if __name__ == "__main__":
     unittest.main()

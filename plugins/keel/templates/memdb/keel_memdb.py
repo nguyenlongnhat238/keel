@@ -32,7 +32,7 @@ import sys
 import unicodedata
 from pathlib import Path
 
-VERSION = "1.5.0"
+VERSION = "1.6.0"
 # FTS5 strips accents but "đ" is its own letter, so "diem" would never find "điểm": fold it ourselves
 FOLD = str.maketrans("đĐ", "dD")
 # words that say nothing about the topic; compared with their accents, so "đang" is dropped but "đăng" (nhập) is kept
@@ -906,6 +906,82 @@ def _viewer_data(root, static=False):
         idx.c.close()
 
 
+DOC_SKIP = {"node_modules", "vendor", "dist", "build", "target", "coverage", "venv", "site-packages", "__pycache__"}
+DOC_LIMITS = (800, 300000, 8000000)  # files, bytes of one file, bytes in all
+
+
+def _md_files(root, folder):
+    """Markdown files of one folder: what git knows or would add; without git, a walk that stays out of the big folders."""
+    import subprocess
+    try:
+        r = subprocess.run(["git", "-C", str(folder), "ls-files", "-co", "--exclude-standard", "-z", "--", "*.md", "*.markdown"],
+                           capture_output=True, timeout=20)
+        names = r.stdout.decode("utf-8", "replace").split("\0") if r.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError):
+        names = None
+    if names is None:
+        names = []
+        for d, dirs, files in os.walk(str(folder)):
+            dirs[:] = [x for x in dirs if x not in DOC_SKIP and not x.startswith(".")]
+            names += [os.path.relpath(os.path.join(d, f), str(folder)) for f in files if f.lower().endswith((".md", ".markdown"))]
+    for n in names:
+        parts = Path(n).parts
+        if n and ".claude" not in parts and not DOC_SKIP & set(parts):
+            yield folder / n
+
+
+def _doc_heading(text):
+    """A skill or agent goes by its name; its description would be a paragraph in a list."""
+    fm = re.match(r"^---\n(.*?)\n---", text, re.S)
+    name = re.search(r"(?m)^name:[ \t]*(.+)$", fm.group(1)) if fm else None
+    return name.group(1).strip("'\" ") if name else doc_title(text[fm.end():] if fm else text, "")
+
+
+def documents(root):
+    """The project's own Markdown for the viewer: Claude's instructions first, then the files of each repository."""
+    root = Path(root)
+    base = root.resolve()
+    try:
+        repos = json.loads((root / ".claude/keel/hooks/keel-hooks.json").read_text(encoding="utf-8")).get("repos")
+    except (OSError, ValueError, AttributeError):
+        repos = None
+    repos = [r for r in repos or ["."] if isinstance(r, str)]
+    found = {}
+    for p in [root / "CLAUDE.md", root / "AGENTS.md"] + [root / r / "CLAUDE.md" for r in repos]:
+        found.setdefault(p, "Claude")
+    claude = root / ".claude"
+    skip = set(SOURCES) | {"keel", "data", "export", "worktrees", "hooks", "setup", "templates", "memdb", "codemap"}
+    for d, dirs, files in os.walk(str(claude)):
+        top = Path(d) == claude
+        dirs[:] = [x for x in dirs if not x.startswith(".") and not (top and x.lower() in skip)]
+        for f in files:
+            if f.lower().endswith((".md", ".markdown")) and not (top and re.sub(r"[-_ ]", "", Path(f).stem.lower()) in SOURCES):
+                found.setdefault(Path(d) / f, "Claude")
+    for p in sorted(root.glob("*.md")):
+        found.setdefault(p, root.resolve().name)
+    for r in repos:
+        for p in _md_files(root, root / r):
+            found.setdefault(root / os.path.normpath(os.path.relpath(p, root)), root.resolve().name if r in (".", "") else r)
+    out, total = [], 0
+    order = {g: i for i, g in enumerate(dict.fromkeys(found.values()))}
+    for p, group in sorted(found.items(), key=lambda x: (order[x[1]], len(x[0].parent.parts), x[0].as_posix().lower())):
+        try:
+            if p.is_symlink() or not p.is_file() or base not in p.resolve().parents:
+                continue
+            st = p.stat()
+            if len(out) >= DOC_LIMITS[0] or total >= DOC_LIMITS[2]:
+                break
+            with open(p, "rb") as f:
+                raw = f.read(DOC_LIMITS[1])
+        except OSError:
+            continue
+        total += len(raw)
+        body = redact(raw.decode("utf-8", "replace"))
+        out.append({"path": p.relative_to(root).as_posix(), "group": group, "title": _doc_heading(body) or p.stem, "body": body,
+                    "updated": st.st_mtime, "cut": st.st_size > len(raw)})
+    return out
+
+
 def _viewer_html():
     return (Path(__file__).resolve().parent / "viewer.html").read_text(encoding="utf-8")
 
@@ -957,6 +1033,8 @@ def ui(root, words="", port=0, open_browser=True, idle=900):
                         return self.reply(200, "text/html; charset=utf-8", _viewer_html().encode())
                     if what == "api/all":
                         return self.reply(200, "application/json", json.dumps(_viewer_data(root), ensure_ascii=False).encode())
+                    if what == "api/docs":
+                        return self.reply(200, "application/json", json.dumps({"files": documents(root)}, ensure_ascii=False).encode())
                     if what == "api/stamp":
                         idx = Index(root)
                         try:

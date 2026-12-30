@@ -88,8 +88,14 @@ Generated (depending on your answers):
   - A static graph misses calls it cannot resolve, such as Celery's `task.delay()`, decorators and names in strings. `callers` therefore always adds a text search and lists what only that search found separately.
   - It works on code only: no AI calls, no API key, nothing sent. Graphs live compressed in `.claude/.cache/codemap/`, never inside a repo, and refresh on the first lookup after the code changes.
   - `explorer`, `code-analyst`, `impact-analyst` and `debugger` use it instead of grepping a name. It saves tokens when it means fewer files are read; against a single grep the difference is small, so it suits larger or multi-repo projects.
-  - Each person needs `graphify` (`uv tool install graphifyy==0.9.137`, about 200 MB); setup asks before installing it. Without it, lookups fall back to the text search. keel does not run `graphify install`, which edits `CLAUDE.md` and adds its own hooks.
-- **Browse the history yourself with `/view-history`.** It opens a local page over the database (or the files): type, ticket and date filters, accent-insensitive search with highlights, `"exact phrase"` and `-exclude`, sorting, formatted Markdown, related entries of the same ticket, and download of the filtered result. New entries appear while it is open. The page is read-only, listens on `127.0.0.1` behind a random address, and stops 15 minutes after you close it. `python3 .claude/keel/memdb/keel_memdb.py ui --static history.html` writes the same page as one file with the data inside.
+  - Each person needs `graphify` (`uv tool install graphifyy==0.9.138`, about 200 MB); setup asks before installing it. Without it, lookups fall back to the text search. keel does not run `graphify install`, which edits `CLAUDE.md` and adds its own hooks.
+- **Browse the history yourself with `/view-history`.** It opens a local page over the database (or the files):
+  - *Overview*: entries per day over the last 12 months, open to-dos collected from plans and memories, and the tickets worked on last.
+  - *Reading*: an outline, details and keywords beside the text, code blocks with colours and a copy button, tables, callouts, to-do progress, links to entries of the same ticket and to entries that mention the same files.
+  - *Finding*: type, ticket and date filters, accent-insensitive search with highlights, `"exact phrase"` and `-exclude`, sorting, keyboard keys (press `?`), and download of the filtered result.
+  - *Documents tab*: the project's own Markdown, read-only: `CLAUDE.md`, what is in `.claude/` (rules, agents, skills, notes) and the `.md` files of each repository. Files git ignores, links to files outside the project and dependency folders are left out; secrets are masked; a file over 300 KB shows its beginning, and at most 800 files are listed.
+
+  New entries appear while it is open. The page listens on `127.0.0.1` behind a random address, loads nothing from the internet and stops 15 minutes after you close it. `python3 .claude/keel/memdb/keel_memdb.py ui --static history.html` writes the history, without the Documents tab, as one file with the data inside.
 - **Ticket-aware without commands.** When a prompt mentions a ticket id or link (Jira, GitLab, GitHub, Linear), a `UserPromptSubmit` hook injects related history from `keel-memory`, plus a pointer to the start-task flow. This happens once per ticket per session. Ticket prefixes are learned from git history, so `UTF-8` is never taken for a ticket. `/start-task` explores read-only, plans in real **plan mode** (approval via `ExitPlanMode`) and creates the branch only after approval.
 - **Curated skills from [mattpocock/skills](https://github.com/mattpocock/skills) (MIT).** These are skills, not agents. They are copied into `.claude/skills/` in groups you choose (none by default; take a group out later and its untouched copies are removed), and the upstream commit is pinned in `THIRD-PARTY-NOTICES.md`:
   - *Debug & TDD*: `diagnosing-bugs`, `tdd`.
@@ -144,15 +150,35 @@ claude plugin marketplace add nguyenlongnhat238/keel
 claude plugin install keel@keel
 ```
 
-To update: `/plugin marketplace update keel`, then run `/keel:setup` in each project: it goes straight to the new questions and shows the changed files. A project set up with 0.12 or older also gets its keel folders moved into `.claude/keel/`; your own files stay where they are, and the whole step can be undone with `/keel:setup-reset --restore <timestamp>`. Teams that commit `.claude/` should update the plugin together: an older keel does not find the answers in the new place.
+### Update
 
-### Recommended model for setup: Opus, effort high
+```
+/keel:update            # shows what is new and updates what you pick
+/keel:update check      # only shows it
+```
 
-Setup reads your source docs, compares a previous setup and drafts `CONTEXT.md`, `ARCHITECTURE.md` and conventions from the code. That is analysis work, so run it with **Opus at high effort**:
+It covers keel itself, `graphify`, `gitleaks` and the skills you imported from other plugins, with what changed in each. An update of `graphify` is tried on a small sample first and goes back to the old version if the code map no longer works with it. The skills bundled with keel are updated by a new keel version.
+
+Without the command (from a version before 0.13.1, which does not have it), run both lines in a shell, then `/reload-plugins` in an open session. The first line alone only refreshes the list of versions:
+
+```bash
+claude plugin marketplace update keel
+claude plugin update keel@keel
+```
+
+After a new keel version, run `/keel:setup` in each project: it goes straight to the new questions and shows the changed files. A project set up with 0.12 or older also gets its keel folders moved into `.claude/keel/`; your own files stay where they are, and the whole step can be undone with `/keel:setup-reset --restore <timestamp>`. Teams that commit `.claude/` should update the plugin together: an older keel does not find the answers in the new place.
+
+**Notice of a new version.** If you keep *Update notice* in the hooks question, a line appears at the start of a session when a newer keel exists, with its headline, or when the project was set up with another version. You see it, Claude does not, so it costs no tokens. For this it reads two public files of this repository on GitHub, in the background and at most once a day; nothing about you or the project is sent. Turn it off with `"update_notice": {"enabled": false}` in `.claude/keel/hooks/keel-hooks.json`; `DISABLE_AUTOUPDATER` and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` stop the download too.
+
+### Recommended model for setup: Opus 5.6, effort high
+
+Setup reads your source docs, compares a previous setup and drafts `CONTEXT.md`, `ARCHITECTURE.md` and conventions from the code. That is analysis work, so run it with **Opus 5.6 at high effort**:
 
 ```bash
 claude --model opus --effort high        # then: /keel:setup
 ```
+
+`opus` stands for the newest Opus your account offers; `/model` shows which one that is, and `--model claude-opus-5-6` asks for exactly this one. The subagents keel creates use the same short names (`haiku`, `sonnet`, `opus`), so they move to newer models without a change in your project.
 
 Or switch inside an open session with `/model opus` and `/effort high` before running `/keel:setup`. Once setup is done, switch back to your everyday model; the generated subagents already route work to haiku/sonnet/opus.
 
@@ -180,11 +206,13 @@ Every command prints JSON.
 
 ```
 plugins/keel/
-├── skills/            setup, setup-status, setup-reset (+ per-phase drafting guides)
+├── skills/            setup, setup-status, setup-reset, update (+ per-phase drafting guides)
 ├── scripts/           setupctl.py + keel/ package
 ├── questions/         bank.json
 ├── templates/         core/{en,vi}, agents, daily-skills, hooks, stacks/*.json, manifest.json
-└── tests/             unittest suites (setup lifecycle + hooks)
+├── tests/             unittest suites (setup lifecycle + hooks)
+└── CHANGELOG.md       what /keel:update and the notice show
+tools/vendor.py        maintainers: compare and refresh the bundled skills
 ```
 
 Stack detection covers Django, FastAPI, Flask, NestJS, Express, Next.js, React and Vue (Vite), Spring Boot, .NET, Go, Laravel, Flutter and generic Node/Python. Each stack is a plain JSON file in `templates/stacks/` that lists its generators per package manager, runtime and framework versions, suggested libraries, the packages behind every choice, and the folders of each structure. Adding a stack needs no code.
@@ -195,7 +223,10 @@ Stack detection covers Django, FastAPI, Flask, NestJS, Express, Next.js, React a
 claude --plugin-dir plugins/keel                       # load for one session
 python3 -m unittest discover -s plugins/keel/tests -v
 claude plugin validate plugins/keel
+python3 tools/vendor.py check                          # do the bundled skills have a newer upstream?
 ```
+
+A release needs three things: the new number in `plugin.json` and in `templates/manifest.json`, and a section `## x.y.z: headline` at the top of `plugins/keel/CHANGELOG.md`. After a change to the graphify version in `codemap.py`, compare the answers of the old and the new one on a real repository.
 
 ## License
 

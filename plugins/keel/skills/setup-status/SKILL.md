@@ -13,7 +13,7 @@ Answer in the language stored in `.claude/keel/setup/answers.json` (`lang`; up t
 If `initialized` is false: say that no setup exists here and suggest `/keel:setup`.
 
 Otherwise present, compactly:
-1. **Version**: plugin version vs the template version used; if `upgrade_available`, run `whats-new` as well and say how many new questions `/keel:setup` would ask (it keeps all earlier answers).
+1. **Version**: plugin version vs the template version used; if `upgrade_available`, run `whats-new` as well and say how many new questions `/keel:setup` would ask (it keeps all earlier answers). This compares only what is on this computer; for newer versions of keel, graphify or imported skills name `/keel:update`.
    If `folder_trusted` is false, warn first: Claude Code ignores this project's allow rules, so `keel-memory` and other pre-approved commands still ask. The user fixes it by running `claude` in a terminal in this folder once and choosing "Yes, I trust this folder" (trusting a parent folder does not count).
 2. **Phases**: a table `phase | status` (done / partial / pending / deferred). Deferred and pending phases → `/keel:setup` → Continue.
 3. **Files**: a table `file | status | phase | from answers (keys)`; group `ok` files in one line when there are many. Explain statuses: `modified` = edited by the user (setup will offer keep/new/merge next time), `missing` = deleted (setup will recreate it), `kept-user-version` = the user chose to keep their version, `workdata` = created once and never touched again.

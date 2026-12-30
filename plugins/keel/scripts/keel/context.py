@@ -427,6 +427,7 @@ def build_context(scan, answers):
             "session_start": "session_start" in hooks,
             "stop_reminder": "stop_reminder" in hooks,
             "ticket_context": "ticket_context" in hooks,
+            "update_notice": "update_notice" in hooks,
         },
         "conventions": {
             "common": vals.get("conventions.common"),

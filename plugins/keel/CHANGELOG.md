@@ -1,0 +1,18 @@
+# Changelog
+
+`/keel:update` shows the sections newer than the installed version, and the notice at the start of a session shows the title of the newest one. Keep both short.
+
+## 0.13.1: one command for updates, a new history page
+- `/keel:update` checks keel, graphify, gitleaks and imported skills, shows what changed and updates what you pick. graphify is tried on a sample after the update and goes back by itself if the code map stops working.
+- A notice at the start of a session when keel is behind, or when a project was set up with another version. At most once a day; choose it in the hooks question.
+- `/view-history` is redesigned: overview with activity and open to-dos, outline, details, code blocks with colours, and a Documents tab for the project's own Markdown files.
+- graphify 0.9.138 is the tested version, and the code map is rebuilt when the graphify version changes.
+- Bundled skills refreshed: `domain-modeling`, `improve-codebase-architecture`, `systematic-debugging`.
+
+## 0.13.0: one folder for keel, better history search
+- keel's own files live in `.claude/keel/` only; `/keel:setup` moves an older project there.
+- Third-party skills are copied only when you pick them, and removed when you take them out.
+- History search takes whole questions, code names, whole ticket ids and close spellings; entries are saved with keywords.
+
+## 0.12.0: permissions and git strategy per repository
+- `docker exec` is left to you, and one repository can follow its own branching strategy.

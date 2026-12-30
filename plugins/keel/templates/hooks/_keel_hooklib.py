@@ -29,6 +29,7 @@ DEFAULTS = {
                        "history_dirs": [".claude/memories", ".claude/plans", ".claude/decisions"],
                        "worklog": ".claude/WORKLOG.md"},
     "history_recall": {"enabled": False, "max_hits": 3},
+    "update_notice": {"enabled": True},
 }
 
 MESSAGES = {
@@ -98,6 +99,22 @@ MESSAGES = {
         "vi": ("Code đã thay đổi trong session này nhưng chưa lưu gì vào lịch sử dự án. Hãy lưu một entry worklog "
                "và một memory bằng tool memory_save của keel-memory (kind \"worklog\" và \"memory\", body theo "
                ".claude/keel/templates/memory.md), hoặc nói ngắn gọn với user lý do không làm."),
+    },
+    "up_keel": {
+        "en": "\033[1mkeel {new}\033[0m is out, you have {old}{title}\n    → run \033[1;36m/keel:update\033[0m",
+        "vi": "Đã có \033[1mkeel {new}\033[0m, bạn đang dùng {old}{title}\n    → chạy \033[1;36m/keel:update\033[0m",
+    },
+    "up_setup": {
+        "en": "This project was set up with keel {old}, you now have {new}\n    → run \033[1;36m/keel:setup\033[0m to bring its files up to date",
+        "vi": "Dự án này được setup bằng keel {old}, máy bạn đã có {new}\n    → chạy \033[1;36m/keel:setup\033[0m để cập nhật file của dự án",
+    },
+    "up_behind": {
+        "en": "This project was set up with keel {new}, yours is older ({old})\n    → run \033[1;36m/keel:update\033[0m",
+        "vi": "Dự án này được setup bằng keel {new}, bản của bạn cũ hơn ({old})\n    → chạy \033[1;36m/keel:update\033[0m",
+    },
+    "up_graphify": {
+        "en": "graphify {old} is older than the version keel is tested with ({new})\n    → run \033[1;36m/keel:update\033[0m",
+        "vi": "graphify {old} cũ hơn bản mà keel đã kiểm thử ({new})\n    → chạy \033[1;36m/keel:update\033[0m",
     },
     "tc_head": {"en": "[keel] Ticket in this prompt: {tickets}", "vi": "[keel] Prompt có ticket: {tickets}"},
     "tc_hits": {"en": "Related project history (keel-memory, read with memory_get <id> if relevant):",

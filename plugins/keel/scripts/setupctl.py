@@ -105,6 +105,13 @@ def main(argv=None):
     sp.add_argument("name", help="plugin or plugin@marketplace")
     sp.add_argument("--only", nargs="+")
     sp.add_argument("--yes", action="store_true")
+    sp = sub.add_parser("skill-update", help="bring imported skills to their source's current version (dry run without --yes)")
+    sp.add_argument("name")
+    sp.add_argument("--yes", action="store_true")
+    sub.add_parser("updates", help="keel and the tools it uses: installed, newest, what changed (reads public pages)")
+    sp = sub.add_parser("graphify-update", help="install a graphify version, test the code map with it, go back if it fails (dry run without --yes)")
+    sp.add_argument("--version")
+    sp.add_argument("--yes", action="store_true")
     sub.add_parser("gaps", help="what the source can still tell: empty sections, links, undocumented facts")
     sub.add_parser("phases")
     sub.add_parser("whats-new", help="after a plugin update: only the questions that are new for this setup")
@@ -145,6 +152,20 @@ def main(argv=None):
         return emit({"keel": plugin_version()})
     if a.cmd == "preinstall-check":
         return emit(extras.preinstall_check())
+    if a.cmd == "updates":
+        from keel import updates
+        return emit(updates.check(root))
+    if a.cmd == "graphify-update":
+        from keel import updates
+        return emit(updates.graphify_update(root, a.version, dry_run=not a.yes))
+    if a.cmd == "skill-update":
+        from keel import skillimport
+        from keel.state import save_state
+        st = load_state(root)
+        res = skillimport.update(root, st, a.name, dry_run=not a.yes)
+        if a.yes:
+            save_state(root, st)
+        return emit(res)
     sc = scan(root)
     if a.cmd == "scan":
         out = dict(sc)

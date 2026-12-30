@@ -29,8 +29,8 @@ import tarfile
 import time
 from pathlib import Path
 
-VERSION = "1.0.0"
-TESTED_GRAPHIFY = "0.9.137"
+VERSION = "1.1.0"
+TESTED_GRAPHIFY = "0.9.138"
 ROOT = Path(__file__).resolve().parents[3]
 CACHE = ".claude/.cache/codemap"
 SKIP_DIRS = {"node_modules", ".git", "vendor", "dist", "build", ".venv", "venv", "__pycache__", "target", ".next",
@@ -106,6 +106,13 @@ def find_graphify():
     return None
 
 
+def graphify_version(exe):
+    try:
+        return subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=20).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
 def run_graphify(exe, root, repo, first, timeout):
     env = dict(os.environ, GRAPHIFY_OUT=str(out_dir(root, repo) / "work"), GRAPHIFY_BACKEND="none", GRAPHIFY_QUERY_LOG_DISABLE="1")
     cmd = [exe] + (["extract", ".", "--code-only"] if first else ["update", "."]) + ["--no-cluster"]
@@ -176,8 +183,15 @@ def refresh(root, repo, force=False, timeout=90):
         os.close(os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY))
     except FileExistsError:
         return "another agent is refreshing the graph, line numbers may be slightly off"
+    built_by = out / "keel-graphify"
     try:
-        err = run_graphify(exe, root, repo, not unpack(out), timeout)
+        have = graphify_version(exe)
+        try:
+            same = built_by.read_text(encoding="utf-8") == have
+        except OSError:
+            same = False
+        # another graphify version reads the code differently: start over instead of mixing two graphs
+        err = run_graphify(exe, root, repo, not (unpack(out) and same), timeout)
         if err:
             return f"graph not refreshed ({err})"
         try:
@@ -185,6 +199,7 @@ def refresh(root, repo, force=False, timeout=90):
         except (OSError, ValueError, KeyError) as e:
             return f"graph not refreshed (unreadable graphify output: {str(e)[:100]})"
         stamp.write_text(sig, encoding="utf-8")
+        built_by.write_text(have, encoding="utf-8")
         return None
     finally:
         shutil.rmtree(str(out / "work"), ignore_errors=True)
@@ -468,12 +483,7 @@ def cmd_build(root, a):
 
 def cmd_status(root, a):
     exe = find_graphify()
-    ver = ""
-    if exe:
-        try:
-            ver = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=20).stdout.strip()
-        except (OSError, subprocess.SubprocessError):
-            pass
+    ver = graphify_version(exe) if exe else ""
     print(f"graphify: {ver or exe}" if exe else f"graphify: not installed (tested with graphifyy=={TESTED_GRAPHIFY})")
     for r in repos(root):
         out = out_dir(root, r)

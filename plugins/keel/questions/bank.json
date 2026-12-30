@@ -3291,13 +3291,26 @@
                 "vi": "Prompt có mã/link ticket → tự chèn lịch sử liên quan + nhắc flow start-task (không cần gõ lệnh)",
                 "en": "Prompt mentions a ticket id/link → inject related history + start-task flow (no command needed)"
               }
+            },
+            {
+              "value": "update_notice",
+              "label": {
+                "vi": "Báo bản mới",
+                "en": "Update notice"
+              },
+              "desc": {
+                "vi": "Mở phiên thấy ngay khi keel hoặc graphify có bản mới. Mỗi ngày tải 1 file phiên bản công khai từ GitHub, không gửi gì về bạn hay dự án",
+                "en": "Shows at the start of a session when keel or graphify is behind. Fetches one public version file from GitHub a day; nothing about you or the project is sent"
+              }
             }
           ],
           "default": [
             "session_start",
             "stop_reminder",
-            "ticket_context"
-          ]
+            "ticket_context",
+            "update_notice"
+          ],
+          "revised": "0.13.1"
         }
       ]
     }
