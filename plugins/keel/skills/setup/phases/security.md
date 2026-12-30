@@ -22,5 +22,5 @@ Only list env file **names**. Never open them.
 ## Q26 (sudo)
 Explain the options in one or two lines each before asking. Storing a sudo password in plain text is not offered. If the user insists via Other, warn about the risk, recommend `user_runs` or a scoped sudoers entry, and record their decision.
 
-## Q34 (git pre-commit)
-The hook is copied only into repos that have no `pre-commit` hook yet. Existing hooks are never overwritten.
+## Q34 (git hooks)
+One script is copied as `pre-commit` and as `pre-push`, each only into repos that do not have that hook yet. Existing hooks are never overwritten. It is the stronger net: it sees what really goes into a commit or a push, also from an IDE or a script, while the Claude Code hook has to work it out from the command. `git commit --no-verify` skips it. Each clone needs its own copy.

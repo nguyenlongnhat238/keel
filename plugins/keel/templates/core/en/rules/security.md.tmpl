@@ -8,8 +8,9 @@
 - The `PreToolUse` hook (`.claude/keel/hooks/env_guard.py`) blocks the usual ways of reading these files, including recursive searches that would print them (leave env files out with `--exclude='.env*' --exclude='*.env'`). It is a safety net, not a sandbox: the rules above hold even when a command gets through. **If blocked, do not try to work around it**; ask the user.
 
 ## Do not leak secrets
-- Before `git commit`/`git push`, the hook `.claude/keel/hooks/secret_scan.py` scans the diff (using gitleaks if available, otherwise regex).
-- **If a secret is found, stop immediately**, tell the user the file/line (value masked) and propose a fix (move it to env, rotate the key). Do not rewrite git history on your own.
+- Before `git commit`/`git push`, and before files go out through an MCP server, the hook `.claude/keel/hooks/secret_scan.py` looks for env files, known kinds of keys, literal passwords and the values of the local `.env` files (plus gitleaks if installed). A push is checked commit by commit. It is a safety net, not a reason to be careless.
+- Stage files by name instead of `git add .`, and look at `git status` first. Never use `--no-verify`, and never write a secret into a commit message.
+- **If a secret is found, stop immediately**, tell the user the file/line (value masked) and propose a fix (move it to env, rotate the key; an env file leaves git with `git rm --cached <file>` plus a line in `.gitignore`). Do not rewrite git history on your own, and do not add anything to `secret_scan.allow` on your own: only the user decides that a finding is a false alarm.
 - Never hardcode keys/tokens/passwords in code, tests, docs or examples. Use placeholders (`<YOUR_TOKEN>`) or environment variables.
 
 ## Dangerous commands

@@ -673,16 +673,36 @@ def mask_data(s):
 
 
 # ------------------------------------------------------------------ commands
+def index_only(args):
+    """Words of a git call that takes files out of the index or lists their names: it reads no file and changes none."""
+    words = [w.text for w in args]
+    k = 1
+    while k < len(words) and words[k].startswith("-"):
+        k += 2 if words[k] in ("-C", "-c") else 1
+    if not words or os.path.basename(words[0]) != "git" or k >= len(words) or any("$" in w or "`" in w for w in words):
+        return []
+    sub, rest = words[k], words[k + 1:]
+    options = [w for w in rest if w.startswith("-") and w != "--"]
+    fine = {"rm": {"--cached", "-r", "-f", "-q", "-rf", "--ignore-unmatch", "--quiet"}, "reset": {"-q", "--quiet"}, "restore": {"--staged", "-S", "-q", "--quiet"},
+            "check-ignore": {"-v", "-q", "--no-index", "--verbose", "--quiet"}, "ls-files": {"--error-unmatch", "-c", "-o", "-i", "--exclude-standard", "--cached", "--others"}}
+    needed = {"rm": {"--cached"}, "restore": {"--staged", "-S"}}
+    if sub not in fine or set(options) - fine[sub] or (sub in needed and not needed[sub] & set(options)):
+        return []
+    return args[k + 1:]
+
+
 def analyse(command, guard, cwd, level):
     """(env target, (searched env file, hint), command without the parts that were judged here)."""
     env_target, search, judged = None, None, []
     segs, inner = split_shell(command)
     nested = [(a, b, command[a:b], cwd) for a, b in inner]
     dirs = [cwd]
-    for seg in segs:
+    for n, seg in enumerate(segs):
         dirs = dirs[:seg.depth + 1]
         dirs += [dirs[-1]] * (seg.depth + 1 - len(dirs))
         here, args = dirs[-1], seg.args
+        names = [] if "`" in command or seg.depth or level or (segs[n + 1:] and segs[n + 1].piped) else index_only(args)
+        judged += [(w.start, w.end) for w in names]
         name = os.path.basename(args[0].text) if args else ""
         stdin = seg.piped or any(w.redirect.startswith("<") for w in seg.words)
         found, hint, words = guard.search_hit(args, here, stdin)
@@ -690,7 +710,7 @@ def analyse(command, guard, cwd, level):
         if found and not search:
             search = (os.path.relpath(found, guard.project), hint)
         for w in seg.words:
-            if w in words or w.redirect.startswith("<<") or (name in NAMES_ONLY and not w.redirect):
+            if w in words or w in names or w.redirect.startswith("<<") or (name in NAMES_ONLY and not w.redirect):
                 continue
             hit, was_glob = guard.word_hit(w, here)
             env_target = env_target or hit

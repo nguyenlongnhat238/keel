@@ -2002,8 +2002,8 @@
             "en": "Pre-commit"
           },
           "question": {
-            "vi": "[Bổ sung] Cài git pre-commit hook quét secret trong từng repo (chặn cả commit do người làm)?",
-            "en": "[Added] Install a git pre-commit secret-scan hook in each repo (also blocks human commits)?"
+            "vi": "[Bổ sung] Cài git hook quét secret trong từng repo (chặn cả commit và push do người làm)?",
+            "en": "[Added] Install git hooks that scan for secrets in each repo (also block commits and pushes made by people)?"
           },
           "options": [
             {
@@ -2013,8 +2013,8 @@
                 "en": "No"
               },
               "desc": {
-                "vi": "Chỉ hook của Claude Code chặn commit qua Claude",
-                "en": "Only the Claude Code hook guards Claude's commits"
+                "vi": "Chỉ hook của Claude Code chặn commit và push qua Claude",
+                "en": "Only the Claude Code hook guards what Claude commits and pushes"
               }
             },
             {
@@ -2024,8 +2024,8 @@
                 "en": "Yes"
               },
               "desc": {
-                "vi": "Ghi .git/hooks/pre-commit (hỏi trước, không ghi đè hook có sẵn)",
-                "en": "Writes .git/hooks/pre-commit (asks first, never overwrites)"
+                "vi": "Ghi .git/hooks/pre-commit và pre-push (hỏi trước, không ghi đè hook có sẵn). Bắt được cả commit từ IDE và script",
+                "en": "Writes .git/hooks/pre-commit and pre-push (asks first, never overwrites). Also catches commits from an IDE or a script"
               }
             }
           ],

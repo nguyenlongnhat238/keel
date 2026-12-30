@@ -14,6 +14,7 @@ OWN = ".claude/keel/"
 FOLDERS = ("hooks", "templates", "memdb", "codemap")
 OLD = tuple(f".claude/{f}/" for f in FOLDERS)
 GIT_HOOK = OWN + "hooks/git-pre-commit.sh"
+GIT_HOOKS = ("pre-commit", "pre-push")   # one script serves both, it looks at its own name
 GIT_HOOK_MARK, GIT_HOOK_DIR = "Installed by /keel:setup", OWN + "hooks"
 
 
@@ -142,7 +143,7 @@ def drop_pycache(script):
 
 # ------------------------------------------------------------------ the copies in <repo>/.git/hooks
 def git_hooks(state, hooks):
-    """{"refresh": {path: sha}, "changed": [path]}: installed pre-commit hooks of keel's that are out of date. `refresh` = byte
+    """{"refresh": {path: sha}, "changed": [path]}: installed git hooks of keel's that are out of date. `refresh` = byte
     for byte what an earlier version wrote. An old one looks for the scanner in the old folder and lets every commit
     through when it is not there."""
     want, out = read_text(TEMPLATES / "hooks/git-pre-commit.sh"), {"refresh": {}, "changed": []}

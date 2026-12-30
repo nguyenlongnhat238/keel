@@ -7,6 +7,8 @@
 - A notice at the start of a session when keel is behind, or when a project was set up with another version. At most once a day; choose it in the hooks question.
 - `/view-history` is redesigned: overview with activity and open to-dos, outline, details, code blocks with colours, and a Documents tab for the project's own Markdown files.
 - graphify 0.9.138 is the tested version, and the code map is rebuilt when the graphify version changes.
+- The secret scan catches much more: `git add . && git commit` in one command, secrets removed again before the push, other branches, tags and remotes, Django's `SECRET_KEY`, more kinds of keys, files sent through an MCP server, and values copied out of your `.env`. False alarms can be allowed one by one.
+- The git hooks question now also installs `pre-push`; `/keel:setup-status` warns about `.env` files that git tracks or does not ignore.
 - Bundled skills refreshed: `domain-modeling`, `improve-codebase-architecture`, `systematic-debugging`.
 
 ## 0.13.0: one folder for keel, better history search

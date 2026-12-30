@@ -53,6 +53,10 @@ MESSAGES = {
         "en": "secret scan failed: {reason}; ask the user to verify manually",
         "vi": "secret scan failed: {reason}; hãy nhờ user kiểm tra thủ công",
     },
+    "scan_slow": {
+        "en": "it took too long; the user can run the git command in their own terminal",
+        "vi": "quét quá lâu; user có thể tự chạy lệnh git này trong terminal của họ",
+    },
     "scan_found": {
         "en": ("BLOCKED: possible secrets detected in the changes to be {action}:\n{items}\n"
                "Stop now, warn the user about these findings, and do NOT bypass this check "
@@ -63,10 +67,31 @@ MESSAGES = {
                "(không dùng --no-verify, không viết lại command). Hãy xóa secret và dùng "
                "environment variable."),
     },
+    "scan_in_history": {
+        "en": ("The commits named above still contain it: removing it in a new commit is not enough, a push sends every commit. Ask the "
+               "user before rewriting these unpushed commits. If the secret was ever shared, it has to be replaced (rotated)."),
+        "vi": ("Các commit nêu trên vẫn chứa nó: xoá trong một commit mới là chưa đủ, vì push gửi đi mọi commit. Hãy hỏi user trước khi "
+               "viết lại các commit chưa push này. Nếu secret đã từng lộ ra ngoài thì phải đổi secret mới."),
+    },
+    "scan_allow": {
+        "en": ("Only the user can decide that a finding is a false alarm: they add its id, shown in [ ], to secret_scan.allow in "
+               ".claude/keel/hooks/keel-hooks.json."),
+        "vi": ("Chỉ user mới được quyết định một finding là báo nhầm: khi đó user thêm mã trong [ ] vào secret_scan.allow của "
+               ".claude/keel/hooks/keel-hooks.json."),
+    },
+    "scan_do_commit": {"en": "committed", "vi": "commit"},
+    "scan_do_push": {"en": "pushed", "vi": "push"},
     "scan_env_file": {
         "en": "env file in commit/push: {path}",
         "vi": "env file nằm trong commit/push: {path}",
     },
+    "scan_secret_file": {
+        "en": "file that holds secrets in commit/push: {path}",
+        "vi": "file chứa secret nằm trong commit/push: {path}",
+    },
+    "scan_env_value": {"en": "the value of {name} in {file}", "vi": "giá trị của {name} trong {file}"},
+    "scan_message": {"en": "commit message", "vi": "commit message"},
+    "scan_command": {"en": "this command", "vi": "lệnh này"},
     "ss_date": {"en": "Today: {d}", "vi": "Hôm nay: {d}"},
     "ss_repo": {
         "en": "Repo {name}: branch {branch}, {n} changed file(s){ab}",
@@ -204,11 +229,12 @@ def safe_sid(sid):
     return re.sub(r"[^A-Za-z0-9_.-]", "_", str(sid or "unknown"))
 
 
-def git(repo, *args, timeout=30):
-    """Run git in repo; returns (returncode, stdout_text). rc=-1 if git unusable."""
+def git(repo, *args, timeout=30, env=None):
+    """Run git in repo; returns (returncode, stdout_text). rc=-1 if git unusable. `env` is added to the environment."""
     try:
         p = subprocess.run(["git", "-C", repo] + list(args), stdout=subprocess.PIPE,
-                           stderr=subprocess.PIPE, timeout=timeout)
+                           stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, timeout=timeout,
+                           env=dict(os.environ, **env) if env else None)
     except (OSError, subprocess.SubprocessError):
         return -1, ""
     return p.returncode, p.stdout.decode("utf-8", "replace")

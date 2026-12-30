@@ -242,6 +242,8 @@ def build_settings(scan, ctx):
              "hooks": [{"type": "command", "command": _hook_cmd(ctx, "env_guard.py")}]},
             {"matcher": "Bash",
              "hooks": [{"type": "command", "command": _hook_cmd(ctx, "secret_scan.py"), "timeout": 60}]},
+            {"matcher": "mcp__.*__(push_files|create_or_update_files?|create_commit|commit_files|create_file|update_file|upload_file|(create|update)_gist)",
+             "hooks": [{"type": "command", "command": _hook_cmd(ctx, "secret_scan.py"), "timeout": 60}]},
         ]
     }
     start = [n for n in ("session_start", "update_notice") if ctx["workflow"][n]]
@@ -690,7 +692,7 @@ def plan(root, scan, out_dir=None):
     for kind, files in (("move", moved), ("remove", gone["remove"])):
         if files:
             summary[kind] = len(files)
-    hooks = layout.git_hooks(st, [git_path(root / r["path"], "hooks/pre-commit") for r in ctx["repos"]])
+    hooks = layout.git_hooks(st, [git_path(root / r["path"], f"hooks/{h}") for r in ctx["repos"] for h in layout.GIT_HOOKS])
     result = {
         "staging": str(staging),
         "root": str(root),
@@ -789,8 +791,8 @@ def post_actions(root, scan, ctx, tidy_pv):
                          "info": f"{missing} Nothing is proposed: this repo may follow another flow. If so, declare it with "
                                  f"`repos.{r['id']}.strategy` (e.g. `trunk`). {stale}"})
     if ctx["security"]["precommit"]:
-        for r in ctx["repos"]:
-            hook = git_path(root / r["path"], "hooks/pre-commit")
+        for r, name in ((r, h) for r in ctx["repos"] for h in layout.GIT_HOOKS):
+            hook = git_path(root / r["path"], f"hooks/{name}")
             if hook is None:
                 continue
             rel = os.path.relpath(hook, root)
@@ -1267,6 +1269,27 @@ def status(root, scan):
     }
 
 
+def _env_in_git(root, scan):
+    """Env files that git has already, or would take with the next `git add .`. Names only."""
+    out = []
+    for f in scan.get("env_files", []):
+        p = root / f
+        if re.search(r"example|sample|template|\.dist$", p.name) or not p.is_file():
+            continue
+
+        def git(*args):
+            try:
+                return subprocess.run(["git", "-C", str(p.parent), *args, "--", p.name], capture_output=True, timeout=10).returncode
+            except (OSError, subprocess.SubprocessError):
+                return -1
+        if git("ls-files", "--error-unmatch") == 0:
+            out.append(f"{f}: git tracks this env file, so its values are in the repository; if they are real, run `git rm --cached` on it, "
+                       "add it to .gitignore and replace the secrets, since the history keeps them")
+        elif git("check-ignore", "-q") == 1:
+            out.append(f"{f}: not in .gitignore, so `git add .` would take it")
+    return out[:20]
+
+
 def validate(root, scan):
     root = Path(root)
     problems, warnings = [], []
@@ -1310,7 +1333,8 @@ def validate(root, scan):
     for dest, rec in st["files"].items():
         if rec.get("kept") and dest.startswith(layout.OWN) and layout.still_old(read_text(root / dest) or ""):
             warnings.append(f"{dest}: your version still looks in the old folders (.claude/hooks, ...), where nothing is left; use the new version or a merge")
-    old_hooks = layout.git_hooks(st, [git_path(root / r["path"], "hooks/pre-commit") for r in scan.get("repos", [])])
+    warnings += _env_in_git(root, scan)
+    old_hooks = layout.git_hooks(st, [git_path(root / r["path"], f"hooks/{h}") for r in scan.get("repos", []) for h in layout.GIT_HOOKS])
     if setup_dir(root) == root / SETUP_DIR:
         for h in [*old_hooks["refresh"], *old_hooks["changed"]]:
             problems.append(f"{os.path.relpath(h, root)}: looks for the secret scanner in the old folder and lets commits through; "

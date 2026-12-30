@@ -8,8 +8,9 @@
 - Hook `PreToolUse` (`.claude/keel/hooks/env_guard.py`) chặn các cách đọc thông thường, kể cả tìm đệ quy có in ra nội dung các file này (loại file env bằng `--exclude='.env*' --exclude='*.env'`). Đây là lớp giảm rủi ro, không phải sandbox: lệnh nào lọt qua hook thì các quy tắc trên vẫn áp dụng. **Bị chặn thì không tìm cách lách**; hỏi người dùng.
 
 ## Không để lộ secret
-- Trước `git commit`/`git push`, hook `.claude/keel/hooks/secret_scan.py` quét diff (dùng gitleaks nếu có, không thì regex).
-- **Phát hiện secret thì dừng ngay**, báo người dùng file/dòng (đã che giá trị) và đề xuất cách xử lý (dời vào env, rotate key). Không tự sửa lịch sử git.
+- Trước `git commit`/`git push`, và trước khi gửi file qua MCP server, hook `.claude/keel/hooks/secret_scan.py` tìm file env, các loại key đã biết, mật khẩu viết thẳng trong code và giá trị của các file `.env` trên máy (thêm gitleaks nếu đã cài). Push được kiểm tra từng commit. Đây là lưới an toàn, không phải lý do để bất cẩn.
+- Stage file theo tên thay vì `git add .`, và xem `git status` trước. Không dùng `--no-verify`, không ghi secret vào commit message.
+- **Phát hiện secret thì dừng ngay**, báo người dùng file/dòng (đã che giá trị) và đề xuất cách xử lý (dời vào env, rotate key; đưa file env ra khỏi git bằng `git rm --cached <file>` và thêm vào `.gitignore`). Không tự sửa lịch sử git, và không tự thêm gì vào `secret_scan.allow`: chỉ người dùng mới quyết định một cảnh báo là báo nhầm.
 - Không hardcode key/token/password vào code, test, doc hay ví dụ. Dùng placeholder (`<YOUR_TOKEN>`) hoặc biến môi trường.
 
 ## Lệnh nguy hiểm

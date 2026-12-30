@@ -2639,6 +2639,52 @@ class ViewerTest(unittest.TestCase):
             p.stdout.close()
 
 
+class SecretSetupTest(unittest.TestCase):
+    """What setup does so that secrets stay out of the repositories."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.root = self.tmp / "ws"
+        self.root.mkdir()
+        make_multi(self.root)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def test_both_git_hooks_and_the_mcp_matcher(self):
+        ctl(self.root, "answer", "--phase", "security", stdin="@@ answer Q34\nYes\n")
+        (self.root / "frontend/.git/hooks").mkdir(exist_ok=True)
+        (self.root / "frontend/.git/hooks/pre-push").write_text("#!/bin/sh\necho mine\n")
+        ctl(self.root, "autofill")
+        plan = ctl(self.root, "plan", "--out", str(self.tmp / "s"))
+        acts = [a for a in plan["post_actions"] if a["kind"] == "precommit"]
+        todo = " ".join(c for a in acts for c in a.get("commands", []))
+        for h in ("backend/.git/hooks/pre-commit", "backend/.git/hooks/pre-push", "frontend/.git/hooks/pre-commit"):
+            self.assertIn(f'git-pre-commit.sh "{h}"', todo)
+        self.assertNotIn("frontend/.git/hooks/pre-push", todo)                       # the user's own hook stays
+        self.assertTrue(any("frontend/.git/hooks/pre-push already exists" in a.get("skip_reason", "") for a in acts))
+        pre = json.loads((Path(plan["staging"]) / "files/.claude/settings.json").read_text())["hooks"]["PreToolUse"]
+        rx = next(h["matcher"] for h in pre if h["matcher"].startswith("mcp__"))
+        for name, hit in {"mcp__github__push_files": True, "mcp__github__create_or_update_file": True, "mcp__gitlab__create_commit": True,
+                          "mcp__github__get_file_contents": False, "mcp__keel-memory__memory_save": False, "mcp__github__list_commits": False}.items():
+            self.assertEqual(bool(re.fullmatch(rx, name)), hit, name)
+
+    def test_env_files_that_git_would_take(self):
+        full_setup(self.root)
+        repo = self.root / "backend"
+        (repo / ".gitignore").write_text("ignored.env\n")
+        for f in (".env", "ignored.env", ".env.example", "conf/prod.env"):
+            (repo / f).parent.mkdir(exist_ok=True)
+            (repo / f).write_text("A=1\n")
+        sh("git", "add", "-f", "conf/prod.env", cwd=repo)
+        v = ctl(self.root, "validate")
+        text = "\n".join(v["problems"] + v["warnings"])
+        self.assertTrue(any("backend/conf/prod.env" in w and "git rm --cached" in w for w in v["warnings"]), text)
+        self.assertTrue(any("backend/.env:" in w and ".gitignore" in w for w in v["warnings"]), text)
+        self.assertNotIn("ignored.env", text)
+        self.assertNotIn(".env.example", text)
+
+
 class SkillImportTest(unittest.TestCase):
     """Skills of any plugin go into the project's .claude/skills/, not to user level."""
 

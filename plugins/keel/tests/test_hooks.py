@@ -1,6 +1,7 @@
 """Unit tests for keel hook templates (run hooks as subprocesses)."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -103,6 +104,15 @@ class EnvGuardTest(Base):
     def assertBash(self, code, *commands):
         for c in commands:
             self.assertEqual(self.bash(c), code, c)
+
+    def test_taking_an_env_file_out_of_git(self):
+        """The fix for a staged or tracked env file reads nothing."""
+        for cmd in ("git rm --cached .env", "git rm -r --cached -- .env api/.env.local", "git reset -q .env", "git reset HEAD -- .env", "git restore --staged .env",
+                    "git -C api rm --cached .env && git commit -m x", "git check-ignore -v .env", "git ls-files .env"):
+            self.assertEqual(self.bash(cmd), 0, cmd)
+        for cmd in ("git rm .env", "git rm -f .env", "git restore .env", "git restore --staged --worktree .env", "git restore -SW .env", "git reset -p .env", "git diff .env",
+                    "git restore --staged -p .env", "git rm --cached .env; cat .env", "git show HEAD:.env", "git rm --cached x > .env", "git rm --cached $(cat .env)", "git ls-files .env | xargs cat", "cat $(git ls-files .env)", "cat `git ls-files .env`"):
+            self.assertEqual(self.bash(cmd), 2, cmd)
 
     def test_quotes_and_globs_blocked(self):
         self.files("api/prod.env")
@@ -260,7 +270,7 @@ class EnvGuardTest(Base):
         self.assertIn("BỊ CHẶN", r.stderr)
 
 
-class SecretScanTest(Base):
+class SecretBase(Base):
     def setUp(self):
         super().setUp()
         init_repo(self.tmp)
@@ -285,6 +295,8 @@ class SecretScanTest(Base):
         write(os.path.join(repo, name), text)
         git(repo, "add", name)
 
+
+class SecretScanTest(SecretBase):
     def test_non_git(self):
         self.assertEqual(self.scan("ls -la").returncode, 0)
         self.assertEqual(self.scan("git status").returncode, 0)
@@ -356,6 +368,310 @@ class SecretScanTest(Base):
         r = self.scan("git commit -m x", cwd=notrepo)
         self.assertEqual(r.returncode, 2)
         self.assertIn("secret scan failed", r.stderr)
+
+
+RAND = "q7Rz" + "K2vX" + "9mTb" + "4LwN" + "8sYd"          # looks random, is no real key
+FAKE_PASS, FAKE_URL_PASS = "Zebra" + "!77x", "P4ss" + "-w0rdX"
+
+
+class SecretLeakTest(SecretBase):
+    """Ways a secret or an env file used to get past the scan."""
+
+    def blocked(self, cmd, *texts, cwd=None):
+        r = self.scan(cmd, cwd)
+        self.assertEqual(r.returncode, 2, f"{cmd!r} went through")
+        self.assertNotIn("secret scan failed", r.stderr)
+        for t in texts:
+            self.assertIn(t, r.stderr)
+        self.assertNotIn(RAND, r.stderr)
+        return r
+
+    def passes(self, cmd, cwd=None):
+        r = self.scan(cmd, cwd)
+        self.assertEqual(r.returncode, 0, f"{cmd!r}: {r.stderr}")
+
+    def commit(self, name, text, repo=None, msg="c"):
+        self.stage(repo or self.tmp, name, text)
+        git(repo or self.tmp, "commit", "-q", "-m", msg)
+
+    def remote(self, name="origin"):
+        bare = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, bare, True)
+        git(bare, "init", "-q", "--bare")
+        git(self.tmp, "remote", "add", name, bare)
+        git(self.tmp, "push", "-q", "-u", name, "HEAD")
+        return bare
+
+    # ---- what a commit takes in
+    def test_add_and_commit_in_one_command(self):
+        write(os.path.join(self.tmp, "a.py"), 'k = "%s"\n' % FAKE_AWS)
+        write(os.path.join(self.tmp, "sub/b.txt"), "fine\n")
+        before = git(self.tmp, "status", "--porcelain")
+        for cmd in ("git add . && git commit -m x", "git add -A; git commit -m x", "git add a.py\ngit commit -m x", "git stage a.py && git commit -m x",
+                    "(git add . && git commit -m x)", "bash -c 'git add . && git commit -m x'", "if true; then git add a.py; git commit -m x; fi",
+                    "cd sub && git add .. && cd .. && git commit -m x", 'F=a.py; git add "$F" && git commit -m x', "git add $(ls) && git commit -m x",
+                    "ls | xargs git add && git commit -m x", "eval 'git add . && git commit -m x'", "git add nope.txt a.py && git commit -m x"):
+            self.blocked(cmd, "a.py:1")
+        self.passes("git add sub && git commit -m x")
+        self.assertEqual(git(self.tmp, "status", "--porcelain"), before)               # looking changes nothing
+        self.assertEqual(git(self.tmp, "count-objects").split()[0], "3")
+
+    def test_env_file_added_in_the_same_command(self):
+        write(os.path.join(self.tmp, ".env"), "A=1\n")
+        self.blocked("git add . && git commit -m x", ".env")
+        self.blocked("git add -f .env && git commit -m x", ".env")
+        self.blocked("echo A=1 > new/.env && git add new/.env && git commit -m x", "new/.env")   # does not exist yet
+        write(os.path.join(self.tmp, ".gitignore"), ".env\n")
+        self.passes("git add . && git commit -m x")
+        git(self.tmp, "add", "-f", ".env")
+        self.passes("git reset -q .env && git commit -m x")
+        self.passes("git rm --cached .env && git add .gitignore && git commit -m x")
+        self.assertTrue(os.path.isfile(os.path.join(self.tmp, ".env")))
+
+    def test_paths_given_to_commit(self):
+        self.commit("a.py", "x = 1\n")
+        write(os.path.join(self.tmp, "a.py"), 'k = "%s"\n' % FAKE_AWS)
+        self.blocked("git commit a.py -m x", "a.py:1")
+        self.blocked("git commit -m x -- a.py", "a.py:1")
+        self.passes("git commit -m a.py")
+        self.blocked("git commit -vam x", "a.py:1")
+
+    def test_first_commit_of_a_new_repository(self):
+        d = os.path.join(tempfile.mkdtemp(), "new")
+        self.addCleanup(shutil.rmtree, os.path.dirname(d), True)
+        write(os.path.join(d, ".env"), "A=1\n")
+        self.blocked("git init && git add . && git commit -m init", ".env", cwd=d)
+        self.assertEqual(os.listdir(d), [".env"])
+        write(os.path.join(d, ".gitignore"), ".env\n")
+        self.passes("git init && git add . && git commit -m init", cwd=d)
+
+    def test_message_and_heredoc(self):
+        self.stage(self.tmp, "ok.txt", "fine\n")
+        self.blocked('git commit -m "use %s"' % FAKE_AWS)
+        self.blocked("git commit -F - <<'EOF'\nuse %s\nEOF" % FAKE_AWS)
+        self.passes("git commit -m \"$(cat <<'EOF'\nfix: don't \"push\" README; it's fine\nEOF\n)\"")
+        self.stage(self.tmp, "a.txt", FAKE_AWS + "\n")
+        self.blocked("git commit -m \"$(cat <<'EOF'\nfix: don't \"push\" README; it's fine\nEOF\n)\"", "a.txt:1")
+
+    def test_alias(self):
+        git(self.tmp, "config", "alias.ci", "commit -v")
+        git(self.tmp, "config", "alias.save", "!git add -A && git commit")
+        self.stage(self.tmp, "a.txt", FAKE_AWS + "\n")
+        self.blocked("git ci -m x", "a.txt:1")
+        self.blocked("git save -m x", "a.txt:1")
+
+    def test_diff_settings_do_not_hide_content(self):
+        self.stage(self.tmp, "a.json", '{"k": "%s"}\n' % FAKE_AWS)
+        write(os.path.join(self.tmp, ".gitattributes"), "*.json -diff\n*.txt diff=x\n")
+        self.blocked("git commit -m x", "a.json:1")
+        git(self.tmp, "config", "diff.external", "true")
+        git(self.tmp, "config", "diff.x.textconv", "true")
+        git(self.tmp, "config", "diff.noprefix", "true")
+        self.blocked("git commit -m x", "a.json:1")
+        git(self.tmp, "reset", "-q")
+        self.stage(self.tmp, "ff.txt", "a\fb %s\n" % FAKE_AWS)                          # a form feed is not a new line
+        self.blocked("git commit -m x", "ff.txt:1")
+
+    def test_names(self):
+        for n in ("thư mục/.env", 'a "b"/.env.local', "prod.env", ".env-prod", ".env_staging", "env.production", "server.p12", "release.jks", ".netrc",
+                  "infra/terraform.tfstate", "config/master.key", ".git-credentials", ".claude/settings.local.json", "gcp/credentials.json"):
+            self.stage(self.tmp, n, "x\n")
+            self.blocked("git commit -m x", n)
+            git(self.tmp, "rm", "-q", "--cached", n)
+            os.remove(os.path.join(self.tmp, n))
+        for n in (".env.example", ".env.production.example", "environment.ts", "env.d.ts", "src/env.py", "android/app/debug.keystore", "public.pem", "env.example"):
+            self.stage(self.tmp, n, "x\n")
+        self.passes("git commit -m x")
+
+    # ---- what counts as a secret
+    def test_more_keys(self):
+        a, d = "aB3" * 14, "1234567890"
+        for name, line in {
+                "s.py": "SECRET_KEY = '%s'" % RAND, "s2.py": 'DB_PASSWORD: str = "%s"' % RAND, "app.yml": "  dbPassword: %s" % RAND,
+                "c.json": '{"client": {"clientSecret": "%s"}}' % RAND, "u.py": 'DB = "postgres://app:%s@db.acme.io/x"' % RAND, "a.ts": "const authToken = '%s';" % RAND,
+                "Dockerfile": "ENV API_TOKEN %s" % RAND, ".npmrc": "//registry.npmjs.org/:_authToken=%s" % RAND, "settings.xml": "<password>%s</password>" % RAND,
+                "h.sh": 'curl -H "Authorization: Bearer %s"' % (RAND * 2), "k1": "sk-ant-api03-" + a, "k2": "sk-proj-" + a, "k3": "npm_" + a[:36], "k4": "SG." + a[:22] + "." + a[:42] + "a",
+                "k5": "https://hooks.slack.com/services/T%s/B%s/%s" % (d, d, a[:24]), "k6": "ASIA" + "ABCDEFGHIJKLMNOP", "k7": d[:9] + ":AA" + a[:33],
+                "k8": "-----BEGIN ENCRYPTED PRIVATE KEY-----", "k9": "glrt-" + a[:20], "k10": "hf_" + "abCD" * 9, "p.py": 'password = "%s"' % "S3(cr)et[1]x"}.items():
+            self.stage(self.tmp, name, line + "\n")
+            self.blocked("git commit -m x", name + ":1")
+            git(self.tmp, "rm", "-q", "--cached", name)
+
+    def test_code_that_only_talks_about_secrets(self):
+        self.stage(self.tmp, "a.py", """password = request.data["password"]
+password = form.cleaned_password
+token = generate_token(user_id)
+SECRET_KEY = os.environ["SECRET_KEY"]
+TOKEN_URL = "https://auth.acme.io/oauth/token"
+token_type = "access_token"
+password_field = "current_password"
+max_tokens = 128000000
+tokenizer = "bert-base-uncased"
+errors = {"password": "Password is required", "token": "Mã đã hết hạn"}
+secret_name = "prod/database/credentials"
+db = "postgres://app:${DB_PASSWORD}@db/x"
+dev = "postgres://postgres:postgres@localhost:5432/app"
+""")
+        self.stage(self.tmp, "a.ts", """interface A { password: string; accessToken: AccessTokenPayload }
+const { token }: { token: SomeLongTypeName } = props;
+const label = t("auth.password.label"); const secretKeyRef = "app-secret-ref";
+<input type="password" name="password" placeholder="Password" autoComplete="current-password" />
+""")
+        self.stage(self.tmp, "k8s.yml", """env:
+  - name: DB_PASSWORD
+    valueFrom: {secretKeyRef: {name: app-secrets, key: db-password}}
+  password: ${DB_PASSWORD}
+  secret: "{{ vault_secret }}"
+  token: !vault something
+  passwordFile: /run/secrets/db_password
+  secretName: my-tls-certificate
+""")
+        self.passes("git commit -m x")
+
+    def test_values_of_the_local_env_file(self):
+        """A value copied out of .env is found under any name, also in base64."""
+        import base64
+        write(os.path.join(self.tmp, ".gitignore"), ".env*\n!.env.example\n")
+        write(os.path.join(self.tmp, "api/.env"), 'APP_NAME=My-App-2024\nPORT=8000\nDEBUG=true\nexport SMTP_PASSWORD="%s"\nMAPS=%s\n'
+              "DATABASE_URL=postgres://u:%s@db/x\nREDIS_PASSWORD=changeme\nDB_PASSWORD=postgres\n" % (FAKE_PASS, RAND, FAKE_URL_PASS))
+        for name, text, key in (("notes.md", "login with %s please\n" % FAKE_PASS, "SMTP_PASSWORD"), ("m.go", 'x := "%s"\n' % RAND, "MAPS"),
+                                (".env.example", "SMTP_PASSWORD=%s\n" % FAKE_PASS, "SMTP_PASSWORD"), ("d.txt", FAKE_URL_PASS + "\n", "DATABASE_URL"),
+                                ("k8s.yaml", "v: %s\n" % base64.b64encode(FAKE_PASS.encode()).decode(), "SMTP_PASSWORD")):
+            self.stage(self.tmp, name, text)
+            r = self.blocked("git commit -m x", name + ":1", key, "api/.env")
+            self.assertNotIn("Zeb", r.stderr)
+            git(self.tmp, "rm", "-q", "--cached", name)
+            os.remove(os.path.join(self.tmp, name))
+        self.stage(self.tmp, "ok.md", "My-App-2024 on port 8000 with postgres and changeme, true\n")
+        self.passes("git commit -m x")
+
+    # ---- what a push sends
+    def test_push_sends_history_not_the_difference(self):
+        self.remote()
+        self.commit("a.txt", FAKE_AWS + "\n")
+        self.commit("a.txt", "clean\n")
+        sha = git(self.tmp, "rev-parse", "--short", "HEAD~1").strip()
+        self.blocked("git push", "a.txt:1", sha)
+        git(self.tmp, "reset", "-q", "--hard", "HEAD~2")
+        self.passes("git push")
+        self.commit(".env", "A=1\n")
+        git(self.tmp, "rm", "-q", ".env")
+        git(self.tmp, "commit", "-q", "-m", "drop")
+        self.blocked("git push", ".env")
+
+    def test_push_of_other_branches_tags_and_remotes(self):
+        self.remote()
+        main = git(self.tmp, "rev-parse", "--abbrev-ref", "HEAD").strip()
+        git(self.tmp, "checkout", "-q", "-b", "other")
+        self.commit("a.txt", FAKE_AWS + "\n")
+        git(self.tmp, "tag", "v1")
+        git(self.tmp, "checkout", "-q", main)
+        for cmd in ("git push origin other", "git push origin +other:x", "git push --all", "git push --tags", "git push origin v1", "git push origin tag v1",
+                    "git push --mirror", "git merge other && git push", "git checkout other && git push", "git -c a=b push -o ci.skip origin other",
+                    "git push origin refs/heads/*:refs/heads/*"):
+            self.blocked(cmd, "a.txt:1")
+        self.passes("git push")
+        self.passes("git push origin " + main)
+        self.passes("git push origin --delete other")
+        self.passes("git push origin :other")
+        # a commit that one remote has already is news to another one
+        git(self.tmp, "push", "-q", "origin", "other")
+        self.passes("git push origin other")
+        self.remote("client")
+        self.blocked("git push client other", "a.txt:1")
+
+    def test_secret_that_only_a_merge_commit_brings_in(self):
+        self.remote()
+        main = git(self.tmp, "rev-parse", "--abbrev-ref", "HEAD").strip()
+        git(self.tmp, "checkout", "-q", "-b", "other")
+        self.commit("README", "other\n")
+        git(self.tmp, "checkout", "-q", main)
+        self.commit("README", "main\n")
+        subprocess.run(["git", "-C", self.tmp, "merge", "-q", "other"], capture_output=True, env=dict(os.environ, **GIT_ENV))
+        self.stage(self.tmp, "README", "both %s\n" % FAKE_AWS)
+        git(self.tmp, "commit", "-q", "-m", "merge")
+        self.blocked("git push", "README:1")
+
+    def test_push_messages(self):
+        self.remote()
+        self.commit("ok.txt", "fine\n", msg="use " + FAKE_AWS)
+        self.blocked("git push")
+
+    # ---- other ways out, false alarms, limits
+    def test_files_sent_through_an_mcp_server(self):
+        def call(tool, inp):
+            return run_hook("secret_scan.py", {"tool_name": tool, "tool_input": inp, "cwd": self.tmp}, self.tmp)
+        r = call("mcp__github__push_files", {"branch": "x", "files": [{"path": "a.py", "content": "x\nk = '%s'\n" % FAKE_AWS}]})
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("a.py:2", r.stderr)
+        self.assertEqual(call("mcp__github__create_or_update_file", {"path": "x/.env", "content": "A=1"}).returncode, 2)
+        self.assertEqual(call("mcp__gitlab__create_commit", {"actions": [{"file_path": "a.txt", "content": FAKE_AWS}]}).returncode, 2)
+        self.assertEqual(call("mcp__github__push_files", {"files": [{"path": "a.py", "content": "x = 1\n"}]}).returncode, 0)
+
+    def test_false_alarm_can_be_allowed_by_the_user(self):
+        self.stage(self.tmp, "t.cfg", "api_key = '%s'\n" % RAND)
+        r = self.blocked("git commit -m x", "t.cfg:1", "secret_scan.allow")
+        fid = re.search(r"\[([0-9a-f]{10})\]", r.stderr).group(1)
+        conf = os.path.join(self.tmp, ".claude/keel/hooks/keel-hooks.json")
+        write(conf, json.dumps({"secret_scan": {"allow": [fid]}}))
+        self.passes("git commit -m x")
+        self.stage(self.tmp, "t.cfg", "api_key = 'other%s'\n" % RAND)
+        self.blocked("git commit -m x")
+        write(conf, json.dumps({"secret_scan": {"allow_paths": ["*.cfg"]}}))
+        self.passes("git commit -m x")
+
+    def test_removing_a_secret_is_not_blocked(self):
+        self.commit("a.cfg", "api_key = '%s'\n" % RAND)
+        self.commit(".env", "A=1\n")
+        self.stage(self.tmp, "a.cfg", "api_key = ${API_KEY}\n")
+        git(self.tmp, "rm", "-q", ".env")
+        self.passes("git commit -m x")
+
+    def test_long_lines_are_quick(self):
+        import time
+        self.stage(self.tmp, "min.js", "var a='" + "tokenpasswordsecret" * 40000 + "';" + "eyJabcdefghijkl" * 20000 + "\n")
+        t = time.time()
+        self.scan("git commit -m x")
+        self.assertLess(time.time() - t, 8)
+
+    def test_unknown_folder_scans_every_repository(self):
+        write(os.path.join(self.tmp, ".claude/keel/hooks/keel-hooks.json"), '{"repos": ["."]}')
+        self.stage(self.tmp, "a.txt", "ok\n")
+        self.passes('cd "$SOMEWHERE" && git commit -m x')
+        self.stage(self.tmp, "a.txt", FAKE_AWS + "\n")
+        self.blocked('cd "$SOMEWHERE" && git commit -m x', "a.txt:1")
+
+    def test_git_hooks_for_people(self):
+        """The same script as pre-commit and pre-push: catches what a terminal, an IDE or a script does."""
+        shutil.copytree(HOOKS, os.path.join(self.tmp, ".claude/keel/hooks"), ignore=shutil.ignore_patterns("__pycache__"))
+        write(os.path.join(self.tmp, ".git/info/exclude"), ".claude\n")
+        bare = self.remote()
+        for n in ("pre-commit", "pre-push"):
+            d = os.path.join(self.tmp, ".git/hooks", n)
+            os.makedirs(os.path.dirname(d), exist_ok=True)
+            shutil.copy(os.path.join(HOOKS, "git-pre-commit.sh"), d)
+            os.chmod(d, 0o755)
+
+        def run(*args):
+            return subprocess.run(["git", "-C", self.tmp, *args], capture_output=True, text=True, env=dict(os.environ, **GIT_ENV))
+        self.stage(self.tmp, "a.txt", FAKE_AWS + "\n")
+        r = run("commit", "-m", "x")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("a.txt:1", r.stderr)
+        self.assertEqual(run("commit", "--no-verify", "-m", "x").returncode, 0)
+        self.commit_ok = run("rm", "-q", "a.txt"), run("commit", "-m", "y")
+        self.assertEqual(self.commit_ok[1].returncode, 0, self.commit_ok[1].stderr)
+        r = run("push")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("a.txt:1", r.stderr)
+        self.assertNotIn(FAKE_AWS, r.stderr)
+        run("reset", "-q", "--hard", "HEAD~2")
+        self.stage(self.tmp, "b.txt", "fine\n")
+        self.assertEqual(run("commit", "-m", "z").returncode, 0)
+        r = run("push")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("z", git(bare, "log", "--format=%s", "--all"))
+        self.assertEqual(run("push", "origin", "--delete", "nope").returncode, 1)       # git's own error, not the hook's
 
 
 class SessionTest(Base):
