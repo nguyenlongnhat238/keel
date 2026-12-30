@@ -1602,9 +1602,70 @@ class DocsVendorBackupTest(unittest.TestCase):
         again = ctl(self.root, "plan", "--out", str(self.tmp / "stg2"))
         self.assertEqual(set(again["summary"]) - {"unchanged", "skip"}, set())        # stable after the move
 
-    def test_pocock_skills(self):
+    def skills(self):
+        return {p.name for p in (self.root / ".claude/skills").iterdir()}
+
+    def choose_skills(self, *sections):
         ctl(self.root, "answer", "--phase", "language", stdin='{"answers":{"Q1":"English"}}')
+        ctl(self.root, "answer", "--phase", "agents", stdin="\n".join(sections) + "\n")
         ctl(self.root, "autofill")
+
+    def write(self, name):
+        plan = ctl(self.root, "plan", "--out", str(self.tmp / name))
+        res = ctl(self.root, "apply", "--staging", plan["staging"], stdin="")
+        self.assertTrue(res["ok"], res)
+        return plan, res
+
+    OWN = {"start-task", "finish-task", "sync-context", "view-history"}
+
+    def test_third_party_skills_are_opt_in(self):
+        ctl(self.root, "answer", "--phase", "language", stdin='{"answers":{"Q1":"English"}}')
+        batch = {b["id"]: b for b in ctl(self.root, "questions", "--phase", "agents")["batch"]}
+        self.assertEqual(batch["Q28b"]["default"], [])
+        labels = [o["label"] for q in ("Q28", "Q28b") for o in batch[q]["ask"]["options"]]
+        self.assertFalse([x for x in labels if "Recommended" in x and "LSP" not in x], labels)
+        ctl(self.root, "autofill")
+        self.write("s1")
+        self.assertEqual(self.skills(), self.OWN)
+        self.assertFalse((self.root / ".claude/THIRD-PARTY-NOTICES.md").exists())
+
+    def test_deselected_skills_are_removed(self):
+        self.choose_skills("@@ choices Q28", "superpowers", "@@ choices Q28b", "Debug & TDD", "Design & domain")
+        self.write("s1")
+        self.assertLessEqual({"tdd", "grilling", "verification-before-completion"}, self.skills())
+        sk = self.root / ".claude/skills"
+        edited, notice = sk / "grilling/SKILL.md", self.root / ".claude/THIRD-PARTY-NOTICES.md"
+        edited.write_text(edited.read_text() + "\nmy own rule\n")                    # the user's work: the whole skill stays
+        (sk / "codebase-design/mine.md").write_text("mine")
+        (sk / "own-skill").mkdir()
+        (sk / "own-skill/SKILL.md").write_text("---\nname: own-skill\ndescription: d\n---\n")
+        ctl(self.root, "answer", "--phase", "agents", stdin="@@ answer Q28\nnone\n@@ answer Q28b\nnone\n")
+        plan = ctl(self.root, "plan", "--out", str(self.tmp / "s2"))
+        self.assertIn(".claude/skills/tdd/SKILL.md", plan["retired"]["remove"])
+        self.assertEqual({k["path"] for k in plan["retired"]["kept"]}, {".claude/skills/grilling", ".claude/skills/codebase-design"})
+        self.assertTrue((sk / "tdd/SKILL.md").is_file())                             # a plan writes nothing
+        res = ctl(self.root, "apply", "--staging", plan["staging"], stdin="")
+        self.assertIn(".claude/skills/tdd/SKILL.md", res["removed"])
+        self.assertEqual(self.skills(), self.OWN | {"own-skill", "grilling", "codebase-design"})
+        self.assertTrue(notice.is_file())                                            # two copied skills are still here
+        self.assertEqual(self.write("s3")[1]["removed"], [])                         # settled
+        ctl(self.root, "restore", res["backup"].rsplit("/", 1)[1], "--yes")
+        self.assertTrue((sk / "tdd/SKILL.md").is_file())
+        self.assertTrue((sk / "own-skill/SKILL.md").is_file())
+
+    def test_skills_chosen_before_stay_on_an_upgrade(self):
+        self.choose_skills("@@ choices Q28b", "Debug & TDD")
+        self.write("s1")
+        sp = self.root / ".claude/setup/state.json"
+        st = json.loads(sp.read_text())
+        st["template_version"] = "0.12.0"
+        sp.write_text(json.dumps(st))
+        self.assertEqual(ctl(self.root, "whats-new")["new_questions"], [])
+        self.assertEqual(self.write("s2")[1]["removed"], [])
+        self.assertIn("tdd", self.skills())
+
+    def test_pocock_skills(self):
+        self.choose_skills("@@ choices Q28", "superpowers", "@@ choices Q28b", "Debug & TDD", "Design & domain")
         out = self.tmp / "stg"
         ctl(self.root, "plan", "--out", str(out))
         f = out / "files/.claude"

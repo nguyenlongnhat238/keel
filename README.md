@@ -29,8 +29,8 @@ Generated (depending on your answers):
 │   ├── agents/                explorer (haiku), planner (opus), coder (sonnet), reviewer, doc-writer
 │   │                          + the specialists you pick for analysis, spec, development, review and test
 │   ├── skills/                /start-task (plan mode), /finish-task, /sync-context, /view-history
-│   │                          + curated skills from Matt Pocock, superpowers, frontend-design
-│   ├── THIRD-PARTY-NOTICES.md licence notices for the copied skills
+│   │                          + only if you pick them: curated skills from Matt Pocock, superpowers, frontend-design
+│   ├── THIRD-PARTY-NOTICES.md licence notices for the copied skills, if any
 │   ├── memdb/                 keel-memory: SQLite FTS5 index + MCP server + history viewer
 │   ├── codemap/               optional: function-level code map over graphify
 │   ├── hooks/                 .env guard, secret scan (gitleaks or built-in), SessionStart, ticket detection, Stop reminder
@@ -86,9 +86,9 @@ Generated (depending on your answers):
   - Each person needs `graphify` (`uv tool install graphifyy==0.9.137`, about 200 MB); setup asks before installing it. Without it, lookups fall back to the text search. keel does not run `graphify install`, which edits `CLAUDE.md` and adds its own hooks.
 - **Browse the history yourself with `/view-history`.** It opens a local page over the database (or the files): type, ticket and date filters, accent-insensitive search with highlights, `"exact phrase"` and `-exclude`, sorting, formatted Markdown, related entries of the same ticket, and download of the filtered result. New entries appear while it is open. The page is read-only, listens on `127.0.0.1` behind a random address, and stops 15 minutes after you close it. `python3 .claude/memdb/keel_memdb.py ui --static history.html` writes the same page as one file with the data inside.
 - **Ticket-aware without commands.** When a prompt mentions a ticket id or link (Jira, GitLab, GitHub, Linear), a `UserPromptSubmit` hook injects related history from `keel-memory`, plus a pointer to the start-task flow. This happens once per ticket per session. Ticket prefixes are learned from git history, so `UTF-8` is never taken for a ticket. `/start-task` explores read-only, plans in real **plan mode** (approval via `ExitPlanMode`) and creates the branch only after approval.
-- **Curated skills from [mattpocock/skills](https://github.com/mattpocock/skills) (MIT).** These are skills, not agents. They are copied into `.claude/skills/` in groups you choose, and the upstream commit is pinned in `THIRD-PARTY-NOTICES.md`:
-  - *Debug & TDD* (default): `diagnosing-bugs`, `tdd`.
-  - *Design & domain* (default): `grilling`, `grill-me`, `grill-with-docs`, `domain-modeling`, `codebase-design`, `improve-codebase-architecture`. Their glossary and ADRs map to `.claude/GLOSSARY.md` and `.claude/decisions/`.
+- **Curated skills from [mattpocock/skills](https://github.com/mattpocock/skills) (MIT).** These are skills, not agents. They are copied into `.claude/skills/` in groups you choose (none by default; take a group out later and its untouched copies are removed), and the upstream commit is pinned in `THIRD-PARTY-NOTICES.md`:
+  - *Debug & TDD*: `diagnosing-bugs`, `tdd`.
+  - *Design & domain*: `grilling`, `grill-me`, `grill-with-docs`, `domain-modeling`, `codebase-design`, `improve-codebase-architecture`. Their glossary and ADRs map to `.claude/GLOSSARY.md` and `.claude/decisions/`.
   - *Handoff & research*: `handoff`, `research`, `prototype`, `writing-for-agents`.
 
   Skipped on purpose:

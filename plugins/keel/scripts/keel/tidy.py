@@ -128,7 +128,7 @@ MAX_REFS = 50
 
 
 def _emptied_dirs(root, removing, dests):
-    """Folders `_prune` will remove once these files are gone (the plan may still write files into some of them)."""
+    """Folders `prune` will remove once these files are gone (the plan may still write files into some of them)."""
     out, todo = set(), {(root / p).parent for p in removing}
     while todo:
         d = todo.pop()
@@ -380,7 +380,7 @@ def run(root, state, mode="dry"):
             state.setdefault("tidied", {})[x["path"]] = x["sha"]
             state["files"].pop(x["path"], None)
             dirs.add(p.parent)
-        res["removed_dirs"] = _prune(root, dirs, state)
+        res["removed_dirs"] = prune(root, dirs, state)
         res["backup"] = _rel(bdir, root)
         state["backups"].append({"ts": bdir.name, "kind": "tidy", "at": iso()})
         gone = set(res["removed"]) | {m["from"] for m in res["moved"]}
@@ -407,7 +407,7 @@ def unfixed_references(root, state):
     return out
 
 
-def _prune(root, dirs, state):
+def prune(root, dirs, state):
     """Remove the folders that became empty (a lone .gitkeep of keel counts as empty), never .claude itself."""
     gone = []
     todo = sorted(dirs, key=lambda d: -len(d.parts))

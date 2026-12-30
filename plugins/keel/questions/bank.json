@@ -2724,13 +2724,14 @@
           "id": "Q28",
           "key": "plugins.selected",
           "multiSelect": true,
+          "opt_in": true,
           "header": {
             "vi": "Skill/plugin",
             "en": "Skills/plugins"
           },
           "question": {
-            "vi": "Dùng bộ skill và plugin nào cho riêng dự án này? (skill được chép vào .claude/skills; Other: tên plugin khác hoặc 'none')",
-            "en": "Which skill packs and plugins for this project only? (skills are copied into .claude/skills; Other: other plugin names or 'none')"
+            "vi": "Dùng bộ skill và plugin nào cho riêng dự án này? Bỏ qua = không chép skill nào. (skill được chép vào .claude/skills; Other: tên plugin khác)",
+            "en": "Which skill packs and plugins for this project only? Skip = no skills. (skills are copied into .claude/skills; Other: other plugin names)"
           },
           "options_from": "plugins",
           "custom_to": "plugins.other",
@@ -2740,13 +2741,14 @@
           "id": "Q28b",
           "key": "vendor.mattpocock",
           "multiSelect": true,
+          "opt_in": true,
           "header": {
             "vi": "Skill Pocock",
             "en": "Pocock skills"
           },
           "question": {
-            "vi": "Chép nhóm skill chọn lọc nào của Matt Pocock (MIT) vào .claude/skills của dự án?",
-            "en": "Which curated Matt Pocock skill groups (MIT) should be copied into this project's .claude/skills?"
+            "vi": "Chép nhóm skill chọn lọc nào của Matt Pocock (MIT) vào .claude/skills của dự án? Bỏ qua = không chép.",
+            "en": "Which curated Matt Pocock skill groups (MIT) should be copied into this project's .claude/skills? Skip = none."
           },
           "options": [
             {
@@ -2783,10 +2785,7 @@
               }
             }
           ],
-          "default": [
-            "debug_tdd",
-            "design"
-          ],
+          "default": [],
           "custom_to": "vendor.mattpocock_other"
         },
         {

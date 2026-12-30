@@ -194,7 +194,7 @@ def _plugin_options(ctx, lang):
         opts.append({"value": "lsp", "label": "LSP: " + ", ".join(sorted(lsp))[:40],
                      "desc": {"vi": "Plugin: code intelligence theo stack, chỉ bật ở dự án này (cần binary language server)",
                               "en": "Plugin: code intelligence for the stack, enabled for this project only (needs the language server binary)"},
-                     "_plugins": sorted(lsp)})
+                     "_plugins": sorted(lsp), "recommend": True})
     opts.append({"value": "review_security", "label": "code-review + security-guidance",
                  "desc": {"vi": "Plugin chính thức (command + hook), chỉ bật ở dự án này", "en": "Official plugins (command + hooks), enabled for this project only"}})
     return opts[:OPT_MAX]
@@ -303,7 +303,7 @@ def resolve_default(q, ctx, opts):
                                                                                           "stack_langs"):
         return opts[0]["value"] if opts else None
     if q.get("options_from") == "plugins":
-        return [o["value"] for o in opts if o["value"] in ("superpowers", "frontend-design", "lsp")]
+        return [o["value"] for o in opts if o["value"] == "lsp"]  # third-party skills only when the user picks them
     det = _detected(q, ctx)
     if det:  # what the team already does beats any generic recommendation
         return det["value"]
@@ -361,7 +361,7 @@ def build_ask(q, ctx, lang, bank):
         if o["value"] in marked:
             label += suffix
         desc = (L(o.get("desc"), lang_q) or "").format_map(fmt)
-        if q.get("opt_in") and o["value"] in (defaults if default else []):
+        if q.get("opt_in") and q["key"] in ctx["_flat"] and o["value"] in (defaults if default else []):
             desc = {"vi": "Đang bật. ", "en": "Currently on. "}[lang] + desc
         ask_opts.append({"label": label, "description": desc[:200] or label})
     if len(ask_opts) < 2 and q.get("opt_in"):

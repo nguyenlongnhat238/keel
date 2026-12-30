@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from . import envdocs, experts, facts, legacy, tidy
+from . import envdocs, experts, facts, layout, legacy, tidy
 from .context import build_context, stack_permissions
 from .engine import render
 from .state import load_answers, load_state, save_state, setup_dir, state_exists
@@ -668,6 +668,9 @@ def plan(root, scan, out_dir=None):
     summary = {}
     for c in changes:
         summary[c["action"]] = summary.get(c["action"], 0) + 1
+    gone = layout.retired(root, st, {o["dest"] for o in outs})
+    if gone["remove"]:
+        summary["remove"] = len(gone["remove"])
     result = {
         "staging": str(staging),
         "root": str(root),
@@ -678,13 +681,16 @@ def plan(root, scan, out_dir=None):
         "post_actions": post,
         "defaults_used": load_answers(root).get("defaults_used", []),
         "tidy": tidy_pv,
+        "retired": gone,
         "env_guard_conflicts": envdocs.conflicts(root, scan),
         "legacy_carried": [{"dest": o["dest"], "from": o["carried_from"]} for o in outs if o.get("carried_from")],
         "legacy_collisions": ctx["legacy"].get("collisions", []),
     }
     write_json(staging / "changes.json", result)
     result["tidy"] = tidy.compact(tidy_pv)  # full list with hashes: staging/changes.json
-    result["tree"] = tree_preview([c for c in changes if c["action"] not in ("unchanged", "skip")])
+    result["retired"] = dict(gone, remove=sorted(gone["remove"]))
+    result["tree"] = tree_preview([c for c in changes if c["action"] not in ("unchanged", "skip")]
+                                  + [{"action": "remove", "dest": d} for d in gone["remove"]])
     return result
 
 
@@ -858,6 +864,8 @@ def apply(root, staging, decisions):
         raise SystemExit("no changes.json in staging; run plan first")
     stale = [c["dest"] for c in plan_data["changes"]
              if c["action"] not in ("error",) and sha256_file(root / c["dest"]) != c["pre_sha"]]
+    going = (plan_data.get("retired") or {}).get("remove") or {}
+    stale += [rel for rel, sha in going.items() if sha256_file(root / rel) != sha]
     if stale:
         return {"ok": False, "error": "files changed since plan; run plan again", "stale": stale}
     st = load_state(root)
@@ -965,7 +973,13 @@ def apply(root, staging, decisions):
         elif c["mode"] == "once":
             st["files"][dest] = {"mode": "once", "workdata": True, "section": c["section"], "phase": c["phase"],
                                  "keys": c.get("keys", []), "created": True}
-    write_json(bdir / "manifest.json", {"kind": "apply", "ts": ts, "created": created, "modified": modified})
+    for rel in going:
+        backup(rel)
+        (root / rel).unlink()
+        st["files"].pop(rel, None)
+        (setup_dir(root) / "base" / rel).unlink(missing_ok=True)
+    tidy.prune(root, {(root / rel).parent for rel in going}, st)
+    write_json(bdir / "manifest.json", {"kind": "apply", "ts": ts, "created": created, "modified": modified, "removed": sorted(going)})
     st["template_version"] = plugin_version()
     st["keel_version"] = plugin_version()
     st["backups"].append({"ts": ts, "kind": "apply", "at": iso()})
@@ -973,7 +987,7 @@ def apply(root, staging, decisions):
     st["tidy"] = plan_data.get("tidy") or {}  # what `tidy` may touch: exactly what was reviewed
     save_state(root, st)
     return {"ok": True, "backup": str(bdir.relative_to(root)), "created": created, "modified": modified,
-            "skipped": skipped, "renamed": renamed, "post_actions": plan_data.get("post_actions", [])}
+            "skipped": skipped, "renamed": renamed, "removed": sorted(going), "post_actions": plan_data.get("post_actions", [])}
 
 
 def _file_record(c, target, prev):

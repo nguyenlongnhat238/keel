@@ -202,7 +202,7 @@ def _vendor_ctx(vals):
         return read_json(TEMPLATES / "vendor" / name / "VENDOR.json") or {"groups": {}}
 
     pocock = vals.get("vendor.mattpocock")
-    pocock = ["debug_tdd", "design"] if pocock is None else [pocock] if isinstance(pocock, str) else pocock
+    pocock = [] if pocock is None else [pocock] if isinstance(pocock, str) else pocock
     sel = vals.get("plugins.selected") or []
     sel = ([sel] if isinstance(sel, str) else sel) + re.split(r"[,\s]+", vals.get("plugins.other") or "")
     if (vals.get("plugins.other") or "").strip().lower() in ("none", "không", "khong"):
