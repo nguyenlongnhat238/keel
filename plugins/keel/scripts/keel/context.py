@@ -208,7 +208,7 @@ def _vendor_ctx(vals):
     if (vals.get("plugins.other") or "").strip().lower() in ("none", "không", "khong"):
         sel = []
     groups = meta("mattpocock-skills")["groups"]
-    packs = [{"name": "mattpocock-skills", "skills": [s for g in pocock for s in groups.get(g, [])]}]
+    packs = [{"name": "mattpocock-skills", "skills": list(dict.fromkeys(s for g in pocock for s in groups.get(g, [])))}]
     if "superpowers" in sel:
         # one debugging and one TDD skill are enough: two with the same trigger compete for every bug report
         dup = {"systematic-debugging", "test-driven-development"} if "debug_tdd" in pocock else set()
@@ -218,7 +218,7 @@ def _vendor_ctx(vals):
     packs = [p for p in packs if p["skills"]]
     skills = [s for p in packs for s in p["skills"]]
     return {"packs": packs, "skills": skills, "any": bool(skills),
-            "domain": bool({"domain-modeling", "grill-with-docs", "improve-codebase-architecture"} & set(skills))}
+            "domain": bool({"domain-modeling", "improve-codebase-architecture"} & set(skills))}
 
 
 def _docs_ctx(scan, vals, mode, cleanup, outside):

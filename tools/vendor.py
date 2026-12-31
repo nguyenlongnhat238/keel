@@ -39,9 +39,14 @@ def skill_files(repo, commit, skill, base):
 
 
 def adapt(name, data):
-    """What keel changes in a bundled file: skill names lose the plugin's prefix, which does not exist in a project, and
-    a mention of a skill keel does not bundle goes."""
-    return data.replace(b"superpowers:", b"").replace(b" (writing-skills)", b"") if name == "superpowers" else data
+    """What keel changes in a bundled file: skill names lose the plugin's prefix, which does not exist in a project, a mention
+    of a skill keel does not bundle goes, and a review is done by the project's own agent, once."""
+    if name != "superpowers":
+        return data
+    data = re.sub(rb"(?m)^\*\*Executing a plan\?\*\* .*$", b"**Running `/finish-task`?** Its review step is this review; don't add a second one.", data)
+    data = data.replace(b"Dispatch a `general-purpose` subagent, filling",
+                        b"Dispatch the project's `reviewer` agent (a `general-purpose` subagent when the project has none), filling")
+    return data.replace(b"superpowers:", b"").replace(b" (writing-skills)", b"")
 
 
 def compare(name, tmp):
@@ -51,7 +56,7 @@ def compare(name, tmp):
     subprocess.run(["git", "clone", "-q", "--filter=blob:none", "--no-checkout", url, str(repo)], check=True, timeout=180)
     head = git(repo, "rev-parse", "HEAD").decode().strip()
     out = {"commit": meta["commit"], "head": head, "changed": {}, "new": [], "gone": [], "local": []}
-    for skill in [s for g in meta["groups"].values() for s in g]:
+    for skill in dict.fromkeys(s for g in meta["groups"].values() for s in g):  # a skill can be in two groups
         now, then = skill_files(repo, head, skill, base or ""), skill_files(repo, meta["commit"], skill, base or "")
         if now is None:
             out["gone"].append(skill)

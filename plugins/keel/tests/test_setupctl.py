@@ -2390,6 +2390,41 @@ class DocsVendorBackupTest(unittest.TestCase):
         self.assertEqual(self.write("s2")[1]["removed"], [])
         self.assertIn("tdd", self.skills())
 
+    def test_skills_keel_no_longer_ships_leave_on_an_upgrade(self):
+        """0.14.1 had grill-me and grill-with-docs; superpowers brings both sides of a code review instead."""
+        self.choose_skills("@@ choices Q28", "superpowers", "@@ choices Q28b", "Design & domain")
+        self.write("s1")
+        self.assertLessEqual({"grilling", "requesting-code-review", "receiving-code-review"}, self.skills())
+        self.assertFalse({"grill-me", "grill-with-docs"} & self.skills())
+        sk, sp = self.root / ".claude/skills", self.root / ".claude/keel/setup/state.json"
+        st = json.loads(sp.read_text())
+        for name in ("grill-me", "grill-with-docs"):
+            (sk / name).mkdir()
+            (sk / name / "SKILL.md").write_text(f"---\nname: {name}\n---\nCall the Skill tool.\n")
+            sha = hashlib.sha256((sk / name / "SKILL.md").read_bytes()).hexdigest()
+            st["files"][f".claude/skills/{name}/SKILL.md"] = {"mode": "copy", "section": "vendor", "phase": "agents", "sha256": sha, "generated_sha": sha}
+        sp.write_text(json.dumps(st))
+        (sk / "grill-with-docs/SKILL.md").write_text("mine now\n")
+        plan, res = self.write("s2")
+        self.assertEqual(res["removed"], [".claude/skills/grill-me/SKILL.md"])
+        self.assertEqual([k["path"] for k in plan["retired"]["kept"]], [".claude/skills/grill-with-docs"])       # changed by the user
+
+    def test_bundled_skills_only_send_to_skills_that_are_there(self):
+        vendor = HERE.parent / "templates/vendor"
+        metas = {p.parent.name: json.loads(p.read_text()) for p in vendor.glob("*/VENDOR.json")}
+        for pack, meta in metas.items():
+            listed = {s for g in meta["groups"].values() for s in g}
+            self.assertEqual(listed, {p.parent.name for p in (vendor / pack).glob("*/SKILL.md")})
+            left_out = {s for k in meta.get("excluded", {}) for s in re.split(r",\s*", k)}
+            self.assertFalse(listed & left_out)
+            for group in meta["groups"].values():
+                for skill in group:
+                    text = "\n".join(p.read_text() for p in (vendor / pack / skill).rglob("*.md"))
+                    called = {n for m in re.findall(r"Skill tool[^.\n]*", text) for n in re.findall(r'"([a-z-]+)"', m)}
+                    self.assertLessEqual(called, set(group), skill)                    # groups are chosen one by one
+                    if pack == "superpowers":
+                        self.assertEqual([s for s in left_out if re.search(rf"\b{s}\b", text)], [], skill)
+
     def test_pocock_skills(self):
         self.choose_skills("@@ choices Q28", "superpowers", "@@ choices Q28b", "Debug & TDD", "Design & domain")
         out = self.tmp / "stg"

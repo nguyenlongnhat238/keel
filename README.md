@@ -100,18 +100,19 @@ Generated (depending on your answers):
   New entries appear while it is open. The page listens on `127.0.0.1` behind a random address, loads nothing from the internet and stops 15 minutes after you close it. `python3 .claude/keel/memdb/keel_memdb.py ui --static history.html` writes the history, without the Documents tab, as one file with the data inside.
 - **Ticket-aware without commands.** When a prompt mentions a ticket id or link (Jira, GitLab, GitHub, Linear), a `UserPromptSubmit` hook injects related history from `keel-memory`, plus a pointer to the start-task flow. This happens once per ticket per session. Ticket prefixes are learned from git history, so `UTF-8` is never taken for a ticket. `/start-task` explores read-only, plans in real **plan mode** (approval via `ExitPlanMode`) and creates the branch only after approval.
 - **Curated skills from [mattpocock/skills](https://github.com/mattpocock/skills) (MIT).** These are skills, not agents. They are copied into `.claude/skills/` in groups you choose (none by default; take a group out later and its untouched copies are removed), and the upstream commit is pinned in `THIRD-PARTY-NOTICES.md`:
-  - *Debug & TDD*: `diagnosing-bugs`, `tdd`.
-  - *Design & domain*: `grilling`, `grill-me`, `grill-with-docs`, `domain-modeling`, `codebase-design`, `improve-codebase-architecture`. Their glossary and ADRs map to `.claude/GLOSSARY.md` and `.claude/decisions/`.
+  - *Debug & TDD*: `diagnosing-bugs`, `tdd`, `codebase-design` (which `tdd` refers to).
+  - *Design & domain*: `grilling` (say "grill me"), `domain-modeling`, `codebase-design`, `improve-codebase-architecture`. Their glossary and ADRs map to `.claude/GLOSSARY.md` and `.claude/decisions/`.
   - *Handoff & research*: `handoff`, `research`, `prototype`, `writing-for-agents`.
 
   Skipped on purpose:
   - `code-review` clashes with the built-in `/code-review`.
+  - `grill-me` and `grill-with-docs` only start `grilling`.
   - `to-spec`, `to-tickets`, `triage`, `wayfinder` and `implement-spec` need Matt's own tracker setup.
   - `pr` and `git-guardrails` overlap with keel's git flow and hooks.
   - Unfinished skills are left out.
 
 - **Skills belong to the project, not to your user account.** Every skill is copied into `.claude/skills/`, so each project has its own set and teammates get it with the repo:
-  - [obra/superpowers](https://github.com/obra/superpowers) (MIT): `verification-before-completion`, `receiving-code-review`, `dispatching-parallel-agents`, plus `systematic-debugging` and `test-driven-development` when the Pocock *Debug & TDD* group is not chosen. Its planning and execution skills are left out because they keep their own plan files and commit on their own.
+  - [obra/superpowers](https://github.com/obra/superpowers) (MIT): `verification-before-completion`, `requesting-code-review` (with the project's `reviewer` agent), `receiving-code-review`, `dispatching-parallel-agents`, plus `systematic-debugging` and `test-driven-development` when the Pocock *Debug & TDD* group is not chosen. Its planning and execution skills are left out because they keep their own plan files and commit on their own.
   - `frontend-design` by Anthropic (Apache-2.0), offered when there is a web repo.
   - Any other marketplace plugin you type: `skill-import` lists its skills, scripts and licence, then copies them after your confirmation.
 

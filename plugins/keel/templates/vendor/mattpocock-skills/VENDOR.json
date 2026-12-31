@@ -6,12 +6,11 @@
   "groups": {
     "debug_tdd": [
       "diagnosing-bugs",
-      "tdd"
+      "tdd",
+      "codebase-design"
     ],
     "design": [
       "grilling",
-      "grill-me",
-      "grill-with-docs",
       "domain-modeling",
       "codebase-design",
       "improve-codebase-architecture"
@@ -24,6 +23,7 @@
     ]
   },
   "excluded": {
+    "grill-me, grill-with-docs": "only start `grilling`, which answers to the word \"grill\" by itself",
     "code-review": "name clashes with Claude Code's built-in /code-review; needs its tracker setup",
     "to-spec, to-tickets, triage, wayfinder, implement-spec": "need setup-matt-pocock-skills (its own issue-tracker config); keel has its own ticket flow",
     "pr": "keel's /finish-task writes MR/PR text under the project's no-AI rules",

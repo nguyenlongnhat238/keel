@@ -2758,8 +2758,8 @@
                 "en": "Debug & TDD"
               },
               "desc": {
-                "vi": "diagnosing-bugs (vòng lặp tái hiện → giả thuyết → fix + regression test), tdd (test qua seam công khai, vertical slice)",
-                "en": "diagnosing-bugs (repro loop → hypotheses → fix + regression test), tdd (test through public seams, vertical slices)"
+                "vi": "diagnosing-bugs (vòng lặp tái hiện → giả thuyết → fix + regression test), tdd (test qua seam công khai, vertical slice), codebase-design (từ vựng thiết kế mà tdd dùng)",
+                "en": "diagnosing-bugs (repro loop → hypotheses → fix + regression test), tdd (test through public seams, vertical slices), codebase-design (the design vocabulary tdd uses)"
               }
             },
             {
@@ -2769,8 +2769,8 @@
                 "en": "Design & domain"
               },
               "desc": {
-                "vi": "grilling/grill-me (phỏng vấn chốt quyết định), domain-modeling (glossary + ADR), codebase-design, improve-codebase-architecture",
-                "en": "grilling/grill-me (decision interview), domain-modeling (glossary + ADR), codebase-design, improve-codebase-architecture"
+                "vi": "grilling (phỏng vấn chốt quyết định), domain-modeling (glossary + ADR), codebase-design, improve-codebase-architecture",
+                "en": "grilling (decision interview), domain-modeling (glossary + ADR), codebase-design, improve-codebase-architecture"
               }
             },
             {

@@ -182,8 +182,8 @@ def _plugin_options(ctx, lang):
                 lsp.add(p)
     opts = [
         {"value": "superpowers", "label": "superpowers",
-         "desc": {"vi": "5 skill chọn lọc của obra/superpowers (MIT), chép vào .claude/skills: verification, nhận review, chạy agent song song, debug, TDD",
-                  "en": "5 curated obra/superpowers skills (MIT), copied into .claude/skills: verification, receiving review, parallel agents, debugging, TDD"}},
+         "desc": {"vi": "6 skill chọn lọc của obra/superpowers (MIT), chép vào .claude/skills: verification, yêu cầu và nhận review code, chạy agent song song, debug, TDD",
+                  "en": "6 curated obra/superpowers skills (MIT), copied into .claude/skills: verification, requesting and receiving code review, parallel agents, debugging, TDD"}},
     ]
     roles = [r.get("role_hint") for r in scan.get("repos", [])] + list(ctx["_flat"].get("scaffold.roles") or [])
     if "web" in roles:
