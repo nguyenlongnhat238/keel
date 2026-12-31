@@ -12,7 +12,7 @@ import zipfile
 from pathlib import Path
 
 from .state import setup_dir
-from .util import BACKUP_DIR, iso, read_json, read_text, write_json
+from .util import BACKUP_DIR, is_backup_dir, iso, read_json, read_text, write_json
 
 DOC_DIRS = ["docs", "doc", "documentation", "wiki", "adr", "decisions", "design", "specs", "spec", "requirements"]
 TEXT_EXT = {".md", ".mdx", ".markdown", ".rst", ".txt", ".adoc", ".org"}
@@ -73,7 +73,7 @@ def claude_docs(root):
         rel, parts = _rel(p, root), p.relative_to(c).parts
         if (not p.is_file() or p.is_symlink() or p in history or rel in tracked or any(x.startswith(".") for x in parts)
                 or p.suffix.lower() not in READ_EXT or SKIP_FILE.search(rel) or p.name.lower().endswith(".local.md")
-                or set(parts[:-1]) & SKIP):
+                or set(parts[:-1]) & SKIP or any(is_backup_dir(x, n == 0) for n, x in enumerate(parts[:-1]))):
             continue
         kind = "claude_md" if parts == ("CLAUDE.md",) else "rule" if parts[0] == "rules" else "doc"
         if kind == "doc" and (parts[0] in CLAUDE_NOT_DOCS or (parts[0] == "docs" and state.get("last_apply"))

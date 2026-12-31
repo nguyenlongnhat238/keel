@@ -1017,6 +1017,8 @@ def _viewer_data(root, static=False):
         idx.c.close()
 
 
+BACKUP_DIRS = (re.compile(r"(?:^\.?claude[._-](?:bak|bk|backups?|old)|\.(?:bak|bk|backups?))(?:[._-]?\d[\w.-]*)?$", re.I),
+               re.compile(r"^(?:backups?|bak|bk)(?:[._-]?\d[\w.-]*)?$", re.I))  # the second only directly in .claude/
 DOC_SKIP = {"node_modules", "vendor", "dist", "build", "target", "coverage", "venv", "site-packages", "__pycache__"}
 DOC_LIMITS = (800, 300000, 8000000)  # files, bytes of one file, bytes in all
 
@@ -1064,7 +1066,8 @@ def documents(root):
     skip = set(SOURCES) | {"keel", "data", "export", "worktrees", "hooks", "setup", "templates", "memdb", "codemap"}
     for d, dirs, files in os.walk(str(claude)):
         top = Path(d) == claude
-        dirs[:] = [x for x in dirs if not x.startswith(".") and not (top and x.lower() in skip)]
+        dirs[:] = [x for x in dirs if not x.startswith(".") and not BACKUP_DIRS[0].search(x)
+                   and not (top and (x.lower() in skip or BACKUP_DIRS[1].match(x)))]
         for f in files:
             if f.lower().endswith((".md", ".markdown")) and not (top and re.sub(r"[-_ ]", "", Path(f).stem.lower()) in SOURCES):
                 found.setdefault(Path(d) / f, "Claude")

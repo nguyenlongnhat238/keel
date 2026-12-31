@@ -1,5 +1,6 @@
 """End-to-end tests for setupctl (run: python3 -m unittest discover -s plugins/keel/tests -v)."""
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -1978,6 +1979,30 @@ class DocsVendorBackupTest(unittest.TestCase):
         self.assertTrue((self.root / ".claude/agents/helper.md").is_file())  # original untouched
         full_setup(self.root)
         self.assertFalse(ctl(self.root, "scan")["pre_backup"]["suggested"])  # keel-managed now: never asked again
+
+    def test_backups_inside_claude_are_not_documents(self):
+        c = self.root / ".claude"
+        old = ["backups/2026-01-01/CLAUDE.md", "backups/2026-01-01/memories/a.md", ".backup/x/files/b.md", ".claude.bk-1/c.md", "claude.bak/d.md",
+               "docs.bak/e.md", "backup-2026/g.md"]
+        keep = ["notes/keep.md", "backup-plan.md", "notes/backup/how-we-back-up.md"]
+        for f in [*old, *keep]:
+            (c / f).parent.mkdir(parents=True, exist_ok=True)
+            (c / f).write_text(f"# {f}\nSee .claude/hooks/env-keys.sh\nRun `source .env`\n")
+        plan, _ = full_setup(self.root)
+        text = (c / "DOCS.md").read_text()
+        self.assertEqual([f for f in old if f in text], [])
+        self.assertEqual([f for f in keep if f not in text], [])                       # documents about backups are documents
+        self.assertEqual([p for p in plan["tidy"]["not_integrated"] if p.split("/", 1)[1] in old], [])
+        self.assertEqual({x["file"] for x in plan["env_guard_conflicts"]}, {f".claude/{f}" for f in keep})
+        warned = " ".join(ctl(self.root, "validate")["warnings"])
+        self.assertIn("notes/keep.md", warned)
+        self.assertEqual([f for f in old if f in warned], [])
+        spec = importlib.util.spec_from_file_location("keel_memdb_docs", MEMDB)
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        shown = {d["path"] for d in m.documents(self.root)}
+        self.assertIn(".claude/notes/keep.md", shown)
+        self.assertEqual([f for f in old if f".claude/{f}" in shown], [])
 
     def test_pre_backup_after_the_language_answer(self):
         """SKILL.md records Q1 before it offers the backup: answers are not files written by keel."""

@@ -20,7 +20,7 @@ from pathlib import Path
 from .docsrc import HISTORY_DIRS, claude_docs, history_files
 from .legacy import BACKUP_RE, NOT_BACKUP, legacy_permissions
 from .state import setup_dir
-from .util import BACKUP_DIR, TEMPLATES, iso, read_text, sha256_file, ts_compact, write_json
+from .util import BACKUP_DIR, TEMPLATES, is_backup_dir, iso, read_text, sha256_file, ts_compact, write_json
 
 SOURCE_DIR = ".claude/docs/source"
 TEXT_HISTORY = {".md", ".markdown", ".txt"}
@@ -178,7 +178,8 @@ def stale_references(root, files, dirs, own, texts=None):
     for dp, dns, fns in os.walk(root / ".claude"):
         top = Path(dp) == root / ".claude"
         inner = Path(dp) == root / ".claude/keel"
-        dns[:] = sorted(d for d in dns if not (top and d in REF_SKIP or inner and d == "setup") and not BACKUP_RE.match(d))
+        dns[:] = sorted(d for d in dns if not (top and d in REF_SKIP or inner and d == "setup") and not BACKUP_RE.match(d)
+                        and not is_backup_dir(d, top))
         for f in sorted(fns):
             texts.setdefault(_rel(Path(dp) / f, root), None)
     for rel, text in texts.items():

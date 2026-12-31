@@ -18,6 +18,16 @@ WORKDATA = (".claude/memories", ".claude/plans", ".claude/backlog", ".claude/WOR
             ".claude/export")
 
 
+BACKUP_NAME = re.compile(r"(?:^\.?claude[._-](?:bak|bk|backups?|old)|\.(?:bak|bk|backups?))(?:[._-]?\d[\w.-]*)?$", re.I)
+BACKUP_TOP = re.compile(r"^(?:backups?|bak|bk)(?:[._-]?\d[\w.-]*)?$", re.I)
+
+
+def is_backup_dir(name, top):
+    """A folder in .claude/ with copies of older files: `backups/` (only directly in .claude/, `top`: deeper down it can be a
+    document about backups), and `docs.bak`, `claude.bk-<date>` anywhere."""
+    return bool(BACKUP_NAME.search(name) or top and BACKUP_TOP.match(name))
+
+
 def plugin_version():
     data = read_json(PLUGIN_ROOT / ".claude-plugin" / "plugin.json", {})
     return data.get("version", "0.0.0")
