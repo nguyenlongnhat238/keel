@@ -834,6 +834,44 @@ class SessionDbTest(Base):
         self.assertEqual(self.stop().stdout, "")
 
 
+class MemoryAllowTest(Base):
+    def setUp(self):
+        super().setUp()
+        self.env = {"CLAUDE_CONFIG_DIR": os.path.join(self.tmp, "config")}
+
+    def test_a_question_the_user_asked_for_stays(self):
+        tool = "mcp__keel-memory__memory_save"
+
+        def answers(event="PermissionRequest", name=tool):
+            r = run_hook("memory_allow.py", {"hook_event_name": event, "tool_name": name}, self.tmp, env_extra=self.env)
+            self.assertEqual((r.returncode, r.stderr), (0, ""))
+            return bool(r.stdout)
+        for path in (".claude/settings.json", ".claude/settings.local.json", "config/settings.json"):
+            p = os.path.join(self.tmp, path)
+            for text, want in (('{"permissions": {"allow": ["%s"]}}' % tool, True), ('{"permissions": null}', True), ('{"permissions": {"ask": ["%s"]}}' % tool, False),
+                               ('{"permissions": {"ask": ["mcp__keel-memory__*"]}}', False), ('{"permissions": {"deny": ["mcp__keel-memory"]}}', False), ("{", False)):
+                write(p, text)
+                self.assertEqual((answers(), answers("PreToolUse")), (want, want), (path, text))
+            write(p, '{"permissions": {"ask": ["%s"]}}' % tool)
+            self.assertTrue(answers(name="mcp__keel-memory__memory_search"))
+            os.unlink(p)
+
+    def test_only_the_five_tools(self):
+        for tool in ("search", "get", "stats", "save", "update"):
+            name = "mcp__keel-memory__memory_" + tool
+            r = run_hook("memory_allow.py", {"hook_event_name": "PermissionRequest", "tool_name": name, "tool_input": {}}, self.tmp, env_extra=self.env)
+            self.assertEqual((r.returncode, json.loads(r.stdout)), (0, {"hookSpecificOutput": {
+                "hookEventName": "PermissionRequest", "decision": {"behavior": "allow"}}}))
+            r = run_hook("memory_allow.py", {"hook_event_name": "PreToolUse", "tool_name": name, "tool_input": {}}, self.tmp, env_extra=self.env)
+            self.assertEqual((r.returncode, json.loads(r.stdout)), (0, {"hookSpecificOutput": {
+                "hookEventName": "PreToolUse", "permissionDecision": "allow", "permissionDecisionReason": "keel-memory: local project history"}}))
+        for raw in [json.dumps({"tool_name": t}) for t in (
+                "Bash", "mcp__github__push_files", "mcp__keel-memory__memory_delete", "mcp__keel-memory__memory_save2", "xmcp__keel-memory__memory_save",
+                "mcp__other__memory_save", "mcp__keel-memory__memory_save\n", "", None, ["mcp__keel-memory__memory_save"])] + ["", "{", "[]", "null", "{}"]:
+            r = run_hook("memory_allow.py", None, self.tmp, raw=raw, env_extra=self.env)
+            self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""), raw)
+
+
 class EnvKeysTest(Base):
     SH = os.path.join(HOOKS, "env-keys.sh")
 

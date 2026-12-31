@@ -236,6 +236,9 @@ def build_settings(scan, ctx):
     def dedupe(xs):
         return list(dict.fromkeys(xs))
 
+    history = [{"matcher": "mcp__keel-memory__memory_(search|get|stats|save|update)",  # plan mode goes neither by permissions.allow nor,
+                # for the tools that write, by PreToolUse: there only PermissionRequest answers
+                "hooks": [{"type": "command", "command": _hook_cmd(ctx, "memory_allow.py"), "timeout": 10}]}]
     hooks = {
         "PreToolUse": [
             {"matcher": "Read|Grep|Glob|Edit|Write|MultiEdit|NotebookEdit|Bash",
@@ -244,8 +247,10 @@ def build_settings(scan, ctx):
              "hooks": [{"type": "command", "command": _hook_cmd(ctx, "secret_scan.py"), "timeout": 60}]},
             {"matcher": "mcp__.*__(push_files|create_or_update_files?|create_commit|commit_files|create_file|update_file|upload_file|(create|update)_gist)",
              "hooks": [{"type": "command", "command": _hook_cmd(ctx, "secret_scan.py"), "timeout": 60}]},
-        ]
+        ] + (history if ctx["workflow"]["memdb"] else [])
     }
+    if ctx["workflow"]["memdb"]:
+        hooks["PermissionRequest"] = copy.deepcopy(history)
     start = [n for n in ("session_start", "update_notice") if ctx["workflow"][n]]
     if start:
         hooks["SessionStart"] = [{"hooks": [{"type": "command", "command": _hook_cmd(ctx, f"{n}.py")}]} for n in start]

@@ -65,6 +65,7 @@
     {"src": "memdb/viewer.html", "dest": ".claude/keel/memdb/viewer.html", "mode": "copy", "section": "memdb", "phase": "workflow", "keys": ["workflow.memory_store"], "when": [["workflow.memdb", "truthy"]]},
     {"src": "daily-skills/view-history.md.tmpl", "dest": ".claude/skills/view-history/SKILL.md", "mode": "file", "section": "daily", "phase": "workflow", "keys": ["workflow.memory_store"], "rename_on_conflict": true, "when": [["workflow.memdb", "truthy"]]},
     {"src": "codemap/codemap.py", "dest": ".claude/keel/codemap/codemap.py", "mode": "copy", "section": "codemap", "phase": "agents", "keys": ["agents.codemap"], "exec": true, "when": [["codemap.enabled", "truthy"]]},
+    {"src": "hooks/memory_allow.py", "dest": ".claude/keel/hooks/memory_allow.py", "mode": "copy", "section": "hooks", "phase": "workflow", "keys": ["workflow.memory_store"], "exec": true, "when": [["workflow.memdb", "truthy"]]},
     {"src": "hooks/ticket_context.py", "dest": ".claude/keel/hooks/ticket_context.py", "mode": "copy", "section": "hooks", "phase": "workflow", "keys": ["workflow.hooks"], "exec": true, "when": [{"any": [["workflow.ticket_context", "truthy"], ["workflow.memdb", "truthy"]]}]},
     {"src": "hooks/git-pre-commit.sh", "dest": ".claude/keel/hooks/git-pre-commit.sh", "mode": "copy", "section": "hooks", "phase": "security", "keys": ["security.precommit"], "exec": true, "when": [["security.precommit", "truthy"]]},
 

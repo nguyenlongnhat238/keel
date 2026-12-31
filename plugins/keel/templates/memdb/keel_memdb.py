@@ -217,20 +217,27 @@ class Store:
     def __init__(self, root, create=False):
         self.path = Path(root) / STORE_REL
         self.c = None
-        if self.path.is_file() or create:
+        if create or self.path.is_file():
             self.path.parent.mkdir(parents=True, exist_ok=True)
             self.c = sqlite3.connect(str(self.path), timeout=10)
             self.c.row_factory = sqlite3.Row
-            self.c.execute("CREATE TABLE IF NOT EXISTS entries(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL,"
-                           " title TEXT NOT NULL, date TEXT, tickets TEXT, body TEXT, created_at REAL, updated_at REAL)")
-            cols = {r[1] for r in self.c.execute("PRAGMA table_info(entries)")}
+            if create:  # only for writing: a search must leave the database as it is
+                self.c.execute("CREATE TABLE IF NOT EXISTS entries(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL,"
+                               " title TEXT NOT NULL, date TEXT, tickets TEXT, body TEXT, created_at REAL, updated_at REAL)")
+            cols = self.cols = {r[1] for r in self.c.execute("PRAGMA table_info(entries)")}
+            if not create:
+                if not cols:
+                    self.c.close()
+                    self.c = None
+                return
             for col in ("source", "src_sha"):  # added in 1.3: where an imported entry came from
                 if col not in cols:
                     self.c.execute(f"ALTER TABLE entries ADD COLUMN {col} TEXT")
+                    cols.add(col)
             self.c.commit()
 
     def imported_shas(self):
-        return {r[0] for r in self.c.execute("SELECT DISTINCT src_sha FROM entries WHERE src_sha IS NOT NULL")} if self.c else set()
+        return {r[0] for r in self.c.execute("SELECT DISTINCT src_sha FROM entries WHERE src_sha IS NOT NULL")} if self.c and "src_sha" in self.cols else set()
 
     def import_file(self, kind, source, raw):
         """Import one history file (bytes). All or nothing; entries already stored are not added twice."""
@@ -870,6 +877,8 @@ WRITE_TOOLS = [
          "keywords": {"type": "array", "items": {"type": "string"}, "description": "Added to the entry's keywords"}},
          "required": ["id"]}},
 ]
+for _tool in TOOLS + WRITE_TOOLS:
+    _tool["annotations"] = {"readOnlyHint": _tool in TOOLS, "openWorldHint": False}
 INSTRUCTIONS = ("This project's work history (memories, plans, worklog) and backlog live in markdown files under .claude. Search it with "
                 "memory_search/memory_get; record new history with memory_save (it writes the file) and change entries with "
                 "memory_update. Use these tools without asking the user first.")

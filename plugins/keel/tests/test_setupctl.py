@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -1453,6 +1454,106 @@ class MemDbTest(unittest.TestCase):
 
 HOOKS = Path(__file__).resolve().parents[1] / "templates/hooks"
 
+
+
+class MemoryPermissionTest(unittest.TestCase):
+    """The five tools of keel-memory run without a question, in plan mode too (where permissions.allow is not enough)."""
+
+    MATCHER = "mcp__keel-memory__memory_(search|get|stats|save|update)"
+    TOOLS = [f"mcp__keel-memory__memory_{t}" for t in ("search", "get", "stats", "save", "update")]
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.root = self.tmp / "p"
+        make_multi(self.root)
+
+    def settings(self):
+        return json.loads((self.root / ".claude/settings.json").read_text())
+
+    def entries(self, event="PreToolUse"):
+        return [e for e in self.settings()["hooks"].get(event, []) if "memory_allow.py" in json.dumps(e)]
+
+    def apply(self, plan):
+        self.assertTrue(ctl(self.root, "apply", "--staging", plan["staging"], stdin="{}")["ok"])
+
+    def test_the_hook_comes_with_the_history_server(self):
+        self.apply(db_setup(self.root))
+        (entry,) = self.entries()
+        self.assertEqual(entry["matcher"], self.MATCHER)
+        self.assertEqual(self.entries("PermissionRequest"), [entry])                   # the only one plan mode listens to for save and update
+        self.assertTrue((self.root / ".claude/keel/hooks/memory_allow.py").is_file())
+        r = subprocess.run(entry["hooks"][0]["command"], shell=True, input=json.dumps({"tool_name": self.TOOLS[0]}), text=True, capture_output=True,
+                           env={**os.environ, "CLAUDE_PROJECT_DIR": str(self.root)})
+        self.assertEqual(json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"], "allow")
+        self.assertTrue(ctl(self.root, "validate")["ok"])
+
+    def test_no_hook_without_the_history_server(self):
+        ctl(self.root, "answer", "--phase", "language", stdin='{"answers":{"Q1":"English"}}')
+        ctl(self.root, "autofill")
+        p = self.root / ".claude/keel/setup/answers.json"
+        a = json.loads(p.read_text())
+        a["values"]["workflow.memory_store"] = "files"
+        p.write_text(json.dumps(a))
+        self.apply(ctl(self.root, "plan", "--out", str(self.tmp / "s")))
+        self.assertNotIn("keel-memory", json.dumps(self.settings()))
+        self.assertEqual(self.entries() + self.entries("PermissionRequest"), [])
+        self.assertFalse((self.root / ".claude/keel/hooks/memory_allow.py").exists())
+
+    def test_a_project_of_0_14_0_gets_the_hook_and_keeps_the_users_permissions(self):
+        self.apply(db_setup(self.root))
+        sp, stp = self.root / ".claude/settings.json", self.root / ".claude/keel/setup/state.json"
+        s, st = self.settings(), json.loads(stp.read_text())
+        s["hooks"]["PreToolUse"] = [e for e in s["hooks"]["PreToolUse"] if "memory_allow" not in json.dumps(e)]
+        del s["hooks"]["PermissionRequest"]
+        st["contributions"][".claude/settings.json"] = [c for c in st["contributions"][".claude/settings.json"] if "memory_allow" not in json.dumps(c)]
+        st.pop("generated", None)
+        st["files"].pop(".claude/keel/hooks/memory_allow.py")
+        (self.root / ".claude/keel/hooks/memory_allow.py").unlink()
+        up = "Bash(docker compose up *)"
+        s["permissions"]["ask"].remove(up)
+        s["permissions"]["allow"] += [up, "Bash(make *)"]
+        s["permissions"]["allow"].remove(self.TOOLS[4])
+        s["permissions"]["ask"].append(self.TOOLS[4])
+        sp.write_text(json.dumps(s))
+        stp.write_text(json.dumps(st))
+        self.apply(ctl(self.root, "plan", "--out", str(self.tmp / "s2")))
+        self.assertEqual((len(self.entries()), len(self.entries("PermissionRequest"))), (1, 1))
+        self.assertEqual(self.settings()["permissions"], s["permissions"])
+        self.assertTrue((self.root / ".claude/keel/hooks/memory_allow.py").is_file())
+
+    def test_the_tools_say_whether_they_only_read(self):
+        for extra in ([], ["--store", "db"]):
+            r = subprocess.run([sys.executable, str(MEMDB), "--project", str(self.root), "serve", *extra],
+                               input='{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n', capture_output=True, text=True, check=True)
+            self.assertEqual({t["name"]: t.get("annotations") for t in json.loads(r.stdout)["result"]["tools"]},
+                             {f"memory_{t}": {"readOnlyHint": t in ("search", "get", "stats"), "openWorldHint": False}
+                              for t in ("search", "get", "stats", "save", "update")})
+
+    def test_reading_changes_neither_the_database_nor_the_files(self):
+        """Also not a database from before 1.3, which has two columns less."""
+        data = self.root / ".claude/data"
+        data.mkdir(parents=True)
+        (self.root / ".claude/memories").mkdir()
+        (self.root / ".claude/memories/a.md").write_text("# A\nLMS-1\n")
+        c = sqlite3.connect(data / "history.db")
+        c.execute("CREATE TABLE entries(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL, date TEXT,"
+                  " tickets TEXT, body TEXT, created_at REAL, updated_at REAL)")
+        c.execute("INSERT INTO entries(kind,title,body,updated_at) VALUES('memory','Old one','x',1)")
+        c.commit()
+        c.close()
+
+        def files():
+            return {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file() and ".cache" not in p.parts}
+        before = files()
+        calls = [("memory_search", {"query": "old"}), ("memory_get", {"id": "db:1"}), ("memory_stats", {})]
+        r = subprocess.run([sys.executable, str(MEMDB), "--project", str(self.root), "serve", "--store", "db"], capture_output=True, text=True, check=True,
+                           input="".join(json.dumps({"jsonrpc": "2.0", "id": n, "method": "tools/call", "params": {"name": t, "arguments": a}}) + "\n"
+                                         for n, (t, a) in enumerate(calls)))
+        for line in r.stdout.splitlines():
+            self.assertFalse(json.loads(line)["result"]["isError"], line)
+        self.assertIn("Old one", r.stdout)
+        self.assertEqual(files(), before)
 
 
 class BacklogTest(unittest.TestCase):
