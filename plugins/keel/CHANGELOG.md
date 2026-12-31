@@ -2,6 +2,11 @@
 
 `/keel:update` shows the sections newer than the installed version, and the notice at the start of a session shows the title of the newest one. Keep both short.
 
+## 0.14.2: code review skills instead of grill-me
+- superpowers now brings `requesting-code-review` next to `receiving-code-review`. It uses the project's `reviewer` agent.
+- `grill-me` and `grill-with-docs` are gone; `grilling` stays and does the same when you say "grill me". `/keel:setup` removes untouched copies.
+- The *Debug & TDD* group includes `codebase-design`, which `tdd` refers to.
+
 ## 0.14.1: history without questions in plan mode, upgrades that keep your settings
 - The five `keel-memory` tools run in plan mode without waiting for you. An `ask` or `deny` rule of yours still wins.
 - An upgrade no longer brings back entries you removed or moved in `settings.json` and `.mcp.json`; the preview lists them.
