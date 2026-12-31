@@ -164,6 +164,7 @@ def main():
             data = {}
         if not cfg["update_notice"].get("enabled", True) or data.get("source", "startup") != "startup":
             return 0
+        lib.drop_forwarders(project)
         cache, today = read_json(cache_file(project)), time.strftime("%Y-%m-%d")
         if cache.get("shown") != today:
             lines = notices(cfg, project, cache)

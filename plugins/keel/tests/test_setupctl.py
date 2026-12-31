@@ -2047,7 +2047,7 @@ class LayoutTest(unittest.TestCase):
         res = self.apply(plan)
 
         self.assertEqual(self.folders(), {"agents", "hooks", "keel", "memories", "plans", "rules", "skills"})
-        self.assertEqual([p.name for p in (self.c / "hooks").iterdir()], ["mine.sh"])
+        self.assertEqual({p.name for p in (self.c / "hooks").iterdir()} - set(res["forwarders"]), {"mine.sh"})
         self.assertIn("## Mine", (self.c / "keel/templates/memory.md").read_text())
         text = sp.read_text() + (self.root / ".mcp.json").read_text()
         self.assertEqual(set(re.findall(r"[^\s\"]*\.claude/(?:hooks|memdb)/[\w.-]+", text)),
@@ -2067,6 +2067,42 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual(now, {k: v for k, v in before.items() if ".cache" not in k and ".pyc" not in k})
         self.assertFalse((self.c / "keel").exists())
         self.assertIsNone(ctl(self.root, "next-phase")["phase"])
+
+    def test_a_session_open_during_the_move_keeps_working(self):
+        """Such a session calls the hooks by their old path until it reads settings.json again; Python exits with 2 when a script
+        is missing, and for PreToolUse that means: block the call."""
+        self.old_project()
+        commands = [h["command"] for e in json.loads((self.c / "settings.json").read_text())["hooks"].values() for x in e for h in x["hooks"]]
+        self.apply(self.plan("s1"))
+
+        def run(command, tool_input, tool="Bash"):
+            return subprocess.run(command, shell=True, input=json.dumps({"tool_name": tool, "tool_input": tool_input, "cwd": str(self.root), "prompt": "x"}),
+                                  text=True, capture_output=True, cwd=self.root, env={**os.environ, "CLAUDE_PROJECT_DIR": str(self.root), "DISABLE_UPDATES": "1"})
+        for command in commands:
+            self.assertIn(".claude/hooks/", command)
+            r = run(command, {"command": "ls"})
+            self.assertEqual((r.returncode, r.stderr), (0, ""), command)
+        guard = next(c for c in commands if "env_guard" in c)
+        self.assertEqual(run(guard, {"command": "cat backend/.env"}).returncode, 2)     # and it still guards
+        self.assertTrue(ctl(self.root, "validate")["ok"])
+        # they leave by themselves: after a day, when a session starts
+        left = list((self.c / "hooks").iterdir())
+        start = f'{sys.executable} "{self.c}/keel/hooks/session_start.py"'
+        run(start, {})
+        self.assertEqual(sorted((self.c / "hooks").iterdir()), sorted(left))
+        (self.c / "hooks/mine.py").write_text("print('mine')\n")
+        for f in (self.c / "hooks").iterdir():
+            os.utime(f, (1, 1))
+        run(start, {})
+        self.assertEqual([p.name for p in (self.c / "hooks").iterdir()], ["mine.py"])
+        (self.c / "hooks/mine.py").unlink()
+
+    def test_reset_removes_the_forwarders(self):
+        self.old_project()
+        self.apply(self.plan("s1"))
+        self.assertTrue((self.c / "hooks/env_guard.py").is_file())
+        ctl(self.root, "reset", "--yes")
+        self.assertFalse((self.c / "hooks").exists())
 
     def test_the_new_git_hook_blocks_a_secret_in_both_layouts(self):
         full_setup(self.root)

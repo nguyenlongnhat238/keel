@@ -1085,6 +1085,7 @@ def apply(root, staging, decisions):
         (setup_dir(root) / "base" / rel).unlink(missing_ok=True)
     dirs = {(root / rel).parent for rel in going}.union(*(layout.drop_pycache(root / rel) for rel in going))
     dirs |= layout.remove_old_places(root, moved)  # last: settings.json names the new places by now
+    dirs |= layout.drop_forwarders(root)
     tidy.prune(root, {d for d in dirs if d.is_dir()}, st)
     git_hooks = layout.refresh_git_hooks((mv.get("git_hooks") or {}).get("refresh") or {})
     lost = [r for r in mv.get("references") or [] if r["now"] == "removed"]
@@ -1098,7 +1099,7 @@ def apply(root, staging, decisions):
     st["tidy"] = plan_data.get("tidy") or {}  # what `tidy` may touch: exactly what was reviewed
     save_state(root, st)
     return {"ok": True, "backup": str(bdir.relative_to(root)), "created": created, "modified": modified,
-            "skipped": skipped, "renamed": renamed, "removed": sorted(going), "moved": moved,
+            "skipped": skipped, "renamed": renamed, "removed": sorted(going), "moved": moved, "forwarders": [Path(f).name for f in layout.forwarders(moved)],
             "git_hooks_updated": git_hooks, "stale_references": mv.get("references") or [], "post_actions": plan_data.get("post_actions", [])}
 
 

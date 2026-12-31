@@ -286,6 +286,24 @@ def _ro_uri(path):
     return Path(os.path.abspath(path)).as_uri() + "?mode=ro"
 
 
+def drop_forwarders(project, age=86400):
+    """Remove the scripts keel left under the old names of its hooks (.claude/hooks/) for sessions that were open during the move."""
+    d = os.path.join(project, ".claude", "hooks")
+    try:
+        for name in os.listdir(d) if os.path.isdir(d) else []:
+            p = os.path.join(d, name)
+            if not name.endswith(".py") or os.path.islink(p) or not os.path.isfile(p) or time.time() - os.path.getmtime(p) <= age:
+                continue
+            with open(p, encoding="utf-8", errors="replace") as f:
+                ours = "keel: forwards to .claude/keel/hooks" in f.read(300)
+            if ours:
+                os.unlink(p)
+                if not os.listdir(d):
+                    os.rmdir(d)
+    except OSError:
+        pass
+
+
 def open_index(project):
     """The project's history index, or None when keel-memory is not installed."""
     memdb = os.path.join(project, ".claude", "keel", "memdb")

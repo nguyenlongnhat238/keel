@@ -106,6 +106,7 @@ def main():
         except ValueError:
             data = {}
         sid = lib.safe_sid((data or {}).get("session_id"))
+        lib.drop_forwarders(project)
         if cfg["session_start"].get("enabled", True):
             try:
                 print("\n".join(context(cfg, project)))

@@ -5,6 +5,7 @@ directly in `.claude/`; `apply` moves them, after the user has seen the plan. Un
 import os
 import re
 import shutil
+import time
 from pathlib import Path
 
 from .state import OLD_SETUP_DIR, SETUP_FILES, setup_dir
@@ -15,6 +16,22 @@ FOLDERS = ("hooks", "templates", "memdb", "codemap")
 OLD = tuple(f".claude/{f}/" for f in FOLDERS)
 GIT_HOOK = OWN + "hooks/git-pre-commit.sh"
 GIT_HOOKS = ("pre-commit", "pre-push")   # one script serves both, it looks at its own name
+FORWARD_MARK = "keel: forwards to .claude/keel/hooks"  # also in _keel_hooklib.py
+FORWARDER = f'''#!/usr/bin/env python3
+# generated-by: keel
+# {FORWARD_MARK}
+"""A Claude Code session that was open while keel moved its hooks still calls this path until it reads settings.json again.
+Python ends with exit code 2 when a script is missing, and for a PreToolUse hook that blocks the call. Removed by keel after a day."""
+import os
+import runpy
+import sys
+
+here = os.path.dirname(os.path.abspath(__file__))
+new = os.path.join(os.path.dirname(here), "keel", "hooks", os.path.basename(__file__))
+if os.path.isfile(new):
+    sys.argv[0] = new
+    runpy.run_path(new, run_name="__main__")
+'''
 GIT_HOOK_MARK, GIT_HOOK_DIR = "Installed by /keel:setup", OWN + "hooks"
 
 
@@ -32,7 +49,7 @@ def old_names(root):
     """Former names of keel's files in this project, where nothing is left under them."""
     root = Path(root)
     new = [_rel(p, root) for f in FOLDERS for p in (root / OWN / f).rglob("*") if p.is_file() and p.suffix != ".pyc"]
-    return {old for old in (".claude/" + n[len(OWN):] for n in new) if not (root / old).exists()}
+    return {old for old in (".claude/" + n[len(OWN):] for n in new) if not (root / old).exists() or _is_forwarder(root / old)}
 
 
 def moves(root, state, dests):
@@ -125,10 +142,33 @@ def remove_old_places(root, moved):
     """Second half, after settings.json names the new places. Returns the folders that may be empty now."""
     root, dirs, old_setup = Path(root), set(), Path(root) / OLD_SETUP_DIR
     gone = [root / old for old in moved] + (_setup_files(old_setup) if setup_dir(root) != old_setup else [])
+    forward = {root / old for old in forwarders(moved)}
     for p in gone:
-        p.unlink()
+        if p in forward:  # written over the old script: it is never missing, not even for a moment
+            write_text(p, FORWARDER)
+        else:
+            p.unlink()
         dirs.add(p.parent)
         dirs |= drop_pycache(p)
+    return dirs
+
+
+def _is_forwarder(p):
+    return p.suffix == ".py" and p.is_file() and not p.is_symlink() and FORWARD_MARK in (read_text(p) or "")[:300]
+
+
+def forwarders(moved):
+    """The moved files that leave a small script under their old name: the hooks."""
+    return [old for old in moved if old.startswith(".claude/hooks/") and old.endswith(".py") and not Path(old).name.startswith("_")]
+
+
+def drop_forwarders(root, age=86400):
+    """Those from an earlier move; the hooks at the start of a session do the same (`drop_forwarders` in _keel_hooklib.py)."""
+    dirs = set()
+    for p in (Path(root) / ".claude/hooks").glob("*.py"):
+        if _is_forwarder(p) and time.time() - p.stat().st_mtime > age:
+            p.unlink()
+            dirs.add(p.parent)
     return dirs
 
 
