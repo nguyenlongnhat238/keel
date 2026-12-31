@@ -4,7 +4,9 @@
 - **Không bao giờ đọc giá trị** trong `.env`, `.env.local`, `.env.*` (trừ file mẫu{{#if security.env_strict}}: không có ngoại lệ{{else}} `.env.example`, `.env.sample`, `.env.template`, `.env.dist`{{/if}}).
 - Chỉ được xem **tên key** bằng: `.claude/keel/hooks/env-keys.sh <file>`.
 - Không `cat`/`less`/`grep`/`source`/`cp` file env, không in biến môi trường (`env`, `printenv`) để xem secret.
-- `.claude/settings.local.json` chứa thông tin cá nhân/token: không đọc, không commit.
+- `.claude/settings.local.json` chứa thông tin cá nhân/token: không đọc, không commit. Muốn biết `env` trong đó có gì, chạy `.claude/keel/hooks/env-keys.sh .claude/settings.local.json`: chỉ liệt kê tên, không có giá trị.
+  - Giá trị dạng text là biến cùng tên: `$GITLAB_TOKEN`.
+  - Giá trị dạng JSON thì mỗi field là một biến: `"IDP_TESTING": {"host": …}` là `$IDP_TESTING_HOST`. Dùng thẳng trong lệnh (`ssh "$IDP_TESTING_USERNAME@$IDP_TESTING_HOST"`), không in ra. Secret lọt vào output của lệnh sẽ hiện là `[hidden: $TÊN]`; bản thân lệnh vẫn nhận giá trị thật.
 - Hook `PreToolUse` (`.claude/keel/hooks/env_guard.py`) chặn các cách đọc thông thường, kể cả tìm đệ quy có in ra nội dung các file này (loại file env bằng `--exclude='.env*' --exclude='*.env'`). Đây là lớp giảm rủi ro, không phải sandbox: lệnh nào lọt qua hook thì các quy tắc trên vẫn áp dụng. **Bị chặn thì không tìm cách lách**; hỏi người dùng.
 
 ## Không để lộ secret

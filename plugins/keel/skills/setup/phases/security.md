@@ -12,7 +12,7 @@ Print what each bundle contains, using the detected stacks from the `scan` and `
 Also state which rules apply whatever the bundles are:
 - **Always ask**: `git push`, PR/MR creation, `sudo`, `env`/`printenv`.
 - **Commit**: `git commit` is ask, or allow when autocommit = yes in the git phase.
-- **Always deny**: reading `.env*` secrets and `.claude/settings.local.json`.
+- **Always deny**: reading `.env*` secrets and `.claude/settings.local.json`. Its `env` may hold JSON objects: each field becomes a variable for commands (`$IDP_TESTING_HOST`), and secrets are masked in their output.
 
 Extra rules typed via Other must use the format `allow|ask|deny <rule>`, one per line (e.g. `allow Bash(make test *)`).
 

@@ -23,6 +23,7 @@ PATH_TOOLS = {"Read": "file_path", "Edit": "file_path", "Write": "file_path",
               "MultiEdit": "file_path", "NotebookEdit": "notebook_path"}
 
 # An env-file-looking token in a shell command: .env, .env.local, prod.env (with optional dir prefix)
+SETTINGS_EXPORT = re.compile(r"settings_env\.py[\"']?\s+[\"']?export")  # prints values: only the line of the SessionStart hook runs it
 ENV_TOKEN = re.compile(r"(?<![\w.-])((?:[^\s'\"`;&|<>()=]*/)?(?:\.env(?:\.[\w.-]+)?|[\w.-]+\.env))(?![\w.-])")
 
 _ROOT = r'(?:"\$\{?CLAUDE_PROJECT_DIR\}?"|"\$\{?CLAUDE_PROJECT_DIR\}?|\$\{?CLAUDE_PROJECT_DIR\}?)'
@@ -741,6 +742,8 @@ def bash_hit(command, guard, cwd, level=0):
         return None, None
     if level == 0:
         command = mask_data(command)
+    if SETTINGS_EXPORT.search(command):
+        return ".claude/settings.local.json", None
     env, search, rest = cfg["env"], None, command
     try:
         target, search, rest = analyse(command, guard, cwd, level)

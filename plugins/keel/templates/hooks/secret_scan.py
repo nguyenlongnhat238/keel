@@ -27,6 +27,7 @@ from collections import namedtuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _keel_hooklib as lib  # noqa: E402
+import settings_env  # noqa: E402
 
 LIMIT = 50           # seconds; Claude Code gives the hook 60 and lets the command through after that
 MAX_ITEMS = 20
@@ -191,6 +192,11 @@ def env_values(roots, cfg):
                         where = (key, os.path.relpath(p, root))
                         out.setdefault(v, where)
                         out.setdefault(base64.b64encode(v.encode()).decode().rstrip("="), where)
+    path = os.path.join(roots[0], ".claude", "settings.local.json") if roots else ""
+    for v, key in settings_env.secrets(path).items():
+        if len(v) >= 8 and not is_placeholder(v) and not v.isdigit():
+            out.setdefault(v, (key, ".claude/settings.local.json"))
+            out.setdefault(base64.b64encode(v.encode()).decode().rstrip("="), out[v])
     return out
 
 

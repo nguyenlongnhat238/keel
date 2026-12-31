@@ -2877,6 +2877,18 @@ class FactsAndGapsTest(unittest.TestCase):
         (d / "answers.json").write_text(json.dumps(a))
         (d / "state.json").write_text(json.dumps(st))
 
+    def test_json_values_in_local_env_are_wired(self):
+        """Whatever the user picked for the other hooks."""
+        ctl(self.root, "answer", "--phase", "workflow", stdin='{"answers":{"Q33":[]}}')
+        full_setup(self.root)
+        hooks = json.loads((self.root / ".claude/settings.json").read_text())["hooks"]
+        for event in ("SessionStart", "PostToolUse"):
+            self.assertEqual(sum("settings_env.py" in h["command"] for g in hooks[event] for h in g["hooks"]), 1, event)
+        self.assertEqual(hooks["PostToolUse"][0]["matcher"], "Bash")
+        (self.root / ".claude/settings.local.json").write_text('{"env": {"BOX": {"password": "Fake9Value"}}}')
+        r = subprocess.run([".claude/keel/hooks/env-keys.sh", ".claude/settings.local.json"], cwd=self.root, capture_output=True, text=True)
+        self.assertIn("$BOX_PASSWORD", r.stdout)
+
     def test_update_asks_only_what_is_new(self):
         ctl(self.root, "answer", "--phase", "agents", stdin='{"answers":{"Q29":"Use suggested table"}}')
         ctl(self.root, "answer", "--phase", "agents", stdin='{"answers":{"Q29f":["test-engineer"]}}')
@@ -3408,7 +3420,7 @@ printf %s "${{3##*==}}" > {self.bin}/version
         make_multi(root)
         full_setup(root)
         s = json.loads((root / ".claude/settings.json").read_text())
-        self.assertEqual([h["hooks"][0]["command"].rsplit("/", 1)[1].strip('"') for h in s["hooks"]["SessionStart"]], ["session_start.py", "update_notice.py"])
+        self.assertEqual([h["hooks"][0]["command"].rsplit("/", 1)[1].strip('"') for h in s["hooks"]["SessionStart"]], ["settings_env.py", "session_start.py", "update_notice.py"])
         self.assertTrue((root / ".claude/keel/hooks/update_notice.py").is_file())
         ans = root / ".claude/keel/setup/answers.json"
         d = json.loads(ans.read_text())

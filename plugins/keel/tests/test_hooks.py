@@ -894,6 +894,109 @@ class EnvKeysTest(Base):
         self.assertIn("not found", r.stderr)
 
 
+class SettingsEnvTest(Base):
+    """`env` of settings.local.json: Claude Code turns an object into "[object Object]", so keel hands out its fields."""
+    ENV = {"GITLAB_TOKEN": "glx-Fake9Token7Value", "NODE_ENV": "production", "EMPTY_PAT": "", "SUDO_ASKPASS": "/usr/bin/ask",
+           "IDP_TESTING": {"username": "itdev", "password": "it's $HOME `id` 9", "host": "192.0.2.7", "folder": "/srv/www", "port": 22, "tls": True,
+                           "note": None, "tags": ["a", "b"], "jump-host": {"hostName": "192.0.2.8"}},
+           "AS_TEXT": '{"apiKey": "Fake8Key6Value"}', "IDP_TESTING_HOST": "from-the-user"}
+
+    def setUp(self):
+        super().setUp()
+        self.p = os.path.join(self.tmp, "my p")
+        self.file = os.path.join(self.p, ".claude/settings.local.json")
+        self.envfile = os.path.join(self.tmp, "envfile")
+        write(self.file, json.dumps({"env": self.ENV}))
+
+    def hook(self, payload):
+        r = run_hook("settings_env.py", payload, self.p, env_extra={"CLAUDE_ENV_FILE": self.envfile})
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        return r.stdout
+
+    def keys(self, path=None):
+        return subprocess.run([EnvKeysTest.SH, path or self.file], capture_output=True, text=True)
+
+    def test_fields_reach_shell_commands(self):
+        for _ in range(2):                                                          # start, then resume
+            self.assertEqual(self.hook({"hook_event_name": "SessionStart", "source": "startup"}), "")
+        with open(self.envfile) as f:
+            loader = f.read()
+        self.assertEqual(loader.count("settings_env.py"), 1)
+        for v in ("itdev", "Fake9Token", "192.0.2.7"):
+            self.assertNotIn(v, loader)                                             # the values stay in one place
+        names = ["USERNAME", "PASSWORD", "HOST", "FOLDER", "PORT", "TLS", "NOTE", "TAGS", "JUMP_HOST_HOST_NAME"]
+        show = "; ".join('printf "%%s\\n" "$IDP_TESTING_%s"' % n for n in names)
+        env = dict(os.environ, IDP_TESTING="[object Object]", IDP_TESTING_HOST="from-the-user", GITLAB_TOKEN="as-claude-code-set-it")
+
+        def run(cmd):
+            return subprocess.run(["bash", "-c", loader + "\n" + cmd], capture_output=True, text=True, env=env, cwd=self.tmp)
+        r = run(show)
+        self.assertEqual((r.stdout.splitlines(), r.stderr), (["itdev", "it's $HOME `id` 9", "from-the-user", "/srv/www", "22", "true", "", '["a","b"]', "192.0.2.8"], ""))
+        self.assertEqual(run('echo "$AS_TEXT_API_KEY $GITLAB_TOKEN"').stdout, "Fake8Key6Value as-claude-code-set-it\n")
+        self.assertEqual(json.loads(run('printf %s "$IDP_TESTING"').stdout), self.ENV["IDP_TESTING"])
+        write(self.file, json.dumps({"env": {"IDP_TESTING": {"username": "changed"}}}))
+        self.assertEqual(run('echo "$IDP_TESTING_USERNAME"').stdout, "changed\n")    # no new session needed
+        write(self.file, "{broken")
+        r = run("echo still-works")
+        self.assertEqual((r.stdout, r.stderr, r.returncode), ("still-works\n", "", 0))
+
+    def test_nothing_is_loaded_without_json(self):
+        for text in (json.dumps({"env": {"A": "b"}}), json.dumps({"env": ["x"]}), "[]", "{broken", None):
+            os.remove(self.file) if text is None else write(self.file, text)
+            self.hook({"hook_event_name": "SessionStart"})
+            self.assertFalse(os.path.exists(self.envfile), text)
+
+    def test_only_names_are_listed(self):
+        r = self.keys()
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        for want in (r"(?m)^GITLAB_TOKEN\b.*text", r"(?m)^EMPTY_PAT\b.*empty", r"(?m)^IDP_TESTING\b.*json", r"(?m)^  password\b.*\$IDP_TESTING_PASSWORD$",
+                     r"(?m)^  note\b.*empty", r"(?m)^  jump-host\.hostName\b.*\$IDP_TESTING_JUMP_HOST_HOST_NAME$", r"(?m)^  apiKey\b.*\$AS_TEXT_API_KEY$"):
+            self.assertRegex(r.stdout, want)
+        for v in ("Fake", "itdev", "it's", "192.0.2", "/srv", "production", "from-the-user", "/usr/bin"):
+            self.assertNotIn(v, r.stdout)
+        write(self.file, '{"env": {"A": "Fake9Token7Value",}}')
+        r = self.keys()
+        self.assertEqual((r.returncode, r.stdout.count("Fake"), r.stderr.count("Fake")), (1, 0, 0))
+        self.assertIn("not valid JSON", r.stderr)
+
+    def masked(self, out, err="", **more):
+        r = self.hook({"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "x"},
+                       "tool_response": dict({"stdout": out, "stderr": err, "interrupted": False, "isImage": False}, **more)})
+        return json.loads(r)["hookSpecificOutput"] if r else None
+
+    def test_values_are_masked_in_command_output(self):
+        got = self.masked("t=glx-Fake9Token7Value u=itdev h=192.0.2.7 production /usr/bin/ask\n", "pw it's $HOME `id` 9!", extra=1)
+        self.assertEqual(got, {"hookEventName": "PostToolUse", "updatedToolOutput": {
+            "stdout": "t=[hidden: $GITLAB_TOKEN] u=itdev h=192.0.2.7 production /usr/bin/ask\n", "stderr": "pw [hidden: $IDP_TESTING_PASSWORD]!",
+            "interrupted": False, "isImage": False, "extra": 1}})
+        self.assertIn("[hidden: $AS_TEXT_API_KEY]", self.masked("Fake8Key6Value")["updatedToolOutput"]["stdout"])
+        self.assertIn("[hidden: $IDP_TESTING_PASSWORD]", self.masked(json.dumps(self.ENV))["updatedToolOutput"]["stdout"])
+        self.assertIsNone(self.masked("nothing here"))
+        for raw in ("", "[]", "{", '{"hook_event_name":"PostToolUse","tool_response":"text"}'):
+            r = run_hook("settings_env.py", None, self.p, raw=raw)
+            self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""), raw)
+
+    def test_guard(self):
+        def guard(cmd):
+            return run_hook("env_guard.py", {"tool_name": "Bash", "tool_input": {"command": cmd}}, self.p).returncode
+        self.assertEqual(guard(".claude/keel/hooks/env-keys.sh .claude/settings.local.json"), 0)
+        self.assertEqual(guard('ssh "$IDP_TESTING_USERNAME@$IDP_TESTING_HOST" ls'), 0)
+        for cmd in ("python3 .claude/keel/hooks/settings_env.py export", 'cd .claude/keel/hooks && python3 "settings_env.py" export ../../x',
+                    "cat .claude/settings.local.json"):
+            self.assertEqual(guard(cmd), 2, cmd)
+
+    def test_values_do_not_get_committed(self):
+        init_repo(self.p)
+        write(os.path.join(self.p, ".gitignore"), ".claude\n")
+        write(os.path.join(self.p, "a.txt"), "x glx-Fake9Token7Value\n")
+        write(os.path.join(self.p, "b.txt"), "x Fake8Key6Value\n")
+        r = run_hook("secret_scan.py", {"tool_name": "Bash", "tool_input": {"command": "git add . && git commit -m x"}, "cwd": self.p}, self.p)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("GITLAB_TOKEN", r.stderr)
+        self.assertIn("AS_TEXT_API_KEY", r.stderr)
+        self.assertNotIn("Fake", r.stderr)
+
+
 class UpdateNoticeTest(Base):
     """The highlighted line at the start of a session. Tests never use the network: DISABLE_UPDATES is set."""
 

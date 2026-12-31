@@ -4,7 +4,9 @@
 - **Never read values** in `.env`, `.env.local`, `.env.*` (except template files{{#if security.env_strict}}: no exceptions{{else}} `.env.example`, `.env.sample`, `.env.template`, `.env.dist`{{/if}}).
 - You may only view **key names**, using: `.claude/keel/hooks/env-keys.sh <file>`.
 - Do not `cat`/`less`/`grep`/`source`/`cp` env files, and do not print environment variables (`env`, `printenv`) to look for secrets.
-- `.claude/settings.local.json` holds personal info/tokens: do not read it, do not commit it.
+- `.claude/settings.local.json` holds personal info/tokens: do not read it, do not commit it. To see what its `env` offers, run `.claude/keel/hooks/env-keys.sh .claude/settings.local.json`: it lists names, never values.
+  - A text value is the variable of that name: `$GITLAB_TOKEN`.
+  - Of a JSON value every field is a variable: `"IDP_TESTING": {"host": …}` is `$IDP_TESTING_HOST`. Use them in the command (`ssh "$IDP_TESTING_USERNAME@$IDP_TESTING_HOST"`), never print them. A secret that shows up in the output of a command reads `[hidden: $NAME]`; the command itself got the real value.
 - The `PreToolUse` hook (`.claude/keel/hooks/env_guard.py`) blocks the usual ways of reading these files, including recursive searches that would print them (leave env files out with `--exclude='.env*' --exclude='*.env'`). It is a safety net, not a sandbox: the rules above hold even when a command gets through. **If blocked, do not try to work around it**; ask the user.
 
 ## Do not leak secrets

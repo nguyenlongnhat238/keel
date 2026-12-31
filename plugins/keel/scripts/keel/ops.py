@@ -251,9 +251,11 @@ def build_settings(scan, ctx):
     }
     if ctx["workflow"]["memdb"]:
         hooks["PermissionRequest"] = copy.deepcopy(history)
+    # fields of JSON values in `env` of settings.local.json: variables for commands, masked in their output
+    fields = {"hooks": [{"type": "command", "command": _hook_cmd(ctx, "settings_env.py"), "timeout": 10}]}
+    hooks["PostToolUse"] = [dict({"matcher": "Bash"}, **fields)]
     start = [n for n in ("session_start", "update_notice") if ctx["workflow"][n]]
-    if start:
-        hooks["SessionStart"] = [{"hooks": [{"type": "command", "command": _hook_cmd(ctx, f"{n}.py")}]} for n in start]
+    hooks["SessionStart"] = [fields] + [{"hooks": [{"type": "command", "command": _hook_cmd(ctx, f"{n}.py")}]} for n in start]
     if ctx["workflow"]["ticket_context"] or ctx["workflow"]["memdb"]:  # memdb: also recalls history by topic
         hooks["UserPromptSubmit"] = [{"hooks": [{"type": "command", "command": _hook_cmd(ctx, "ticket_context.py"),
                                                  "timeout": 10}]}]
