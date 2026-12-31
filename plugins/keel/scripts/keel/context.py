@@ -23,9 +23,9 @@ STRATEGIES = {
     "trunk": {"main": "main", "base": "main", "merge": "squash"},
     "github_flow": {"main": "main", "base": "main", "merge": "squash"},
 }
-SKILL_PACKS = {"superpowers", "frontend-design", "mattpocock-skills"}
+SKILL_PACKS = {"superpowers", "frontend-design", "mattpocock-skills", "motion"}
 PLUGIN_IDS = {
-    # superpowers, frontend-design and mattpocock-skills are skill packs: _vendor_ctx copies them into .claude/skills/
+    # superpowers, frontend-design, motion and mattpocock-skills are skill packs: _vendor_ctx copies them into .claude/skills/
     "review_security": ["code-review", "security-guidance"],
 }
 
@@ -215,6 +215,8 @@ def _vendor_ctx(vals):
         packs.append({"name": "superpowers", "skills": [s for s in meta("superpowers")["groups"].get("all", []) if s not in dup]})
     if "frontend-design" in sel:
         packs.append({"name": "frontend-design", "skills": ["frontend-design"]})
+    if "motion" in sel or "motion" in (vals.get("vendor.motion") or []):
+        packs.append({"name": "motion", "skills": ["animate"]})
     packs = [p for p in packs if p["skills"]]
     skills = [s for p in packs for s in p["skills"]]
     return {"packs": packs, "skills": skills, "any": bool(skills),

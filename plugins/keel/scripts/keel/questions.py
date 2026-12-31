@@ -3,6 +3,7 @@ import copy
 import re
 
 from .experts import options as agent_options
+from .experts import project_roles
 from .scan import load_stacks
 from .state import load_answers, load_state, save_answers, save_state
 from .util import QUESTIONS, L, eval_when, iso, plugin_version, read_json, unflatten
@@ -233,6 +234,8 @@ def build_options(q, ctx, lang):
         opts = _stack_field(ctx, q, item, src.split(":", 1)[1])
     elif src == "plugins":
         opts = _plugin_options(ctx, lang)
+    elif src == "web_only":  # nothing to choose in a project without a web part: the question is not asked
+        opts = q["options"] if "web" in project_roles(ctx["scan"], ctx["_flat"]).values() else []
     elif src and src.startswith("agents:"):
         opts = agent_options(ctx["scan"], ctx["_flat"], ctx["stacks"], src.split(":", 1)[1])
     else:

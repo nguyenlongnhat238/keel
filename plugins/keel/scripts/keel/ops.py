@@ -124,7 +124,7 @@ def _vendor_outputs(ctx):
     packs = ctx["vendor"]["packs"]
     if not packs:
         return []
-    meta = {"section": "vendor", "phase": "agents", "keys": ["vendor.mattpocock", "plugins.selected"]}
+    meta = {"section": "vendor", "phase": "agents", "keys": ["vendor.mattpocock", "vendor.motion", "plugins.selected"]}
     outs, notices = [], []
     for pack in packs:
         base = TEMPLATES / "vendor" / pack["name"]

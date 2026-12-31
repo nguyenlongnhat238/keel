@@ -2425,6 +2425,63 @@ class DocsVendorBackupTest(unittest.TestCase):
                     if pack == "superpowers":
                         self.assertEqual([s for s in left_out if re.search(rf"\b{s}\b", text)], [], skill)
 
+    def web_repo(self):
+        fe = self.root / "motion-web"
+        (fe / "src").mkdir(parents=True, exist_ok=True)
+        (fe / "package.json").write_text(json.dumps({"dependencies": {"next": "15", "react": "19"}, "scripts": {"dev": "next dev"}}))
+        (fe / "src/index.tsx").write_text("export default 1\n")
+        sh(*GIT, "init", "-q", cwd=fe)
+        ctl(self.root, "scan")
+
+    def test_motion_skill_is_offered_to_web_projects(self):
+        self.web_repo()
+        ctl(self.root, "answer", "--phase", "language", stdin='{"answers":{"Q1":"English"}}')
+        q = {b["id"]: b for b in ctl(self.root, "questions", "--phase", "agents")["batch"]}["Q28c"]
+        self.assertEqual(q["default"], [])
+        self.assertEqual([o["label"] for o in q["ask"]["options"]], ["Motion", "None"])                 # never preselected or recommended
+        ctl(self.root, "answer", "--phase", "agents", stdin="@@ choices Q28c\nMotion\n")
+        ctl(self.root, "autofill")
+        self.write("s1")
+        self.assertIn("animate", self.skills())
+        self.assertNotIn("frontend-design", self.skills())
+        notice = (self.root / ".claude/THIRD-PARTY-NOTICES.md").read_text()
+        self.assertIn("motiondivision/ai-kit", notice)
+        self.assertIn("Motion](https://motion.dev) B.V.", notice)
+        skill = self.root / ".claude/skills/animate"
+        text = "\n".join(f.read_text() for f in skill.glob("*.md"))
+        self.assertIn("motion/react", text)
+        self.assertNotIn("skill://", text)                                                              # no server is set up for these
+        for link in re.findall(r"\]\(([\w-]+\.md)\)", text):
+            self.assertTrue((skill / link).is_file(), link)
+        self.assertNotIn("motion", (self.root / ".claude/settings.json").read_text())                   # not a plugin
+        ctl(self.root, "answer", "--phase", "agents", stdin="@@ answer Q28c\nnone\n")
+        self.assertIn(".claude/skills/animate/SKILL.md", self.write("s2")[1]["removed"])
+        self.assertNotIn("animate", self.skills())
+
+    def test_motion_typed_under_other_is_the_bundled_skill(self):
+        ctl(self.root, "answer", "--phase", "language", stdin='{"answers":{"Q1":"English"}}')
+        self.assertNotIn("Q28c", {b["id"] for b in ctl(self.root, "questions", "--phase", "agents")["batch"]})   # no web part here
+        ctl(self.root, "answer", "--phase", "agents", stdin="@@ answer Q28\nmotion\n")
+        ctl(self.root, "autofill")
+        self.write("s1")
+        self.assertIn("animate", self.skills())
+        self.assertNotIn("motion@", (self.root / ".claude/settings.json").read_text())
+
+    def test_motion_is_asked_once_on_an_upgrade_of_a_web_project(self):
+        self.web_repo()
+        self.choose_skills("@@ answer Q28", "none")
+        self.write("s1")
+        ap, sp = self.root / ".claude/keel/setup/answers.json", self.root / ".claude/keel/setup/state.json"
+        ans, st = json.loads(ap.read_text()), json.loads(sp.read_text())
+        for k in ("asked", "answered_with", "offered"):
+            ans[k].pop("Q28c", None)
+        ans["values"].pop("vendor.motion", None)
+        st["template_version"] = "0.14.2"
+        ap.write_text(json.dumps(ans)), sp.write_text(json.dumps(st))
+        self.assertIn("Q28c", json.dumps(ctl(self.root, "whats-new")["new_questions"]))
+        ctl(self.root, "answer", "--phase", "agents", stdin="@@ answer Q28c\nnone\n")
+        self.assertEqual(ctl(self.root, "whats-new")["new_questions"], [])
+
     def test_pocock_skills(self):
         self.choose_skills("@@ choices Q28", "superpowers", "@@ choices Q28b", "Debug & TDD", "Design & domain")
         out = self.tmp / "stg"
@@ -2788,7 +2845,7 @@ class FactsAndGapsTest(unittest.TestCase):
     CORE = {"explorer", "planner", "coder", "reviewer", "doc-writer"}
 
     def test_specialists_are_opt_in(self):
-        ctl(self.root, "answer", "--phase", "agents", stdin='{"answers":{"Q29":"Use suggested table"}}')
+        ctl(self.root, "answer", "--phase", "agents", stdin='{"answers":{"Q29":"Use suggested table"},"skip":["Q28","Q28b","Q28c"]}')
         batch = {b["id"]: b for b in ctl(self.root, "questions", "--phase", "agents")["batch"]}
         labels = [o["label"] for o in batch["Q29d"]["ask"]["options"]]
         self.assertTrue(labels[0].startswith("Kỹ sư theo stack"), labels)
@@ -2800,7 +2857,7 @@ class FactsAndGapsTest(unittest.TestCase):
         self.assertNotIn("security-auditor", (self.root / ".claude/skills/finish-task/SKILL.md").read_text())
         # editing the phase: the current choice is shown, and an empty answer switches it off
         ctl(self.root, "phase-reset", "--phase", "agents")
-        nb = ctl(self.root, "answer", "--phase", "agents", stdin='{"answers":{"Q29":"Use suggested table"},"skip":["Q28","Q28b"]}')
+        nb = ctl(self.root, "answer", "--phase", "agents", stdin='{"answers":{"Q29":"Use suggested table"},"skip":["Q28","Q28b","Q28c"]}')
         ask = next(b["ask"] for b in nb["batch"] if b["id"] == "Q29e")
         self.assertEqual([o["label"].split()[0] for o in ask["options"] if o["description"].startswith("Đang bật")], ["contract-reviewer", "ui-reviewer"])
         ctl(self.root, "answer", "--phase", "agents", stdin='{"answers":{"Q29e":[]}}')

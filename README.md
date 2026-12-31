@@ -29,7 +29,7 @@ Generated (depending on your answers):
 │   ├── agents/                explorer (haiku), planner (opus), coder (sonnet), reviewer, doc-writer
 │   │                          + the specialists you pick for analysis, spec, development, review and test
 │   ├── skills/                /start-task (plan mode), /finish-task, /sync-context, /view-history
-│   │                          + only if you pick them: curated skills from Matt Pocock, superpowers, frontend-design
+│   │                          + only if you pick them: curated skills from Matt Pocock, superpowers, frontend-design, Motion
 │   ├── THIRD-PARTY-NOTICES.md licence notices for the copied skills, if any
 │   ├── memories/ plans/ …     work history and backlog as markdown (a database instead, if you choose that)
 │   ├── decisions/ docs/       only if you turn on ADRs or move loose documents there
@@ -114,6 +114,7 @@ Generated (depending on your answers):
 - **Skills belong to the project, not to your user account.** Every skill is copied into `.claude/skills/`, so each project has its own set and teammates get it with the repo:
   - [obra/superpowers](https://github.com/obra/superpowers) (MIT): `verification-before-completion`, `requesting-code-review` (with the project's `reviewer` agent), `receiving-code-review`, `dispatching-parallel-agents`, plus `systematic-debugging` and `test-driven-development` when the Pocock *Debug & TDD* group is not chosen. Its planning and execution skills are left out because they keep their own plan files and commit on their own.
   - `frontend-design` by Anthropic (Apache-2.0), offered when there is a web repo.
+  - `animate` by [Motion](https://github.com/motiondivision/ai-kit) (MIT), offered when there is a web part: when to use CSS or Motion, rules for React, Vue and plain JS, performance and reduced motion. It does not install the `motion` package. Motion's other skills need its MCP server or a paid account and are left out.
   - Any other marketplace plugin you type: `skill-import` lists its skills, scripts and licence, then copies them after your confirmation.
 
   Language servers, hooks and commands are not skills and only run as plugins. Those are installed at project scope, enabled for this project only.

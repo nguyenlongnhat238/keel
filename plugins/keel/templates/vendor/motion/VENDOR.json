@@ -1,0 +1,16 @@
+{
+  "repo": "https://github.com/motiondivision/ai-kit (skills/)",
+  "commit": "293de53a125d2f1626a5a315fe33d99b0b5349a6",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2024 Motion B.V.",
+  "changes": "references to Motion's MCP server replaced by its public docs index; the source declares MIT in its package files, the licence text below is the one of motiondivision/motion",
+  "groups": {
+    "all": [
+      "animate"
+    ]
+  },
+  "excluded": {
+    "docs, add-component, css-spring, transition-preview, upgrade": "need Motion's MCP server",
+    "performance-audit": "needs a paid Motion+ account"
+  }
+}

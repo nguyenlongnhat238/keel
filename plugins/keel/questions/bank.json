@@ -2738,6 +2738,36 @@
           "revised": "0.8.0"
         },
         {
+          "id": "Q28c",
+          "key": "vendor.motion",
+          "multiSelect": true,
+          "opt_in": true,
+          "since": "0.15.0",
+          "header": {
+            "vi": "Animation",
+            "en": "Animation"
+          },
+          "question": {
+            "vi": "Thêm skill của thư viện Motion để làm animation cho giao diện web? Bỏ qua = không chép.",
+            "en": "Add the skill of the Motion library for animation in the web interface? Skip = none."
+          },
+          "options_from": "web_only",
+          "options": [
+            {
+              "value": "motion",
+              "label": {
+                "vi": "Motion",
+                "en": "Motion"
+              },
+              "desc": {
+                "vi": "Skill `animate` chính thức của Motion (MIT): chọn CSS hay Motion, React/Vue/JS, hiệu năng, reduced motion. Không tự cài package vào dự án",
+                "en": "Motion's own `animate` skill (MIT): CSS or Motion, React/Vue/JS, performance, reduced motion. Does not install the package in the project"
+              }
+            }
+          ],
+          "default": []
+        },
+        {
           "id": "Q28b",
           "key": "vendor.mattpocock",
           "multiSelect": true,

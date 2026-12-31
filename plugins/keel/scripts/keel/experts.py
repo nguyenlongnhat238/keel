@@ -66,7 +66,7 @@ def _pack(stack_id):
     return text.strip(), m.group(1).strip() if m else ""
 
 
-def _roles(scan, vals):
+def project_roles(scan, vals):
     """Every part of the project (existing repos + parts to scaffold) with its role."""
     out = {r["path"]: vals.get(f"repos.{r['id']}.role") or r.get("role_hint") for r in scan.get("repos", [])}
     if vals.get("scaffold.mode") == "scaffold":
@@ -77,7 +77,7 @@ def _roles(scan, vals):
 
 def available(scan, vals):
     """What the project has a use for: which conditional agents to offer."""
-    roles, planned = _roles(scan, vals), vals.get("scaffold.mode") == "scaffold"
+    roles, planned = project_roles(scan, vals), vals.get("scaffold.mode") == "scaffold"
     return {None: True, "database": bool(scan.get("has_database")) or planned,
             "ops": bool((scan.get("docker") or {}).get("present") or scan.get("ci")) or planned,
             "contract": len(roles) > 1 or bool(scan.get("has_api_spec")), "ui": bool(UI_ROLES & set(roles.values()))}
@@ -133,7 +133,7 @@ def build(ctx):
     ops = ([f"Docker files: {', '.join(f'`{f}`' for f in docker['files'][:8])}"] if docker.get("files") else []) + (
         [f"CI: {', '.join(f'{c['repo']}: {c['kind']}' for c in ci[:8])}"] if ci else [])
     specs = [f"`{p}/{s}`" if p != "." and not s.startswith(p + "/") else f"`{s}`" for p, r in facts.items() for s in r["specs"] if API_SPEC.match(s.rsplit("/", 1)[-1])]
-    ui = [p for p, role in _roles(ctx["scan"], vals).items() if role in UI_ROLES]
+    ui = [p for p, role in project_roles(ctx["scan"], vals).items() if role in UI_ROLES]
     have = available(ctx["scan"], vals)
     vi = 7 if ctx["lang"] == "vi" else 8
     on = {t[0]: t[0] in chosen and have[t[3]] for t in TEAM}

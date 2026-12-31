@@ -41,6 +41,9 @@ def skill_files(repo, commit, skill, base):
 def adapt(name, data):
     """What keel changes in a bundled file: skill names lose the plugin's prefix, which does not exist in a project, a mention
     of a skill keel does not bundle goes, and a review is done by the project's own agent, once."""
+    if name == "motion":  # the source serves the docs through its own server; keel's copy points at the public index
+        return data.replace(b"The latest docs are available via the Motion MCP. Search it with the `docs` skill (`skill://motion/docs/SKILL.md`).",
+                            b"The current docs are indexed at https://motion.dev/llms.txt: look an API up there before a non-trivial animation.")
     if name != "superpowers":
         return data
     data = re.sub(rb"(?m)^\*\*Executing a plan\?\*\* .*$", b"**Running `/finish-task`?** Its review step is this review; don't add a second one.", data)
