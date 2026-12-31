@@ -2,6 +2,14 @@
 
 `/keel:update` shows the sections newer than the installed version, and the notice at the start of a session shows the title of the newest one. Keep both short.
 
+## 0.14.1: history without questions in plan mode, upgrades that keep your settings
+- The five `keel-memory` tools run in plan mode without waiting for you. An `ask` or `deny` rule of yours still wins.
+- An upgrade no longer brings back entries you removed or moved in `settings.json` and `.mcp.json`; the preview lists them.
+- `BACKLOG.md` becomes one backlog entry per heading, and the README of the backlog folder is not an item.
+- Backup folders in `.claude/` (`backups/`, `*.bak`) are no longer listed in `DOCS.md`.
+- A session that is open while an older project is upgraded is no longer blocked by the moved hooks.
+- Searching no longer changes a history database from before keel-memory 1.3.
+
 ## 0.14.0: a backlog in the project history
 - Work for later is saved with the history (database or files) as kind `backlog`, with a priority. Ask "what is left?", or see it at the start of a session and on `/view-history`.
 - A finished item becomes a memory: same entry, the result on top, the original request below.

@@ -80,7 +80,7 @@ Generated (depending on your answers):
 
   **It works by itself, without questions.** The server and all its tools are approved in the project's `.claude/settings.json`, its tools are always loaded, and a prompt about something the project has dealt with before gets the matching history entries attached automatically (at most three titles, each once per session). One condition is outside keel's control: Claude Code ignores a project's allow rules until you trust that folder. Run `claude` in it once and choose "Yes, I trust this folder"; trusting a parent folder does not count. Setup and `/keel:setup-status` tell you when this is missing. To turn the automatic lookup off, set `"history_recall": {"enabled": false}` in `.claude/keel/hooks/keel-hooks.json`.
 
-  Search never asks: the server is pre-approved in the project's `.claude/settings.json` and its tools are allowed, so it works as soon as you trust the folder.
+  The history tools never wait for you: the server is pre-approved in the project's `.claude/settings.json`, its five tools are allowed, and a hook (`memory_allow.py`) approves exactly these five in plan mode too, saving included. They work as soon as you trust the folder. To be asked anyway, put a tool under `permissions.ask`, e.g. `mcp__keel-memory__memory_save`.
 - **Optional code map: which function calls which.** Off unless you choose it. keel uses [graphify](https://github.com/Graphify-Labs/graphify) (Apache-2.0) to parse the code into a graph, and answers from it across every repository:
 
   ```
@@ -116,7 +116,7 @@ Generated (depending on your answers):
   - Any other marketplace plugin you type: `skill-import` lists its skills, scripts and licence, then copies them after your confirmation.
 
   Language servers, hooks and commands are not skills and only run as plugins. Those are installed at project scope, enabled for this project only.
-- **Never overwrites silently.** Existing `settings.json` and `.mcp.json` are merged additively. An existing `CLAUDE.md` gets a managed block. Name clashes offer rename (`pk-<name>`), skip or replace. Every change is backed up to `.claude/.backup/<timestamp>/`.
+- **Never overwrites silently.** Existing `settings.json` and `.mcp.json` are merged: your entries stay, and what you removed or moved does not come back with an update. An existing `CLAUDE.md` gets a managed block. Name clashes offer rename (`pk-<name>`), skip or replace. Every change is backed up to `.claude/.backup/<timestamp>/`.
 - **An update asks only what is new.** After a plugin update, `/keel:setup` keeps every earlier answer and asks only questions that did not exist before, or whose choices really changed. For the agents it offers just the new ones. Everything is asked again only after `/keel:setup-reset` or "Start over".
 - **Respects your edits.** Files are tracked by hash. If you edited a generated file and the template changed, you choose *keep mine*, *use new* or a *3-way merge*.
 - **Never touches user-level config.** Only files inside the project folder are written. Git identity is set with `--local` only.
