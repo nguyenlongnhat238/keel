@@ -44,6 +44,7 @@ def load_state(root):
     data.setdefault("phases", {})
     data.setdefault("files", {})
     data.setdefault("contributions", {})
+    data.setdefault("generated", {})  # JSON files as last generated: what is missing now was removed by the user
     data.setdefault("git_config", [])
     data.setdefault("backups", [])
     return data

@@ -436,6 +436,58 @@ def json_merge(existing, ours):
     return merged, contrib, conflicts
 
 
+HOOK_SCRIPT = re.compile(r"[\w.-]+\.(?:py|sh|js)\b")
+
+
+def json_left_out(base, existing, ours):
+    """Parts of `ours` (as contributions) that keel had written before (`base`) and that are gone from the file: the user
+    removed, moved or changed them, so a merge must not bring them back. What `base` does not have is new and is added."""
+    out = []
+
+    def scripts(entries):
+        return {s for e in entries for s in HOOK_SCRIPT.findall(json.dumps(e)) if isinstance(e, dict)}
+
+    def walk(b, e, o, path):
+        for k, v in o.items():
+            p = path + [k]
+            if k not in b:
+                continue
+            if isinstance(v, dict):
+                if k not in e:  # all of it, also a key that is new: a part of a removed server is of no use
+                    out.extend(dict(c, path=p + c["path"]) for c in json_merge({}, v)[1])
+                elif isinstance(b[k], dict) and isinstance(e[k], dict):
+                    walk(b[k], e[k], v, p)
+            elif isinstance(v, list):
+                was, have = b[k] if isinstance(b[k], list) else [], e.get(k, [])
+                if not isinstance(have, list):
+                    continue
+                # a hook that a new version writes differently is not new: its script tells
+                gone = scripts(was) - scripts(have) if path[:1] == ["hooks"] else set()
+                out.extend({"op": "append", "path": p, "value": x} for x in v
+                           if x not in have and (x in was or scripts([x]) & gone))
+            elif k not in e:
+                out.append({"op": "set", "path": p, "value": v})
+
+    walk(base, existing, ours, [])
+    return out
+
+
+def json_from(contribs):
+    """The JSON that these contributions make up."""
+    data = {}
+    for c in contribs:
+        cur = data
+        for k in c["path"][:-1]:
+            cur = cur.setdefault(k, {}) if isinstance(cur, dict) else {}
+        if not isinstance(cur, dict):
+            continue
+        if c["op"] == "append":
+            cur.setdefault(c["path"][-1], []).append(c["value"])
+        else:
+            cur[c["path"][-1]] = copy.deepcopy(c["value"])
+    return data
+
+
 def json_unmerge(data, contribs):
     data = copy.deepcopy(data)
 
@@ -631,6 +683,7 @@ def plan(root, scan, out_dir=None):
             ch["block"] = list(o["markers"])
         elif mode == "json_merge":
             ours = o["json"]
+            ch["generated"] = ours
             if cur_text is None:
                 new_text = json.dumps(ours, ensure_ascii=False, indent=2) + "\n"
                 ch["action"] = "create"
@@ -647,6 +700,12 @@ def plan(root, scan, out_dir=None):
                 prev = st["contributions"].get(dest, []) if isinstance(st["contributions"].get(dest), list) else []
                 before = existing
                 existing, prev = layout.relocate(existing, moved, root), layout.relocate(prev, moved, root)
+                base = st["generated"].get(dest)  # up to 0.14.0 only the contributions were recorded
+                left = json_left_out(json_from(prev) if base is None else layout.relocate(base, moved, root), existing, ours)
+                if left:
+                    ch["left_out"] = left
+                    ours = json_unmerge(ours, left)
+                    prev = [c for c in prev if not any(c["path"] == x["path"] and c["value"] == x["value"] for x in left)]
                 # entries we added earlier but no longer want (template/answers changed) are withdrawn first
                 _, wanted, _ = json_merge({}, ours)
                 stale = [c for c in prev if c["op"] in ("append", "set") and not _still_wanted(c, wanted)]
@@ -699,6 +758,7 @@ def plan(root, scan, out_dir=None):
         "keel_version": plugin_version(),
         "summary": summary,
         "needs_decision": [c["dest"] for c in changes if c["options"]],
+        "left_out": [{"file": c["dest"], "path": ".".join(x["path"]), "value": x["value"]} for c in changes for x in c.get("left_out", [])],
         "changes": changes,
         "post_actions": post,
         "defaults_used": load_answers(root).get("defaults_used", []),
@@ -930,6 +990,8 @@ def apply(root, staging, decisions):
         write_from = None
         final_dest = dest
         if action in ("unchanged", "skip", "error"):
+            if action == "unchanged" and c.get("generated") is not None:
+                st["generated"][dest] = c["generated"]
             if action == "unchanged" and c["mode"] in ("file", "copy"):
                 tracked = st["files"].get(dest, {})
                 if not tracked:
@@ -1002,6 +1064,8 @@ def apply(root, staging, decisions):
             st["files"][dest] = {"mode": c["mode"], "sha256": sha256_file(target), "section": c["section"],
                                  "phase": c["phase"], "keys": c.get("keys", []), "created": not existed or
                                  st["files"].get(dest, {}).get("created", False), "template_version": plugin_version()}
+            if c.get("generated") is not None:
+                st["generated"][dest] = c["generated"]
             if c.get("contributions") is not None:
                 st["contributions"][dest] = c["contributions"]
             if c.get("block"):

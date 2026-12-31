@@ -236,6 +236,7 @@ class LifecycleTest(unittest.TestCase):
             if ours:
                 contrib.append({"op": "append", "path": ["permissions", "allow"], "value": rule})
             state["contributions"][".claude/settings.json"] = contrib
+            state.pop("generated", None)
             sp.write_text(json.dumps(settings))
             stp.write_text(json.dumps(state))
             p = self.plan(name)
@@ -258,6 +259,81 @@ class LifecycleTest(unittest.TestCase):
         self.assertTrue(ctl(self.root, "apply", "--staging", p["staging"], stdin="")["ok"])
         return json.loads((self.root / ".claude/settings.json").read_text())["permissions"]
 
+    UP = "Bash(docker compose up *)"
+
+    def upgrade(self, name, change, legacy=False, new_ask=()):
+        """The user edits settings.json, then a later version of keel (which also has the rules `new_ask`) is applied."""
+        sp, stp = self.root / ".claude/settings.json", self.root / ".claude/keel/setup/state.json"
+        settings, state = json.loads(sp.read_text()), json.loads(stp.read_text())
+        change(settings)
+        if legacy:
+            state.pop("generated", None)                                              # up to 0.14.0 only the contributions were kept
+        for rule in new_ask:                                                          # = the last setup did not have them yet
+            settings["permissions"]["ask"].remove(rule)
+            state["contributions"][".claude/settings.json"] = [c for c in state["contributions"][".claude/settings.json"] if c["value"] != rule]
+            if "generated" in state:
+                state["generated"][".claude/settings.json"]["permissions"]["ask"].remove(rule)
+        sp.write_text(json.dumps(settings, indent=2))
+        stp.write_text(json.dumps(state))
+        p = self.plan(name)
+        res = ctl(self.root, "apply", "--staging", p["staging"], stdin="{}")
+        self.assertTrue(res["ok"])
+        return json.loads(sp.read_text()), p, res
+
+    def test_an_upgrade_does_not_bring_back_what_the_user_removed(self):
+        for legacy in (True, False):
+            with self.subTest(legacy=legacy):
+                shutil.rmtree(self.root)
+                self.root.mkdir()
+                make_multi(self.root)
+                full_setup(self.root)
+
+                def change(s):
+                    perms = s["permissions"]
+                    perms["ask"].remove(self.UP)
+                    perms["allow"].append(self.UP)                                    # moved
+                    perms["ask"].remove("Bash(git tag *)")                            # removed
+                    s["hooks"]["PreToolUse"][0]["hooks"][0]["timeout"] = 30           # tuned
+                    del s["hooks"]["SessionStart"], s["attribution"]
+                new = "Bash(docker rm *)"
+                s, p, res = self.upgrade("up1", change, legacy, new_ask=[new])
+                perms = s["permissions"]
+                self.assertNotIn(self.UP, perms["ask"])
+                self.assertIn(self.UP, perms["allow"])
+                self.assertNotIn("Bash(git tag *)", perms["ask"])
+                self.assertIn(new, perms["ask"])                                      # really new: added
+                self.assertEqual(json.dumps(s["hooks"]).count("env_guard.py"), 1)
+                self.assertIn('"timeout": 30', json.dumps(s["hooks"]))
+                self.assertNotIn("SessionStart", s["hooks"])
+                self.assertNotIn("attribution", s)
+                left = {(x["path"], json.dumps(x["value"])) for x in p["left_out"]}   # said in the review
+                self.assertIn(("permissions.ask", json.dumps(self.UP)), left)
+                self.assertIn("SessionStart", " ".join(x["path"] for x in p["left_out"]))
+                s2, _, _ = self.upgrade("up2", lambda s: None, new_ask=[new])         # and the next upgrade remembers
+                self.assertEqual(s2, s)
+                # undo, then upgrade again: what the undone version had added is new again, not "removed by the user"
+                _, _, res = self.upgrade("up3", lambda s: None, new_ask=[new])
+                ctl(self.root, "restore", res["backup"].rsplit("/", 1)[1], "--yes")
+                self.assertNotIn(new, json.loads((self.root / ".claude/settings.json").read_text())["permissions"]["ask"])
+                p = self.plan("up4")
+                ctl(self.root, "apply", "--staging", p["staging"], stdin="{}")
+                self.assertIn(new, json.loads((self.root / ".claude/settings.json").read_text())["permissions"]["ask"])
+
+    def test_a_removed_mcp_server_stays_removed(self):
+        full_setup(self.root)
+        mp, stp = self.root / ".mcp.json", self.root / ".claude/keel/setup/state.json"
+        mcp, state = json.loads(mp.read_text()), json.loads(stp.read_text())
+        name = "keel-memory"
+        del mcp["mcpServers"][name]
+        mcp["mcpServers"]["mine"] = {"command": "x"}
+        mp.write_text(json.dumps(mcp))
+        state["contributions"][".mcp.json"] = [c for c in state["contributions"][".mcp.json"] if c["path"][-1] != "alwaysLoad"]
+        state.pop("generated", None)                                                  # a key a later version adds must not revive a part of it
+        stp.write_text(json.dumps(state))
+        p = self.plan("mcp")
+        ctl(self.root, "apply", "--staging", p["staging"], stdin="{}")
+        self.assertNotIn(name, json.loads(mp.read_text())["mcpServers"])
+
     def test_docker_exec_is_the_users_choice(self):
         full_setup(self.root)
         sp, stp = self.root / ".claude/settings.json", self.root / ".claude/keel/setup/state.json"
@@ -268,6 +344,7 @@ class LifecycleTest(unittest.TestCase):
         perms["ask"] += [r for r in sorted(self.EXEC) if r not in perms["ask"]]
         state["contributions"][".claude/settings.json"] = contrib + [
             {"op": "append", "path": ["permissions", "ask"], "value": r} for r in sorted(self.EXEC)]
+        state.pop("generated", None)
         sp.write_text(json.dumps(settings))
         stp.write_text(json.dumps(state))
         build, deps = "Allow: build/test/lint", "Ask: deps/docker"
@@ -1738,6 +1815,7 @@ def rewind_layout(root):
         if (root / rel).is_file() and rec.get("generated_sha"):
             rec["sha256"] = rec["generated_sha"] = hashlib.sha256((root / rel).read_bytes()).hexdigest()
     st["template_version"] = "0.11.1"
+    st.pop("generated", None)
     sp.write_text(json.dumps(st))
 
 
