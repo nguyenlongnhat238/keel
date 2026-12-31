@@ -12,7 +12,8 @@ HOOKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "template
 HOOKS = os.path.normpath(HOOKS)
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
            "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_GLOBAL": os.devnull,
-           "GIT_CONFIG_SYSTEM": os.devnull}
+           "GIT_CONFIG_SYSTEM": os.devnull,  # and not the ignore file of this machine (~/.config/git/ignore) either
+           "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.excludesFile", "GIT_CONFIG_VALUE_0": os.devnull}
 FAKE_AWS = "AKIA" + "ABCDEFGHIJKLMNOP"
 
 
