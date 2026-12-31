@@ -1,6 +1,6 @@
 {
   "name": "keel",
-  "version": "0.14.2",
+  "version": "0.15.0",
   "description": "Interactive project bootstrap: /keel:setup generates .claude/ (rules, permissions, security hooks, agents, git flow, memory/plan/worklog) for one or many repos under a root folder; /keel:setup-reset and /keel:setup-status manage it, /keel:update keeps it current.",
   "author": {
     "name": "nguyenlongnhat238",

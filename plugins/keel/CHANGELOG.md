@@ -2,6 +2,9 @@
 
 `/keel:update` shows the sections newer than the installed version, and the notice at the start of a session shows the title of the newest one. Keep both short.
 
+## 0.15.0: Motion's animation skill for web projects
+- New question for projects with a web part: copy Motion's own `animate` skill (CSS or Motion, React, Vue, plain JS, performance, reduced motion). Off unless you pick it; it does not install the `motion` package.
+
 ## 0.14.2: code review skills instead of grill-me
 - superpowers now brings `requesting-code-review` next to `receiving-code-review`. It uses the project's `reviewer` agent.
 - `grill-me` and `grill-with-docs` are gone; `grilling` stays and does the same when you say "grill me". `/keel:setup` removes untouched copies.
