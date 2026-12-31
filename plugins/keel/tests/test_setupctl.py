@@ -1649,8 +1649,56 @@ class BacklogTest(unittest.TestCase):
             (self.c / f).parent.mkdir(exist_ok=True)
             (self.c / f).write_text(t)
         got = {e["title"]: e["kind"] for e in self.m.Index(self.tmp).everything()}
-        self.assertEqual(got, {"Open one": "backlog", "Finished one": "memory", "How we use this": "memory", "List": "backlog"})
+        self.assertEqual(got, {"Open one": "backlog", "Finished one": "memory", "List": "backlog"})      # the README explains the folder
         self.assertEqual(self.m.documents(self.tmp), [])                                       # shown as history, not twice
+
+    LIST = ("# Backlog\n\n## Export to CSV\nPriority: high\nTicket: LMS-7\n\n### Why\nTeachers ask.\n\n## [ ] Dark mode\nPriority: low\n\n"
+            "```sh\n## not a heading\n```\n\n## [x] Login page\nshipped\n\n## Definition of done\nwrite it down\n\n## Import (done)\n")
+
+    def test_a_list_is_split_at_its_headings(self):
+        (self.c / "backlog").mkdir()
+        (self.c / "backlog/BACKLOG.md").write_text(self.LIST)
+        (self.c / "backlog/README.md").write_text("# Rules\n- [ ] example\n\n## Format\nx\n")
+        # one item with sections stays one item; several items that each have a priority are a list, whatever the file is called
+        (self.c / "backlog/one.md").write_text("# Certificates\nPriority: high\n\n## What\nPDF\n\n## Done when\nStatus: visible\n")
+        (self.c / "backlog/q1.md").write_text("# Q1\n\n## Reports\nPriority: high\n\n## Quotas\nPriority: low\n")
+        want = {"Export to CSV": "backlog", "Dark mode": "backlog", "Login page": "memory", "Definition of done": "backlog", "Import": "memory",
+                "Certificates": "backlog", "Reports": "backlog", "Quotas": "backlog"}
+        everything = self.m.Index(self.tmp).everything()
+        self.assertEqual({e["title"]: e["kind"] for e in everything}, want)
+        self.assertEqual(len({e["id"] for e in everything}), len(want))                         # the page opens entries by id
+        csv, dark = ({e["title"]: e for e in everything}[x] for x in ("Export to CSV", "Dark mode"))
+        self.assertEqual(csv["tickets"], "LMS-7")
+        self.assertIn("### Why\nTeachers ask.", csv["body"])
+        self.assertNotIn("Dark mode", csv["body"])
+        self.assertIn("## not a heading", dark["body"])
+        hits = self.call("memory_search", "files", kind="backlog")
+        self.assertLess(hits.index("Export to CSV"), hits.index("Dark mode"))                   # each has its own priority
+        got = [e for f in ("BACKLOG.md", "one.md", "q1.md") for e in self.m.file_entries("backlog", f, (self.c / "backlog" / f).read_text())]
+        self.assertEqual({e["title"]: e["kind"] for e in got}, want)                            # the import sees the same items
+        whole = self.call("memory_get", "files", id=".claude/backlog/BACKLOG.md")
+        self.assertTrue(all(x in whole for x in ("Export to CSV", "Dark mode", "Definition of done")))
+        before = (self.c / "backlog/BACKLOG.md").read_text()
+        for args in (dict(done=True, body="x"), dict(body="x"), dict(body="x", append=True)):   # would close or replace the whole list
+            with self.assertRaisesRegex(ValueError, "5 items"):
+                self.call("memory_update", "files", id=".claude/backlog/BACKLOG.md", **args)
+        self.assertEqual((self.c / "backlog/BACKLOG.md").read_text(), before)
+
+    def test_an_index_from_an_older_version_is_rebuilt(self):
+        (self.c / "backlog").mkdir()
+        (self.c / "backlog/BACKLOG.md").write_text(self.LIST)
+        idx = self.m.Index(self.tmp)
+        idx.refresh()
+        idx.c.executescript("DELETE FROM docs WHERE anchor > 0; DELETE FROM meta;")            # one entry per file, as 0.14.0 left it
+        idx.c.commit()
+        self.assertEqual(len(self.m.Index(self.tmp).everything()), 5)
+
+    def test_export_of_a_split_list(self):
+        store = self.m.Store(self.tmp, create=True)
+        store.import_file("backlog", ".claude/backlog/BACKLOG.md", self.LIST.encode())
+        files = store.export(self.tmp)["files"]
+        self.assertEqual(sorted(Path(f).parent.name for f in files), ["backlog"] * 3 + ["memories"] * 2)
+        self.assertFalse([f for f in files if f.endswith("BACKLOG.md")])                        # one item is not the list
 
     def test_command_line_and_export(self):
         (self.c / "keel/setup").mkdir(parents=True)
@@ -2388,6 +2436,20 @@ class TidyTest(unittest.TestCase):
         rules = (self.root / ".claude/rules/workflow.md").read_text()
         self.assertIn("kind `backlog`", rules)
         self.assertIn("done=true", rules)
+
+    def test_a_backlog_list_becomes_one_entry_per_heading(self):
+        (self.root / ".claude/backlog").mkdir()
+        (self.root / ".claude/backlog/BACKLOG.md").write_text("# Backlog\n" + "".join(f"\n## Job {n}\nPriority: high\n" for n in range(5)))
+        (self.root / ".claude/backlog/README.md").write_text("# How to\n- [ ] example\n")
+        plan = db_setup(self.root, self.MAP)
+        self.assertEqual(plan["tidy"]["history"]["by_kind"]["backlog"], {"files": 1, "entries": 5})
+        self.assertIn(".claude/backlog/README.md", [k["path"] for k in plan["tidy"]["kept"]])
+        ctl(self.root, "apply", "--staging", plan["staging"], stdin="")
+        ctl(self.root, "tidy", "--yes")
+        self.assertEqual([p.name for p in (self.root / ".claude/backlog").iterdir()], ["README.md"])   # nothing is lost
+        found = self.cli("search", "--kind", "backlog", "--limit", "20")
+        self.assertEqual(sorted(set(re.findall(r"Job \d", found))), [f"Job {n}" for n in range(5)])
+        self.assertNotIn("How to", found)
 
     def test_reset_keeps_the_backlog(self):
         (self.root / ".claude/backlog").mkdir()

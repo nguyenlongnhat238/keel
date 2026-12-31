@@ -33,7 +33,7 @@ import sys
 import unicodedata
 from pathlib import Path
 
-VERSION = "1.7.0"
+VERSION = "1.8.0"
 # FTS5 strips accents but "đ" is its own letter, so "diem" would never find "điểm": fold it ourselves
 FOLD = str.maketrans("đĐ", "dD")
 # words that say nothing about the topic; compared with their accents, so "đang" is dropped but "đăng" (nhập) is kept
@@ -64,6 +64,7 @@ TICKET_RE = re.compile(r"\b[A-Z][A-Z0-9]{1,9}-\d+\b")
 NUMBER_RE = re.compile(r"(?<![\w&#!])[#!]\d{1,7}\b")  # GitHub/GitLab #123, !45: only where a ticket is expected
 TICKET_LINE = re.compile(r"(?im)^[\s*_-]*tickets?[\s*_]*:(.*)$")
 KEYWORDS_LINE = re.compile(r"(?im)^[ \t*_-]*(?:keywords|tags|từ kho[áa]|từ khóa)[ \t*_]*:[ \t*_]*(.+)$")
+STATUS_LINE = re.compile(r"(?im)^[ \t*_>-]*(?:status|trạng thái|tình trạng)[ \t*_]*:")
 DONE_LINE = re.compile(r"(?im)^[ \t*_>-]*(?:status|trạng thái|tình trạng)[ \t*_]*:[ \t*_]*(?:done|closed|completed|finished|shipped|xong|đã xong|hoàn thành|đã hoàn thành)\b")
 PRIORITY_LINE = re.compile(r"(?im)^[ \t*_>-]*(?:priority|(?:độ |mức )?ưu tiên)[ \t*_]*:[ \t*_]*(?:(high|urgent|critical|p0|p1|cao|gấp|khẩn)|(low|p3|p4|thấp))\b")
 SECRET_RES = [re.compile(p) for p in (
@@ -87,11 +88,15 @@ def redact(text):
     return text
 
 
-def file_kind(kind, name, text):
-    """In a backlog folder, a finished item is history and a README without open boxes explains the folder: neither is work to do."""
-    if kind == "backlog" and (DONE_LINE.search(text) or Path(name).stem.lower() in ("readme", "index") and not re.search(r"(?m)^\s*[-*+] \[ \]", text)):
-        return "memory"
-    return kind
+def file_kind(kind, text):
+    """A finished item in a backlog folder is history, not work to do."""
+    return "memory" if kind == "backlog" and DONE_LINE.search(text) else kind
+
+
+def folder_note(path, kind):
+    """backlog/README.md explains the folder: it is neither work to do nor history."""
+    path = Path(path)
+    return kind == "backlog" and path.stem.lower() in ("readme", "index") and path.parent.name.lower() in ("backlog", "backlogs")
 
 
 def priority(body):
@@ -192,20 +197,64 @@ def split_worklog(text):
     return head, entries
 
 
+LIST_NAME = re.compile(r"^(?:backlogs?|to[-_ ]?dos?|tasks?|ideas?)$", re.I)
+DONE_HEAD = re.compile(r"^(?:\[x\]|✅|☑|✔)\ufe0f?\s*|(?:^|\s*[(\[]|\s[-–—:]\s*)(?:done|closed|completed|finished|shipped|xong|đã xong|hoàn thành|đã hoàn thành)[)\]]?\s*$", re.I)
+
+
+def split_backlog(name, text):
+    """(introduction, [(kind, title, body)]) of a file that lists several backlog items under headings, or None when it is one item.
+
+    An item written by memory_save has sections of its own ("## What", "## Done when"), so a file counts as a list only by its
+    name (BACKLOG.md, todo.md) or when at least two of its "## " sections have their own priority or status."""
+    fences, inside = [], False
+    lines = text.splitlines()
+    for ln in lines:  # a "# comment" in a code block is not a heading
+        mark = bool(re.match(r"[ \t]*(?:```|~~~)", ln))
+        fences.append(inside or mark)
+        inside = inside != mark
+    heads = [(n, len(m.group(1)), m.group(2).strip()) for n, ln in enumerate(lines) if not fences[n]
+             for m in [re.match(r"(#{1,3})[ \t]+(.*)", ln)] if m]
+    tops, named = [h for h in heads if h[1] == 1], bool(LIST_NAME.match(Path(name).stem))
+    if named and len(tops) > 1 and not re.search(r"backlog|to-?do|tasks?|ideas?|việc", tops[0][2], re.I):
+        level = 1
+    else:
+        level = 2 if not named or any(h[1] == 2 for h in heads) else 3
+    at = [n for n, lv, _ in heads if lv == level]
+    items = []
+    for n, end in zip(at, at[1:] + [len(lines)]):
+        stop = next((k for k, lv, _ in heads if n < k < end and lv < level), end)  # "# Archive" after the items is not part of the last one
+        head, body = re.sub(r"^#+[ \t]+", "", lines[n]).strip(), "\n".join(lines[n + 1:stop]).strip()
+        title = re.sub(r"^\[ \]\s*", "", DONE_HEAD.sub("", head)).strip() or head
+        items.append(("memory" if DONE_HEAD.search(head) else file_kind("backlog", body), title, body, "\n".join(lines[stop:end])))
+    own = sum(1 for _, _, body, _ in items if PRIORITY_LINE.search(body) or DONE_LINE.search(body) or STATUS_LINE.search(body))
+    if not items or not named and own < 2:
+        return None
+    rest = "\n".join(["\n".join(lines[:at[0]])] + [x[3] for x in items if x[3]]).strip()
+    return rest, [(k, t, f"# {t}\n\n{b}".strip()) for k, t, b, _ in items]
+
+
+def intro_text(head):
+    """An introduction that says something beyond the title line and keel's own "Each entry: ..." hint, or nothing."""
+    keep = [ln for ln in head.splitlines() if ln.strip() and not ln.startswith("# ") and not re.match(r"^(Each entry|Mỗi mục): `## YYYY", ln)]
+    return head.strip() if keep else ""
+
+
 def file_entries(kind, name, text):
     """What one history file becomes in the store: dicts with kind, title, date, body. Nothing of the text is dropped."""
     text = text.lstrip("\ufeff").replace("\r\n", "\n")
     if not text.strip():
         return []
+    listed = split_backlog(name, text) if kind == "backlog" else None
+    if listed:
+        out = [{"kind": k, "title": t, "date": find_date(t, b[:400], name), "body": b} for k, t, b in listed[1]]
+        intro = intro_text(listed[0])
+        return out + ([{"kind": "memory", "title": doc_title(intro, Path(name).stem), "date": find_date(name), "body": intro}] if intro else [])
     if kind != "worklog":
-        kind = file_kind(kind, name, text)
+        kind = file_kind(kind, text)
         return [{"kind": kind, "title": doc_title(text, Path(name).stem), "date": find_date(name, text[:400]), "body": text.strip()}]
     head, entries = split_worklog(text)
     out = [{"kind": "worklog", "title": t or "—", "date": find_date(t) or find_date(name), "body": b} for t, b in entries]
-    # keep an introduction that says something beyond the title line and keel's own "Each entry: ..." hint
-    intro = [ln for ln in head.splitlines() if ln.strip() and not ln.startswith("# ")
-             and not re.match(r"^(Each entry|Mỗi mục): `## YYYY", ln)]
-    if intro:
+    if intro_text(head):
         out.insert(0, {"kind": "memory" if entries else "worklog", "title": doc_title(head, Path(name).stem),
                        "date": find_date(name, head), "body": head.strip()})
     return out
@@ -348,14 +397,16 @@ class Store:
                 return str(p.resolve().relative_to(root.resolve()))
             except ValueError:  # --out outside the project
                 return str(p)
-        for r in self.rows():
+        rows = self.rows()
+        sources = [r["source"] for r in rows if "source" in self.cols]
+        for r in rows:
             if r["kind"] == "worklog":
                 worklog.append(f"## {r['title']}\n{(r['body'] or '').strip()}\n")
                 continue
             slug = re.sub(r"[^a-z0-9]+", "-", r["title"].lower().translate(FOLD)).strip("-")[:48] or f"entry-{r['id']}"
             sub = {"memory": "memories", "plan": "plans", "backlog": "backlog"}.get(r["kind"], r["kind"] + "s")
             f = out / sub / f"{(r['date'] or 'undated')}_{r['id']:04d}-{slug}.md"
-            if r["source"] and not (out / sub / Path(r["source"]).name).exists():
+            if sources and r["source"] and sources.count(r["source"]) == 1 and not (out / sub / Path(r["source"]).name).exists():
                 f = out / sub / Path(r["source"]).name  # imported from a file: give it its own name back
             f.parent.mkdir(parents=True, exist_ok=True)
             text = r["body"] or ""
@@ -485,6 +536,10 @@ class FileStore:
                              if len(kinds) > 1 else f"{rel} is not a backlog entry")
         if not f.is_file():
             raise ValueError(f"no entry {rel}")
+        listed = split_backlog(f.name, f.read_text(encoding="utf-8", errors="replace")) if f.parent.name.lower() == "backlog" else None
+        if listed:
+            raise ValueError(f"{rel} is a list of {len(listed[1])} items; edit the file itself. To finish one: save what was done with "
+                             "memory_save (kind memory), then remove its section from the list")
         return f
 
     def _backup(self, f):
@@ -572,7 +627,8 @@ class Index:
         for e in sorted(self.claude.iterdir()) if self.claude.is_dir() else []:
             if e.is_dir() and not e.is_symlink() and e.name.lower() in SOURCES:
                 kind = SOURCES[e.name.lower()]
-                out.update({p: kind for p in e.rglob("*") if p.suffix.lower() in TEXT and p.is_file() and p.name != "0000-template.md"})
+                out.update({p: kind for p in e.rglob("*") if p.suffix.lower() in TEXT and p.is_file() and p.name != "0000-template.md"
+                            and not folder_note(p, kind)})
             elif e.suffix.lower() in TEXT and e.is_file():
                 kind = SOURCES.get(re.sub(r"[-_ ]", "", e.stem.lower()))
                 if kind and kind != "decision":
@@ -581,14 +637,18 @@ class Index:
 
     def _entries(self, path, kind, text):
         rel = path.relative_to(self.root).as_posix()
+        if kind == "backlog" and split_backlog(path.name, text):
+            for i, e in enumerate(file_entries(kind, path.name, text)):
+                yield e["kind"], i, e["title"], e["date"], e["body"]
+            return
         if kind == "worklog":
             entries = split_worklog(text)[1]
             for i, (head, body) in enumerate(entries):
-                yield rel, i, head or "—", find_date(head, path.name), f"## {head}\n{body}\n"
+                yield kind, i, head or "—", find_date(head, path.name), f"## {head}\n{body}\n"
             if entries or not text.strip():
                 return
         title = doc_title(text, path.stem)
-        yield rel, 0, title, find_date(path.name, text[:400]), text
+        yield file_kind(kind, text), 0, title, find_date(path.name, text[:400]), text
 
     def _add(self, kind, rel, anchor, title, date, body, extra_tickets=""):
         tickets = " ".join(dict.fromkeys(extra_tickets.split() + ticket_ids(title, text=title + "\n" + body)))
@@ -599,8 +659,9 @@ class Index:
                            (cur.lastrowid, title, body, tickets, (title + "\n" + body).translate(FOLD), index_extra(title + "\n" + body)))
 
     def refresh(self, rebuild=False):
-        if rebuild:
-            self.c.executescript("DELETE FROM files; DELETE FROM docs;" + (" DELETE FROM docs_fts;" if self.fts else ""))
+        if rebuild or self.c.execute("SELECT 1 FROM meta WHERE k='version' AND v=?", (VERSION,)).fetchone() is None:  # another version may split files differently
+            for table in ("files", "docs") + (("docs_fts",) if self.fts else ()):
+                self.c.execute(f"DELETE FROM {table}")
         wanted = self._wanted()
         known = {r["path"]: (r["mtime"], r["size"]) for r in self.c.execute("SELECT * FROM files")}
         seen, changed = set(), 0
@@ -626,9 +687,8 @@ class Index:
                 continue
             self._drop(rel)
             text = redact(p.read_text(encoding="utf-8", errors="replace"))
-            kind = file_kind(kind, p.name, text)
-            for rel_, anchor, title, date, body in self._entries(p, kind, text):
-                self._add(kind, rel_, anchor, title, date, body)
+            for kind_, anchor, title, date, body in self._entries(p, kind, text):
+                self._add(kind_, rel, anchor, title, date, body)
             self.c.execute("INSERT OR REPLACE INTO files VALUES(?,?,?)", (rel, st.st_mtime, st.st_size))
             changed += 1
         for rel in set(known) - seen:
@@ -636,6 +696,7 @@ class Index:
             self.c.execute("DELETE FROM files WHERE path=?", (rel,))
             changed += 1
         self.c.execute("INSERT OR REPLACE INTO meta VALUES('indexed_files', ?)", (str(len(seen)),))
+        self.c.execute("INSERT OR REPLACE INTO meta VALUES('version', ?)", (VERSION,))
         self.c.commit()
         return changed
 
@@ -787,6 +848,9 @@ class Index:
             r = self.c.execute("SELECT * FROM docs WHERE id=?", (int(ref),)).fetchone()
         else:  # a path, as shown in search results
             r = self.c.execute("SELECT * FROM docs WHERE path=? ORDER BY anchor DESC", (ref,)).fetchone()
+            several = self.c.execute("SELECT body FROM docs WHERE path=? ORDER BY anchor", (ref,)).fetchall() if r and r["kind"] != "worklog" else []
+            if len(several) > 1:  # a list of backlog items: the path means the whole list
+                r = dict(r, kind="backlog", title=Path(ref).stem, body="\n\n".join(x[0] for x in several))
         if not r:
             return None
         return dict({k: r[k] for k in ("id", "kind", "date", "tickets", "path", "title")}, label=kind_label(r["kind"], r["body"]), body=r["body"][offset:offset + PAGE],
@@ -796,7 +860,8 @@ class Index:
         """All entries for the viewer, newest first."""
         self.refresh()
         updated = {f"db:{r['id']}": r["updated_at"] for r in Store(self.root).rows()}
-        return [{"id": r["path"] + (f"#{r['anchor']}" if r["kind"] == "worklog" and not r["path"].startswith("db:") else ""),
+        several = {r[0] for r in self.c.execute("SELECT path FROM docs GROUP BY path HAVING count(*) > 1")}
+        return [{"id": r["path"] + (f"#{r['anchor']}" if (r["kind"] == "worklog" or r["path"] in several) and not r["path"].startswith("db:") else ""),
                  "kind": r["kind"], "date": r["date"], "tickets": r["tickets"], "title": r["title"], "body": r["body"],
                  "updated": updated.get(r["path"])}
                 for r in self.c.execute("SELECT * FROM docs ORDER BY date DESC, id DESC")]

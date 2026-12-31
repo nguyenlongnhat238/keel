@@ -92,6 +92,10 @@ def _history(root, scan, ctx):
     for base, own in bases:
         for p, kind in history_files(base):
             sha, rel = sha256_file(p), _rel(p, root)
+            if db.folder_note(p, kind):
+                if own:
+                    kept.append({"path": rel, "reason": "explains the backlog folder; it is not an item"})
+                continue
             if not own and (sha in seen or sha in imported):
                 continue
             seen.add(sha)
