@@ -2,6 +2,11 @@
 
 `/keel:update` shows the sections newer than the installed version, and the notice at the start of a session shows the title of the newest one. Keep both short.
 
+## 0.16.0: JSON values in the env of settings.local.json
+- `"IDP_TESTING": {"host": "…", "password": "…"}` now works: commands get `$IDP_TESTING_HOST`, `$IDP_TESTING_PASSWORD` and so on. Start a new session after adding the first one.
+- `.claude/keel/hooks/env-keys.sh .claude/settings.local.json` lists the names, never the values.
+- A secret from that file in the output of a command is shown as `[hidden: $NAME]`, and the commit check looks for it too.
+
 ## 0.15.0: Motion's animation skill for web projects
 - New question for projects with a web part: copy Motion's own `animate` skill (CSS or Motion, React, Vue, plain JS, performance, reduced motion). Off unless you pick it; it does not install the `motion` package.
 
