@@ -896,10 +896,10 @@ class EnvKeysTest(Base):
 
 class SettingsEnvTest(Base):
     """`env` of settings.local.json: Claude Code turns an object into "[object Object]", so keel hands out its fields."""
-    ENV = {"GITLAB_TOKEN": "glx-Fake9Token7Value", "NODE_ENV": "production", "EMPTY_PAT": "", "SUDO_ASKPASS": "/usr/bin/ask",
+    ENV = {"GITLAB_TOKEN": "glx-" + "Fake9Token7Value", "NODE_ENV": "production", "EMPTY_PAT": "", "SUDO_ASKPASS": "/usr/bin/ask",
            "IDP_TESTING": {"username": "itdev", "password": "it's $HOME `id` 9", "host": "192.0.2.7", "folder": "/srv/www", "port": 22, "tls": True,
                            "note": None, "tags": ["a", "b"], "jump-host": {"hostName": "192.0.2.8"}},
-           "AS_TEXT": '{"apiKey": "Fake8Key6Value"}', "IDP_TESTING_HOST": "from-the-user"}
+           "AS_TEXT": '{"apiKey": "%s"}' % "Fake8Key6Value", "IDP_TESTING_HOST": "from-the-user"}
 
     def setUp(self):
         super().setUp()

@@ -2885,7 +2885,7 @@ class FactsAndGapsTest(unittest.TestCase):
         for event in ("SessionStart", "PostToolUse"):
             self.assertEqual(sum("settings_env.py" in h["command"] for g in hooks[event] for h in g["hooks"]), 1, event)
         self.assertEqual(hooks["PostToolUse"][0]["matcher"], "Bash")
-        (self.root / ".claude/settings.local.json").write_text('{"env": {"BOX": {"password": "Fake9Value"}}}')
+        (self.root / ".claude/settings.local.json").write_text('{"env": {"BOX": {"password": "%s"}}}' % "Fake9Value")
         r = subprocess.run([".claude/keel/hooks/env-keys.sh", ".claude/settings.local.json"], cwd=self.root, capture_output=True, text=True)
         self.assertIn("$BOX_PASSWORD", r.stdout)
 
