@@ -20,7 +20,7 @@ from pathlib import Path
 from .docsrc import HISTORY_DIRS, claude_docs, history_files
 from .legacy import BACKUP_RE, NOT_BACKUP, legacy_permissions
 from .state import setup_dir
-from .util import BACKUP_DIR, TEMPLATES, is_backup_dir, iso, read_text, sha256_file, ts_compact, write_json
+from .util import BACKUP_DIR, TEMPLATES, is_backup_dir, iso, new_backup, read_text, sha256_file, write_json
 
 SOURCE_DIR = ".claude/docs/source"
 TEXT_HISTORY = {".md", ".markdown", ".txt"}
@@ -358,11 +358,7 @@ def run(root, state, mode="dry"):
             todo.append(x)
     res["needs_confirmation"] = any(k["reason"].endswith("confirm first") for k in res["kept"])
     if todo:
-        ts = ts_compact()
-        bdir = root / BACKUP_DIR / ts
-        n = 1
-        while bdir.exists():
-            bdir, n = root / BACKUP_DIR / f"{ts}-{n}", n + 1
+        bdir = root / BACKUP_DIR / new_backup(root)
         saved = [x["path"] for x in todo] + [_rel(setup_dir(root) / "state.json", root)]
         for rel in saved:
             if (root / rel).is_file():

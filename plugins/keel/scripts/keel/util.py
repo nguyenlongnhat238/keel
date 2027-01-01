@@ -88,6 +88,16 @@ def ts_compact():
     return now().strftime("%Y-%m-%d_%H%M%S")
 
 
+def new_backup(root):
+    """Name of a backup folder that does not exist yet: two writes within one second must not share one, or the second
+    manifest replaces the first."""
+    ts = name = ts_compact()
+    n = 2
+    while (Path(root) / BACKUP_DIR / name).exists():
+        name, n = f"{ts}-{n}", n + 1
+    return name
+
+
 def iso():
     return now().isoformat(timespec="seconds")
 

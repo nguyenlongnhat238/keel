@@ -15,7 +15,7 @@ from .context import build_context, stack_permissions
 from .engine import render
 from .state import OLD_SETUP_DIR, load_answers, load_state, save_state, setup_dir, state_exists
 from .util import (BACKUP_DIR, SETUP_DIR, TEMPLATES, WORKDATA, eval_when, iso, plugin_version, read_json, read_text,
-                   sha256_file, sha256_text, ts_compact, write_json, write_text)
+                   sha256_file, sha256_text, new_backup, ts_compact, write_json, write_text)
 
 HEADER_RE = re.compile(r"generated-by: keel")
 MD_BLOCK = ("<!-- keel:start -->", "<!-- keel:end -->")
@@ -969,7 +969,7 @@ def apply(root, staging, decisions):
     mv = plan_data.get("moves") or {}
     moved = mv.get("files") or {}
     st = load_state(root)
-    ts = ts_compact()
+    ts = new_backup(root)
     bdir = root / BACKUP_DIR / ts
     created, modified, skipped, renamed = [], [], [], []
 
@@ -1179,7 +1179,7 @@ def reset(root, include_workdata=False, dry_run=True):
         rp["dry_run"] = True
         return rp
     st = load_state(root)
-    ts = ts_compact()
+    ts = new_backup(root)
     bdir = root / BACKUP_DIR / ts
     files = [d.split("  [")[0] for d in rp["delete"]] + [u["dest"] for u in rp["unmerge"]] + rp["setup_state"]
     for dest in files:

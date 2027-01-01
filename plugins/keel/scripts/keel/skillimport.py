@@ -13,7 +13,7 @@ import tempfile
 from pathlib import Path
 
 from .state import load_state, setup_dir
-from .util import BACKUP_DIR, iso, read_json, read_text, sha256_file, ts_compact, write_json
+from .util import BACKUP_DIR, iso, new_backup, read_json, read_text, sha256_file, write_json
 
 OTHER = {"commands": "commands", "agents": "agents", "hooks": "hooks", ".mcp.json": "MCP servers", ".lsp.json": "LSP servers"}
 SCRIPTS = (".sh", ".py", ".js", ".cjs", ".mjs", ".ts")
@@ -128,7 +128,7 @@ def _imported_skills(root, state):
 
 def _backup(root, todo):
     """The skills as they are and keel's record of them, in the form /keel:setup-reset --restore takes back."""
-    ts, created = ts_compact(), []
+    ts, created = new_backup(root), []
     keep = [os.path.relpath(setup_dir(root) / "state.json", root)]
     for skill, recs, files in todo:
         base = f".claude/skills/{skill}/"
