@@ -105,6 +105,8 @@ MESSAGES = {
                "Báo cho user và đề nghị chạy: cp .claude/keel/hooks/git-pre-commit.sh \"{hook}\""),
     },
     "ss_memories": {"en": "Recent memories:", "vi": "Memory gần đây:"},
+    "ss_team": {"en": "The history has not reached the team for {h} hours; {n} entries wait here. Tell the user. Details: {cmd} status",
+                "vi": "Lịch sử chưa gửi được cho team trong {h} giờ; {n} entry đang chờ ở máy này. Hãy báo người dùng. Chi tiết: {cmd} status"},
     "ss_backlog": {"en": "Backlog, not done yet ({n}): {items}. All: memory_search with kind=backlog.",
                    "vi": "Backlog, chưa làm ({n}): {items}. Xem hết: memory_search với kind=backlog."},
     "ss_worklog": {"en": "Last worklog entry: {h}", "vi": "Entry worklog cuối: {h}"},

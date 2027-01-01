@@ -59,6 +59,23 @@ def backlog(cfg, project, show=3):
     return [lib.t(cfg, "ss_backlog", n=found["total"], items=items + ("; …" if found["total"] > show else ""))]
 
 
+def team(cfg, project, after=12):
+    """One line when the exchange with the team's database has failed for hours: it runs in the background, so nobody would notice."""
+    memdb = os.path.join(project, ".claude/keel/memdb")
+    if not os.path.isfile(os.path.join(memdb, "keel_team.py")):
+        return []
+    try:
+        sys.path.insert(0, memdb)
+        import keel_team
+        import time
+        local = keel_team.Local(project)
+        hours = int((time.time() - float(local.get("failing_since") or time.time())) // 3600)
+        n = len(local.waiting()) if hours >= after else 0
+    except Exception:
+        return []
+    return [lib.t(cfg, "ss_team", h=hours, n=n, cmd="keel_team.py")] if n else []
+
+
 def context(cfg, project):
     ss = cfg["session_start"]
     out = [lib.t(cfg, "ss_date", d=datetime.date.today().isoformat())]
@@ -93,7 +110,7 @@ def context(cfg, project):
         h = ("## " + wl) if wl else h
     if h:
         out.append(lib.t(cfg, "ss_worklog", h=h))
-    out += backlog(cfg, project)
+    out += backlog(cfg, project) + team(cfg, project)
     return out[:40]
 
 

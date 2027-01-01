@@ -2656,6 +2656,59 @@ def db_setup(root, docs_map=None, digest="Digest"):
     return ctl(root, "plan", "--out", str(root.parent / "stage"))
 
 
+class TeamSetupTest(unittest.TestCase):
+    """Sharing the history is only offered for the database, and off until someone chooses it."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(rmtree, self.tmp, True)
+        self.root = self.tmp / "p"
+        make_multi(self.root)
+
+    def apply(self, plan):
+        self.assertTrue(ctl(self.root, "apply", "--staging", plan["staging"], stdin="")["ok"])
+        allow = json.loads((self.root / ".claude/settings.json").read_text(encoding="utf-8"))["permissions"]["allow"]
+        return [r for r in allow if "keel_team" in r], (self.root / ".claude/rules/workflow.md").read_text(encoding="utf-8")
+
+    def test_off_by_default(self):
+        plan = db_setup(self.root)
+        rules, text = self.apply(plan)
+        self.assertEqual(rules, [])
+        self.assertIn("The database is local", text)
+        self.assertFalse((self.root / ".claude/keel/memdb/keel_team.py").exists())
+        self.assertNotIn("team_db", [a["kind"] for a in plan["post_actions"]])
+
+    def test_chosen(self):
+        db_setup(self.root)
+        ctl(self.root, "answer", "--phase", "workflow", stdin="@@ answer Q31c\nPostgreSQL\n")
+        plan = ctl(self.root, "plan", "--out", str(self.tmp / "stage2"))
+        act = next(a for a in plan["post_actions"] if a["kind"] == "team_db")
+        self.assertTrue(act["confirm"])
+        self.assertFalse(any("--yes" in c for c in act["commands"]))
+        rules, text = self.apply(plan)
+        self.assertEqual(sorted(r.rsplit(" ", 1)[1] for r in rules), ["status)", "sync)"])             # never init, push-existing or withdraw
+        self.assertIn("shared with the team", text)
+        self.assertNotIn("The database is local", text)
+        r = subprocess.run([sys.executable, ".claude/keel/memdb/keel_team.py", "init"], cwd=str(self.root), capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("KEEL_TEAM_DB", r.stderr)
+
+    def test_failing_for_hours_is_said_at_the_start(self):
+        db_setup(self.root)
+        ctl(self.root, "answer", "--phase", "workflow", stdin="@@ answer Q31c\nPostgreSQL\n")
+        self.apply(ctl(self.root, "plan", "--out", str(self.tmp / "stage2")))
+        code = ("import sys, time; sys.path.insert(0, '.claude/keel/memdb'); import keel_team as t; from pathlib import Path; l = t.Local(Path('.'), create=True);"
+                " l.set('first_id', 1); l.set('failing_since', time.time() - float(sys.argv[1]) * 3600)")
+        hook = [sys.executable, ".claude/keel/hooks/session_start.py"]
+        env = dict(os.environ, CLAUDE_PROJECT_DIR=str(self.root))
+        for hours, save, said in ((20, False, False), (20, True, True), (2, False, False)):
+            subprocess.run([sys.executable, "-c", code, str(hours)], cwd=str(self.root), check=True)
+            if save:
+                subprocess.run([sys.executable, ".claude/keel/memdb/keel_memdb.py", "save", "--kind", "memory", "--title", "T"], cwd=str(self.root), input=b"x", check=True)
+            out = subprocess.run(hook, cwd=str(self.root), input="{}", capture_output=True, text=True, encoding="utf-8", env=env).stdout
+            self.assertEqual("not reached the team" in out, said, out)
+
+
 class TidyTest(unittest.TestCase):
     """History files go into the database and integrated documents leave .claude/, never without a verified copy."""
 

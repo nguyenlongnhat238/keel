@@ -3279,6 +3279,56 @@
           }
         },
         {
+          "id": "Q31c",
+          "key": "workflow.team_db",
+          "since": "0.17.0",
+          "neutral": true,
+          "header": {
+            "vi": "Chia sẻ team",
+            "en": "Team"
+          },
+          "question": {
+            "vi": "Chia sẻ lịch sử với team qua một database PostgreSQL? (xem giải thích ở trên)",
+            "en": "Share the history with your team through a PostgreSQL database? (see the explanation above)"
+          },
+          "options": [
+            {
+              "value": "no",
+              "label": {
+                "vi": "Không",
+                "en": "No"
+              },
+              "desc": {
+                "vi": "Lịch sử chỉ ở máy bạn, như từ trước tới nay",
+                "en": "The history stays on your machine, as it always did"
+              }
+            },
+            {
+              "value": "postgres",
+              "label": {
+                "vi": "PostgreSQL",
+                "en": "PostgreSQL"
+              },
+              "desc": {
+                "vi": "Cần một database mà cả team kết nối được. Entry mới được gửi cho mọi người; entry cũ chỉ gửi khi bạn yêu cầu",
+                "en": "Needs a database the whole team can reach. New entries go to everybody; earlier ones only when you ask for it"
+              }
+            }
+          ],
+          "default": "no",
+          "when": [
+            [
+              "a.workflow.memory_store",
+              "==",
+              "db"
+            ]
+          ],
+          "explain": {
+            "vi": "**Chia sẻ lịch sử với team**\n\n- Mỗi người vẫn đọc và ghi `history.db` trên máy mình, nên tìm kiếm vẫn nhanh và mất mạng vẫn làm việc được. keel gửi và nhận thay đổi qua một bảng trong PostgreSQL.\n- **Ai có tài khoản database đều đọc được lịch sử của mọi dự án trong database đó.** Nên dùng mỗi khách hàng một database hoặc một schema.\n- Entry có từ trước không tự gửi đi. Secret được che trước khi gửi, nhưng cách che này không bắt được mọi thứ.\n- Hai người sửa cùng một entry: giữ cả hai nội dung.\n- Cần thư viện `psycopg`, cài vào `.claude/.cache/keel/` sau khi bạn đồng ý. Bạn tự điền thông tin kết nối vào `.claude/settings.local.json`; Claude không thấy mật khẩu.",
+            "en": "**Share the history with your team**\n\n- Everybody still reads and writes `history.db` on their own machine, so search stays fast and work goes on offline. keel exchanges the changes through one table in PostgreSQL.\n- **Whoever has an account of the database can read the history of every project in it.** Use one database or one schema for each client.\n- Entries from before are not sent by themselves. Secrets are masked before sending, but no mask catches everything.\n- When two people change the same entry, both texts are kept.\n- It needs the library `psycopg`, installed into `.claude/.cache/keel/` after you agree. You write the connection into `.claude/settings.local.json` yourself; Claude does not see the password."
+          }
+        },
+        {
           "id": "Q32",
           "key": "workflow.daily",
           "multiSelect": true,

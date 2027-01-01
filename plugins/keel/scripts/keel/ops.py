@@ -193,6 +193,8 @@ def build_settings(scan, ctx):
         # saving writes only to the local history: .claude/data/history.db, or markdown in the history folders
         allow += [f"mcp__keel-memory__memory_{t}" for t in ("search", "get", "stats", "save", "update")]
         allow += [f'Bash({ctx["python"]} .claude/keel/memdb/keel_memdb.py *)']
+    if ctx["workflow"]["team"]:  # init, push-existing and withdraw are asked: they install something or change what others can read
+        allow += [f'Bash({ctx["python"]} .claude/keel/memdb/keel_team.py {c})' for c in ("status", "sync")]
     if ctx["codemap"]["enabled"]:  # reads code, writes only its own cache in .claude/.cache/codemap
         allow += [f'Bash({ctx["codemap"]["cmd"]} *)']
     if "permissions" in ctx["legacy"]["carry"]:  # deny > ask > allow, so keel's ask/deny still win over old allows
@@ -892,7 +894,7 @@ def post_actions(root, scan, ctx, tidy_pv):
                      "this: open a terminal in this folder, run `claude`, choose \"Yes, I trust this folder\", then restart the "
                      "session (also when working in the VS Code extension)."})
     if ctx["tickets"]["mcp"] or ctx["workflow"]["memdb"]:
-        parts = (["keel-memory (local SQLite, no network) is already approved in .claude/settings.json: it starts by itself once the "
+        parts = ([f"keel-memory (local SQLite, {'network only to your team database' if ctx['workflow']['team'] else 'no network'}) is already approved in .claude/settings.json: it starts by itself once the "
                   "folder is trusted, and searching and saving never ask."] if ctx["workflow"]["memdb"] else [])
         parts += (["Approve the ticket servers from .mcp.json when asked (or run /mcp) and sign in (OAuth)."] if ctx["tickets"]["mcp"] else [])
         acts.append({"kind": "mcp", "info": "Restart Claude Code. " + " ".join(parts)})
@@ -918,6 +920,14 @@ def post_actions(root, scan, ctx, tidy_pv):
         acts.append({"kind": "memdb", "confirm": True, "info": "Build the history index now (also refreshed automatically on every search). Browse "
                      "it in the browser with /view-history",
                      "commands": [f'{ctx["python"]} .claude/keel/memdb/keel_memdb.py index']})
+    if ctx["workflow"]["team"]:
+        team = f'{ctx["python"]} .claude/keel/memdb/keel_team.py'
+        acts.append({"kind": "team_db", "confirm": True,
+                     "info": "Connect this machine to the team's PostgreSQL. First the user writes the connection as KEEL_TEAM_DB into `env` of "
+                             ".claude/settings.local.json, in their own editor: never ask for the password in the chat. `init` without --install "
+                             "shows an example of the value. `--install` downloads psycopg from PyPI into .claude/.cache/keel/. Entries from before "
+                             "stay private: `push-existing` lists them, and only with the user's yes to that list run it with --yes",
+                     "commands": [f"{team} init --install", f"{team} push-existing"]})
     if ctx["codemap"]["enabled"]:
         acts.append(_codemap_action(ctx))
     if ctx["security"]["sudo"] != "no":

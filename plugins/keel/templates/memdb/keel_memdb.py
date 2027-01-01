@@ -1044,8 +1044,28 @@ def call_tool(idx, name, args, store_mode="files"):
     raise ValueError(f"unknown tool {name}")
 
 
+class _Alone:
+    """History that is not shared with a team."""
+    def before_search(self):
+        pass
+
+    def after_save(self, wait=0.0):
+        pass
+
+
+def team_of(root, store_mode):
+    """The exchange with the team's database (keel_team.py), when this project has one."""
+    if store_mode != "db" or not Path(__file__).with_name("keel_team.py").is_file():
+        return _Alone()
+    try:
+        import keel_team
+        return keel_team.Background(root)
+    except Exception:  # sharing must never stop the history itself
+        return _Alone()
+
+
 def serve(root, store_mode="files"):
-    idx = None
+    idx, team = None, team_of(root, store_mode)
     out = sys.stdout
 
     def send(msg):
@@ -1066,6 +1086,7 @@ def serve(root, store_mode="files"):
             continue
         try:
             if method == "initialize":
+                team.after_save()  # fetches what the others did since the last session, in the background
                 result = {"protocolVersion": params.get("protocolVersion", "2025-06-18"),
                           "capabilities": {"tools": {}},
                           "serverInfo": {"name": "keel-memory", "version": VERSION},
@@ -1077,7 +1098,11 @@ def serve(root, store_mode="files"):
             elif method == "tools/call":
                 idx = idx or Index(root)
                 try:
+                    if params.get("name") == "memory_search":
+                        team.before_search()
                     text = call_tool(idx, params.get("name"), params.get("arguments") or {}, store_mode)
+                    if params.get("name") in ("memory_save", "memory_update"):
+                        team.after_save()
                     result = {"content": [{"type": "text", "text": text}], "isError": False}
                 except (ValueError, KeyError, OSError, sqlite3.Error) as e:
                     result = {"content": [{"type": "text", "text": f"error: {e}"}], "isError": True}
@@ -1355,12 +1380,14 @@ def main(argv=None):
     if a.cmd == "save":
         print(call_tool(Index(root), "memory_save", {"kind": a.kind, "title": a.title, "body": sys.stdin.read(),
                                                      "tickets": a.tickets, "date": a.date, "keywords": a.keywords}, store_mode(root)))
+        team_of(root, store_mode(root)).after_save(wait=5)
         return 0
     if a.cmd == "update":
         body = None if sys.stdin.isatty() else sys.stdin.read()
         print(call_tool(Index(root), "memory_update", {"id": a.id, "body": body or None, "title": a.title,
                                                        "append": a.append, "done": a.done, "tickets": a.tickets,
                                                        "keywords": a.keywords}, store_mode(root)))
+        team_of(root, store_mode(root)).after_save(wait=5)
         return 0
     if a.cmd == "export":
         st = Store(root)
@@ -1369,6 +1396,8 @@ def main(argv=None):
             return 0
         print(json.dumps(st.export(root, a.out), ensure_ascii=False, indent=2))
         return 0
+    if a.cmd == "search":
+        team_of(root, store_mode(root)).before_search()
     idx = Index(root)
     if a.cmd == "index":
         print(json.dumps({"changed": idx.refresh(rebuild=a.rebuild), **idx.stats()}, ensure_ascii=False))

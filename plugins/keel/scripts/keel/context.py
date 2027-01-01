@@ -422,6 +422,7 @@ def build_context(scan, answers):
             "store": store,
             "memdb": store in ("sqlite", "db") and history,
             "db": store == "db" and history,
+            "team": store == "db" and history and vals.get("workflow.team_db") == "postgres",
             "start_task": "start-task" in daily,
             "finish_task": "finish-task" in daily,
             "sync_context": "sync-context" in daily,
