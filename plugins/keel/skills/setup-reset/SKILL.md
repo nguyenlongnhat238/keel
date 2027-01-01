@@ -3,14 +3,14 @@ name: setup-reset
 description: Remove what /keel:setup generated (with a timestamped backup) so the project can be set up again, or restore a previous backup. Keeps memories, plans, backlog, WORKLOG and settings.local.json unless explicitly asked.
 argument-hint: "[--dry-run] [--include-workdata] [--restore <timestamp>]"
 disable-model-invocation: true
-allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" *), Read, AskUserQuestion
+allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" *), Bash(python "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" *), Bash(py -3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" *), Read, AskUserQuestion
 ---
 
 # /keel:setup-reset
 
 Arguments: `$ARGUMENTS`
 
-Run the helper as `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" --root "${CLAUDE_PROJECT_DIR}" <command>`; it prints JSON. If `${CLAUDE_PLUGIN_ROOT}` is not expanded, use `${CLAUDE_SKILL_DIR}/../../scripts/setupctl.py`.
+Run the helper as `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" --root "${CLAUDE_PROJECT_DIR}" <command>`; it prints JSON. If `${CLAUDE_PLUGIN_ROOT}` is not expanded, use `${CLAUDE_SKILL_DIR}/../../scripts/setupctl.py`. On Windows, use `python` or `py -3` when `python3` is missing.
 Talk in the language stored in `.claude/keel/setup/answers.json` (`lang`; up to keel 0.12: `.claude/setup/`) if present, otherwise in the user's language.
 
 **Never delete anything without an explicit confirmation in this conversation. Never use `rm` yourself — only the helper deletes, after backing up.**

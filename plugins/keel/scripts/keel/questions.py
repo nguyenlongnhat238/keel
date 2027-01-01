@@ -68,6 +68,8 @@ def expand(phase, scan, answers):
     """Yield (question, item) with per-item substitution applied."""
     out = []
     for q in phase["questions"]:
+        if q.get("first_run") and not answers["asked"].get(q["id"]) and set(answers["asked"]) - {"Q1"}:
+            continue  # about how to do the first setup: too late once other answers are in
         per = q.get("per")
         if not per:
             out.append((copy.deepcopy(q), None))
@@ -663,16 +665,44 @@ def reset_phase(root, scan, pid, only_deferred=False):
     return update_phase_status(root, scan, pid)
 
 
-def autofill(root, scan, pids=None):
-    """Answer every ready, unasked question with its default (non-interactive / 'skip the rest')."""
+def quick_questions(root, scan):
+    """The few questions of a quick setup, from several phases, in one batch. Their conditions hold with the defaults."""
+    bank, answers, found = load_bank(), load_answers(root), []
+    lang = answers.get("lang") or "vi"
+    for phase in bank["phases"]:
+        for q, item in expand(phase, scan, answers):
+            if q.get("quick") and not answers["asked"].get(q["id"]):
+                ask, default = build_ask(q, ctx_for(scan, answers, item), lang, bank)
+                if ask:
+                    found.append((q["quick"], dict({"id": q["id"], "key": q["key"], "default": default, "ask": ask},
+                                                   **({"explain": L(q["explain"], lang)} if q.get("explain") else {}))))
+    return {"lang": lang, "batch": [e for _, e in sorted(found, key=lambda x: x[0])]}
+
+
+def quick_answers(root, scan, payload):
+    """Record the answers of a quick setup; every other question gets its default."""
+    known = {b["id"] for b in quick_questions(root, scan)["batch"]}
+    given = {part: payload.get(part) or {} for part in ("answers", "notes")}
+    unknown = sorted((set(given["answers"]) | set(given["notes"]) | set(payload.get("skip") or [])) - known)
+    if unknown or payload.get("texts"):
+        raise SystemExit(f"not part of the quick setup: {', '.join(unknown) or 'texts'}; it asks {', '.join(sorted(known)) or 'nothing more'}")
+    filled = autofill(root, scan, given=given)
+    return {"answered": sorted(given["answers"]), "defaults": [f for f in filled if f not in given["answers"]], "done": next_phase(root, scan) is None}
+
+
+def autofill(root, scan, pids=None, given=None):
+    """Answer every ready, unasked question with its default (non-interactive / 'skip the rest'), or with what is `given`."""
     bank = load_bank()
+    given = given or {"answers": {}, "notes": {}}
     filled = []
     for pid in pids or phase_ids(bank):
         for _ in range(50):
             nb = next_batch(root, scan, pid)
             if not nb["batch"]:
                 break
-            record_answers(root, scan, pid, {"skip": [b["id"] for b in nb["batch"]], "auto": True})
+            ids = [b["id"] for b in nb["batch"]]
+            payload = {part: {i: given[part][i] for i in ids if i in given[part]} for part in ("answers", "notes")}
+            record_answers(root, scan, pid, dict(payload, skip=[i for i in ids if i not in given["answers"]], auto=True))
             filled += [b["id"] for b in nb["batch"]]
         nb = next_batch(root, scan, pid)
         if nb["pending_texts"]:

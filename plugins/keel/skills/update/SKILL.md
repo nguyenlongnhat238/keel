@@ -3,12 +3,12 @@ name: update
 description: Check whether keel and the tools it uses (graphify, gitleaks, imported skills) have newer versions, show what changed, and update the ones the user picks.
 argument-hint: "[check | all | keel | graphify | skills]"
 disable-model-invocation: true
-allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" *), AskUserQuestion, Read
+allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" *), Bash(python "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" *), Bash(py -3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" *), AskUserQuestion, Read
 ---
 
 # /keel:update
 
-`CTL` below is `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" --root "${CLAUDE_PROJECT_DIR}"` (fallback path: `${CLAUDE_SKILL_DIR}/../../scripts/setupctl.py`). Answer in the language stored in `.claude/keel/setup/answers.json` (`lang`), otherwise the user's language.
+`CTL` below is `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" --root "${CLAUDE_PROJECT_DIR}"` (fallback path: `${CLAUDE_SKILL_DIR}/../../scripts/setupctl.py`). On Windows, use `python` or `py -3` when `python3` is missing. Answer in the language stored in `.claude/keel/setup/answers.json` (`lang`), otherwise the user's language.
 
 Argument: `$ARGUMENTS`. `check` = steps 1 and 2 only. `all` or a name = that choice is made already, skip the question in step 3. Empty = ask.
 

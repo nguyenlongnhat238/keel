@@ -243,7 +243,9 @@ def gaps(root, scan):
     need("repos.relations", "repos", len(scan["repos"]) > 1, "who calls whom: API base URLs, shared packages, compose links, generated clients")
     need("tickets.details", "tickets", ctx["tickets"]["any"], "project URL, ticket prefix (branches/commits), status flow", None)
     need("docker.commands", "docker", ctx["docker"]["enabled"], "real up/logs/exec/migrate/test commands from compose, Makefile, README")
-    need("arch.body", "architecture", ctx["arch"]["mode"] == "skeleton" and code, "the user chose a skeleton: fill only sections the code proves", "skeleton")
+    need("arch.body", "architecture", code and ctx["arch"]["mode"] in ("skeleton", "draft"),
+         "the user chose a skeleton: fill only sections the code proves" if ctx["arch"]["mode"] == "skeleton" else
+         "components, data flow, boundaries, external systems: from the code and documents", ctx["arch"]["mode"])
     if docs and ctx["docs"]["mode"] == "synthesize":
         need("docs.digest", "context", True, "synthesis of the source's documents")
     for r in ctx["repos"]:

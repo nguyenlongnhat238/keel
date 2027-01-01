@@ -197,6 +197,8 @@ class ScanQuestionsTest(unittest.TestCase):
         self.assertEqual([b["id"] for b in q["batch"]], ["Q1"])
         q = ctl(self.root, "answer", "--phase", "language", stdin=json.dumps({"answers": {"Q1": "English"}}))
         self.assertEqual(q["lang"], "en")
+        self.assertEqual([b["id"] for b in q["batch"]], ["Q1q"])
+        q = ctl(self.root, "answer", "--phase", "language", stdin="@@ answer Q1q\nFull\n")
         self.assertEqual({b["id"] for b in q["batch"]}, {"Q2", "Q3"})
         self.assertTrue(q["batch"][0]["ask"]["options"][0]["label"].endswith("(Recommended)"))
 
@@ -2020,6 +2022,77 @@ def rewind_layout(root):
     st["template_version"] = "0.11.1"
     st.pop("generated", None)
     sp.write_text(json.dumps(st))
+
+
+class QuickSetupTest(unittest.TestCase):
+    """Language, quick or full, and one table of four questions; defaults and the source give the rest."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.root = self.tmp / "proj"
+        self.root.mkdir()
+
+    def language(self):
+        return ctl(self.root, "answer", "--phase", "language", stdin="@@ answer Q1\nEnglish\n")
+
+    def test_six_questions_in_all(self):
+        make_multi(self.root)
+        after = self.language()
+        self.assertEqual([b["id"] for b in after["batch"]], ["Q1q"])
+        self.assertIn("Recommended", after["batch"][0]["ask"]["options"][0]["label"])
+        ctl(self.root, "answer", "--phase", "language", stdin="@@ answer Q1q\nQuick (Recommended)\n")
+        quick = ctl(self.root, "quick")
+        self.assertEqual([b["id"] for b in quick["batch"]], ["Q14", "Q20", "Q24", "Q31b"])
+        for b in quick["batch"]:
+            self.assertLessEqual(len(b["ask"]["options"]), 4)
+            self.assertLessEqual(len(b["ask"]["header"]), 12)
+        res = ctl(self.root, "quick", "--answers", stdin="@@ answer Q14\nTrunk-based\n@@ choices Q20\nJira\nLinear\n@@ answer Q24\nYes\n@@ answer Q31b\nSQLite database\n"
+                                                         "@@ note Q24\nonly in commits\n")
+        self.assertEqual((res["answered"], res["done"]), (["Q14", "Q20", "Q24", "Q31b"], True))
+        values = json.loads((self.root / ".claude/keel/setup/answers.json").read_text())
+        v = values["values"]
+        self.assertEqual((v["git.strategy"], v["tickets.platforms"], v["security.ai_presence"], v["workflow.memory_store"]), ("trunk", ["jira", "linear"], "yes", "db"))
+        self.assertEqual(values["notes"]["Q24"], "only in commits")
+        self.assertEqual((v["vendor.mattpocock"], v["agents.review"]), ([], []))       # nothing extra is chosen for the user
+        used = {d["id"] for d in values["defaults_used"]}
+        self.assertFalse(used & {"Q14", "Q20", "Q24", "Q31b", "Q1q"})
+        self.assertTrue({"Q15", "Q25", "Q29"} <= used)
+        self.assertIsNone(ctl(self.root, "next-phase")["phase"])
+        gaps = {g["text_key"] for g in ctl(self.root, "gaps")["empty"]}
+        self.assertTrue({"context.summary", "arch.body", "repos.relations"} <= gaps, gaps)
+        plan = ctl(self.root, "plan", "--out", str(self.tmp / "s"))
+        self.assertTrue(ctl(self.root, "apply", "--staging", plan["staging"])["ok"])
+        self.assertNotIn("attribution", json.loads((self.root / ".claude/settings.json").read_text()))
+        self.assertEqual(ctl(self.root, "whats-new")["new_questions"], [])
+
+    def test_skipped_answers_get_the_default(self):
+        make_multi(self.root)
+        self.language()
+        ctl(self.root, "answer", "--phase", "language", stdin="@@ answer Q1q\nQuick\n")
+        self.assertTrue(ctl(self.root, "quick", "--answers", stdin="@@ skip Q14\n")["done"])
+        r = run_ctl(self.root, "quick", "--answers", input="@@ answer Q16\nYes\n")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("Q16", r.stderr)
+
+    def test_not_offered_without_code_or_when_setup_has_begun(self):
+        self.assertNotIn("Q1q", [b["id"] for b in self.language()["batch"]])          # an empty folder needs the scaffold questions
+        make_multi(self.root)
+        self.assertIn("Q1q", [b["id"] for b in ctl(self.root, "questions", "--phase", "language")["batch"]])
+        ctl(self.root, "answer", "--phase", "git", stdin="@@ answer Q14\nGitFlow\n")
+        self.assertNotIn("Q1q", [b["id"] for b in ctl(self.root, "questions", "--phase", "language")["batch"]])
+
+    def test_a_finished_setup_is_not_asked(self):
+        make_multi(self.root)
+        full_setup(self.root)
+        p = self.root / ".claude/keel/setup/answers.json"
+        a = json.loads(p.read_text())
+        a["asked"].pop("Q1q", None)
+        a["values"].pop("setup.depth", None)
+        p.write_text(json.dumps(a))
+        self.assertEqual(ctl(self.root, "whats-new")["new_questions"], [])
+        ctl(self.root, "phase-reset", "--phase", "language")
+        self.assertEqual(ctl(self.root, "questions", "--phase", "language")["batch"][0]["id"], "Q1")
 
 
 class LayoutTest(unittest.TestCase):

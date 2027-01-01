@@ -121,6 +121,8 @@ def main(argv=None):
     sp.add_argument("--phase", required=True)
     sp = sub.add_parser("answer", help="stdin: @@ sections, or {answers:{qid:label}, notes:{}, texts:{key:text}, skip:[qid]}")
     sp.add_argument("--phase", required=True)
+    sp = sub.add_parser("quick", help="the questions of a quick setup; --answers: stdin as for `answer`, then defaults for all the others")
+    sp.add_argument("--answers", action="store_true")
     sp = sub.add_parser("set-lang")
     sp.add_argument("lang", choices=["vi", "en"])
     sp = sub.add_parser("phase-reset")
@@ -249,6 +251,8 @@ def main(argv=None):
         return emit(questions.next_batch(root, sc, a.phase))
     if a.cmd == "answer":
         return emit(questions.record_answers(root, sc, a.phase, _stdin(_answers)))
+    if a.cmd == "quick":
+        return emit(questions.quick_answers(root, sc, _stdin(_answers)) if a.answers else questions.quick_questions(root, sc))
     if a.cmd == "set-lang":
         ans = load_answers(root)
         ans["lang"] = a.lang

@@ -58,6 +58,53 @@
           }
         },
         {
+          "id": "Q1q",
+          "key": "setup.depth",
+          "since": "0.17.0",
+          "solo": true,
+          "first_run": true,
+          "header": {
+            "vi": "Kiểu setup",
+            "en": "Setup"
+          },
+          "question": {
+            "vi": "Bạn muốn setup nhanh hay trả lời đầy đủ?",
+            "en": "Quick setup, or every question?"
+          },
+          "options": [
+            {
+              "value": "quick",
+              "label": {
+                "vi": "Nhanh",
+                "en": "Quick"
+              },
+              "desc": {
+                "vi": "Thêm đúng 4 câu: git, ticket, dấu vết AI, lịch sử. Phần còn lại lấy từ source và mặc định an toàn; bạn xem lại trước khi ghi",
+                "en": "Four more questions: git, tickets, AI footprint, history. The rest comes from the source and safe defaults; you review it before anything is written"
+              }
+            },
+            {
+              "value": "full",
+              "label": {
+                "vi": "Đầy đủ",
+                "en": "Full"
+              },
+              "desc": {
+                "vi": "Khoảng 30 câu: thêm quyền, agent theo chuyên môn, skill, tài liệu, kiến trúc. Setup nhanh xong vẫn mở lại được từng phần",
+                "en": "About 30 questions: also permissions, specialist agents, skills, documents, architecture. After a quick setup each part can still be opened"
+              }
+            }
+          ],
+          "default": "quick",
+          "autofill_default": "full",
+          "when": [
+            [
+              "scan.has_code",
+              "truthy"
+            ]
+          ]
+        },
+        {
           "id": "Q2",
           "key": "lang.repo",
           "header": {
@@ -1775,7 +1822,8 @@
               }
             }
           ],
-          "default": "no"
+          "default": "no",
+          "quick": 3
         },
         {
           "id": "Q23",
@@ -2114,7 +2162,8 @@
             }
           ],
           "default": "master_testing",
-          "detect": "strategy"
+          "detect": "strategy",
+          "quick": 1
         },
         {
           "id": "Q14b",
@@ -2422,7 +2471,8 @@
             "path": "scan.remote_kinds",
             "provider": "ticket_default"
           },
-          "custom_to": "tickets.other"
+          "custom_to": "tickets.other",
+          "quick": 2
         },
         {
           "id": "Q20b",
@@ -3221,7 +3271,8 @@
             "vi": "**Chọn cách lưu lịch sử làm việc (memory, plan, worklog) và backlog**\n\n| | File + index SQLite (khuyến nghị) | Database SQLite | Chỉ file |\n|---|---|---|---|\n| Lưu ở đâu | `.claude/memories/`, `plans/`, `backlog/`, `WORKLOG.md` + index `.claude/.cache/` | `.claude/data/history.db` (một file database) | `.claude/memories/`, `plans/`, `backlog/`, `WORKLOG.md` |\n| Claude ghi bằng | tool MCP `memory_save` / `memory_update` (tạo file `.md`), không hỏi quyền | tool MCP như bên trái, không hỏi quyền | viết file `.md` (Claude Code hỏi quyền mỗi lần) |\n| Claude tìm bằng | `memory_search`: theo từ khoá không dấu, ticket, khoảng ngày, xếp theo độ liên quan | giống bên trái | Grep: phải đọc nhiều file, không xếp hạng |\n| Được gì | Mở/sửa tay, review trong MR, `git diff`, chia sẻ cho team qua git; tìm nhanh khi lịch sử lớn | `.claude/` gọn, không sinh hàng trăm file; dữ liệu có cấu trúc; ghi/sửa một bước | Không cần MCP, dễ hiểu nhất |\n| Bạn xem bằng | mở file, hoặc `/view-history` (trang web local có lọc/tìm kiếm) | `/view-history` (trang web local có lọc/tìm kiếm) | mở file |\n| Tối ưu | Ít token: chỉ đọc vài kết quả liên quan thay vì cả thư mục; index tự cập nhật, xoá đi dựng lại được | Ít token như bên trái; không lo trùng tên file hay file rác | Không có phần phụ nào để hỏng |\n| Hạn chế | Số file tăng dần | Chỉ nằm trên máy bạn (gitignored, file nhị phân không merge được), team không thấy nếu không `export`; không sửa tay hay review trong MR được; mất file `.db` là mất lịch sử nên cần backup | Lịch sử càng lớn càng tốn token và chậm; không tìm không dấu |\n| Hợp với | Hầu hết dự án, nhất là làm theo team | Làm một mình, muốn `.claude/` gọn, lịch sử nhiều | Dự án nhỏ/ngắn hạn |\n\nĐổi kiểu sau này: chạy lại `/keel:setup` → Sửa một phần → workflow. Chọn database thì file memory/plan/worklog/backlog đang có được import vào database rồi dọn đi (có backup); từ database có thể `keel_memdb.py export` ra `.md`. ADR (`decisions/`) luôn là file.",
             "en": "**Choose how work history (memories, plans, worklog) and the backlog are stored**\n\n| | Files + SQLite index (recommended) | SQLite database | Files only |\n|---|---|---|---|\n| Where | `.claude/memories/`, `plans/`, `backlog/`, `WORKLOG.md` + index in `.claude/.cache/` | `.claude/data/history.db` (one database file) | `.claude/memories/`, `plans/`, `backlog/`, `WORKLOG.md` |\n| Claude writes with | MCP tools `memory_save` / `memory_update` (they create the `.md` file), no permission prompt | the same MCP tools, no permission prompt | markdown files (Claude Code asks for permission each time) |\n| Claude searches with | `memory_search`: keywords (accents optional), ticket, date range, ranked by relevance | same as left | Grep: reads many files, no ranking |\n| You get | Open/edit by hand, review in MRs, `git diff`, share with the team through git; fast search as history grows | A tidy `.claude/` without hundreds of files; structured data; save/update in one step | No MCP, easiest to understand |\n| You browse with | the files, or `/view-history` (local web page with filters and search) | `/view-history` (local web page with filters and search) | the files |\n| Optimises | Fewer tokens: reads a few relevant hits instead of whole folders; the index refreshes itself and can be rebuilt | Same token savings; no file-name clashes or clutter | Nothing extra that can break |\n| Limits | File count keeps growing | Stays on your machine (gitignored; a binary file cannot be merged), so the team sees nothing unless you `export`; no hand edits or MR review; losing the `.db` file loses the history, so back it up | Gets slower and costlier in tokens as history grows; no accent-insensitive search |\n| Best for | Most projects, especially teams | Solo work, a tidy `.claude/`, lots of history | Small or short projects |\n\nSwitch later: re-run `/keel:setup` → Edit part → workflow. Choosing the database imports the existing memory/plan/worklog/backlog files and then tidies them away (with a backup); a database can be exported with `keel_memdb.py export`. ADRs (`decisions/`) are always files."
           },
-          "revised": "0.6.0"
+          "revised": "0.6.0",
+          "quick": 4
         },
         {
           "id": "Q32",

@@ -2,12 +2,12 @@
 name: setup-status
 description: Show the state of the project's /keel:setup - which phases are done, pending or deferred, which generated files are intact, modified or missing and which answers produced them, available upgrades and validation problems.
 disable-model-invocation: true
-allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" *), Read
+allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" *), Bash(python "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" *), Bash(py -3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" *), Read
 ---
 
 # /keel:setup-status
 
-Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" --root "${CLAUDE_PROJECT_DIR}" status` (fallback path: `${CLAUDE_SKILL_DIR}/../../scripts/setupctl.py`). Read-only: do not change anything.
+Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" --root "${CLAUDE_PROJECT_DIR}" status` (fallback path: `${CLAUDE_SKILL_DIR}/../../scripts/setupctl.py`). Read-only: do not change anything. On Windows, use `python` or `py -3` when `python3` is missing.
 Answer in the language stored in `.claude/keel/setup/answers.json` (`lang`; up to keel 0.12: `.claude/setup/`), otherwise the user's language.
 
 If `initialized` is false: say that no setup exists here and suggest `/keel:setup`.
