@@ -1664,6 +1664,15 @@ class BacklogTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.call("memory_update", id=ref, done=True, body="again")
 
+    def test_backups_of_the_same_moment_are_all_kept(self):
+        from unittest import mock
+        ref = self.save("Export grades", mode="files", date="2026-01-02 09:00")
+        with mock.patch("time.time_ns", lambda: 1767312000 * 10 ** 9), mock.patch("time.strftime", lambda *a: "20260102-090000"):
+            for n in range(3):
+                self.call("memory_update", "files", id=ref, body=f"change {n}", append=True)
+        kept = [p.read_text(encoding="utf-8") for p in (self.c / ".backup/history").iterdir()]
+        self.assertEqual(sorted(t.count("change") for t in kept), [0, 1, 2])
+
     def test_files_mode_moves_the_file(self):
         ref = self.save("Xuất điểm ra Excel", mode="files", tickets="LMS-70", date="2026-01-02 09:00")
         self.assertEqual(ref, ".claude/backlog/2026-01-02_0900-xuat-diem-ra-excel.md")

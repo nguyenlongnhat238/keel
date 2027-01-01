@@ -552,7 +552,15 @@ class FileStore:
         import time
         bak = self.claude / ".backup" / "history"
         bak.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(f, bak / f"{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns() % 1000000:06d}-{f.name}")
+        stamp, n = time.strftime("%Y%m%d-%H%M%S"), 0
+        while True:  # two changes in one moment must not share a name: the second would replace the first
+            new = bak / f"{stamp}-{n:03d}-{f.name}"
+            try:
+                open(new, "xb").close()
+                break
+            except FileExistsError:
+                n += 1
+        shutil.copy2(f, new)
 
     def done(self, rel, body, title=None, tickets="", keywords=None):
         """A backlog file becomes a memory file; returns the new path."""
