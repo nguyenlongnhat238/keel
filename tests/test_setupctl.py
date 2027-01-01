@@ -19,6 +19,7 @@ SETUPCTL = PLUGIN / "scripts" / "setupctl.py"
 sys.path.insert(0, str(PLUGIN / "scripts"))
 
 import setupctl  # noqa: E402
+from test_hooks import SH  # noqa: E402
 from keel.engine import render  # noqa: E402
 from keel.questions import load_bank  # noqa: E402
 from keel.scan import load_stacks  # noqa: E402
@@ -709,7 +710,7 @@ class BaseBranchTest(unittest.TestCase):
         for x in acts.values():
             self.assertIn("git fetch", x["info"])                          # refs may be old, and keel does not fetch
         for repo, name in ((a, "a"), (b, "b")):
-            sh("sh", "-c", acts[name]["commands"][0], cwd=self.root)
+            sh(SH, "-c", acts[name]["commands"][0], cwd=self.root)
             subject = subprocess.run(["git", "log", "-1", "--format=%s", "testing"], cwd=repo, capture_output=True, text=True)
             self.assertEqual(subject.stdout.strip(), "testing")
 

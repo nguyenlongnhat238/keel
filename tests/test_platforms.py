@@ -10,10 +10,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from test_hooks import HOOKS, Base, git, init_repo, run_hook, write
+from test_hooks import HOOKS, SH, Base, git, init_repo, run_hook, write
 
 PLUGIN = Path(HOOKS).parents[1]
-SH = shutil.which("sh")
 
 
 class CaseInsensitiveNamesTest(Base):

@@ -562,8 +562,8 @@ def three_way(current, base, new):
             p.write_text(txt, encoding="utf-8")
             paths.append(str(p))
         r = subprocess.run(["git", "merge-file", "-p", "-L", "yours", "-L", "base", "-L", "keel", *paths],
-                           capture_output=True, text=True, encoding="utf-8", errors="replace")
-        if r.returncode < 0:
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=td)
+        if not 0 <= r.returncode <= 127:  # that many conflicts; above it, git itself failed
             return None, False
         return r.stdout, r.returncode == 0
 

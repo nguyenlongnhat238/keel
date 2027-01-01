@@ -37,6 +37,8 @@ def main():
     p.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 2)
     a = p.parse_args()
     sys.dont_write_bytecode = True
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.path.insert(0, str(TESTS))
     ids = [i for i in found(unittest.defaultTestLoader.discover(str(TESTS))) if not a.words or any(w in i for w in a.words)]
     if not ids:

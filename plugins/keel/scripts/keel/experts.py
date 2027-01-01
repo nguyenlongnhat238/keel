@@ -131,7 +131,7 @@ def build(ctx):
            for s in ctx.get("scaffold", []) if s.get("db") and s["db"] != "none"]
     docker, ci = ctx["scan"].get("docker") or {}, ctx["scan"].get("ci") or []
     ops = ([f"Docker files: {', '.join(f'`{f}`' for f in docker['files'][:8])}"] if docker.get("files") else []) + (
-        [f"CI: {', '.join(f'{c['repo']}: {c['kind']}' for c in ci[:8])}"] if ci else [])
+        ["CI: " + ", ".join(f"{c['repo']}: {c['kind']}" for c in ci[:8])] if ci else [])
     specs = [f"`{p}/{s}`" if p != "." and not s.startswith(p + "/") else f"`{s}`" for p, r in facts.items() for s in r["specs"] if API_SPEC.match(s.rsplit("/", 1)[-1])]
     ui = [p for p, role in project_roles(ctx["scan"], vals).items() if role in UI_ROLES]
     have = available(ctx["scan"], vals)

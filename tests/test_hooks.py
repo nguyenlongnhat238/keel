@@ -14,6 +14,17 @@ GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAM
            "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_GLOBAL": os.devnull,
            "GIT_CONFIG_SYSTEM": os.devnull,  # and not the ignore file of this machine (~/.config/git/ignore) either
            "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.excludesFile", "GIT_CONFIG_VALUE_0": os.devnull}
+def git_bash(name):
+    """sh or bash. On Windows the ones that come with git: the first `bash` on PATH can be the start of WSL."""
+    if os.name == "nt":
+        top = os.path.dirname(os.path.dirname(shutil.which("git")))
+        for d in (top, os.path.dirname(top)):
+            if os.path.isfile(os.path.join(d, "bin", name + ".exe")):
+                return os.path.join(d, "bin", name + ".exe")
+    return shutil.which(name)
+
+
+SH, BASH = git_bash("sh"), git_bash("bash")
 FAKE_AWS = "AKIA" + "ABCDEFGHIJKLMNOP"
 
 
@@ -188,7 +199,7 @@ class EnvGuardTest(Base):
                         "rg -uuu PASSWORD .", "rg -. PASSWORD", "ls && grep -r PASSWORD . | head",
                         "cd api && grep -r PASSWORD .", "bash -c 'grep -r PASSWORD .'",
                         "grep -r --exclude='.env' PASSWORD .",                                 # api/.env.local is left
-                        "grep -r --include='.env*' PASSWORD .", "grep -r PASSWORD " + self.tmp)
+                        "grep -r --include='.env*' PASSWORD .", "grep -r PASSWORD " + self.tmp.replace(os.sep, "/"))
 
     def test_recursive_search_allowed(self):
         self.files(".env", ".env.example", "api/prod.env", "a.py", "src/b.py", "node_modules/x/a.js")
@@ -283,6 +294,8 @@ class SecretBase(Base):
 
     def _nopath(self):
         # keep git, hide gitleaks so the built-in scanner is exercised
+        if os.name == "nt":  # a link would not do there: git.exe finds its own files from where it is
+            return os.path.dirname(shutil.which("git"))
         d = os.path.join(self.tmp, "..", "bin-" + os.path.basename(self.tmp))
         d = os.path.normpath(d)
         os.makedirs(d, exist_ok=True)
@@ -879,7 +892,7 @@ class EnvKeysTest(Base):
     def test_keys_only(self):
         p = os.path.join(self.tmp, ".env")
         write(p, "# c\n\nFOO=secretvalue1\nexport BAR=\"s3cr3t\"\n  BAZ = x\nnoequals\n")
-        r = subprocess.run([self.SH, p], capture_output=True, text=True)
+        r = subprocess.run([SH, self.SH, p], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0)
         self.assertEqual(r.stdout.splitlines(), ["# " + p, "FOO", "BAR", "BAZ"])
         self.assertNotIn("secret", r.stdout)
@@ -887,7 +900,7 @@ class EnvKeysTest(Base):
     def test_missing(self):
         p = os.path.join(self.tmp, ".env")
         write(p, "A=1\n")
-        r = subprocess.run([self.SH, os.path.join(self.tmp, "nope"), p],
+        r = subprocess.run([SH, self.SH, os.path.join(self.tmp, "nope"), p],
                            capture_output=True, text=True)
         self.assertEqual(r.returncode, 1)
         self.assertIn("A", r.stdout.splitlines())
@@ -914,7 +927,7 @@ class SettingsEnvTest(Base):
         return r.stdout
 
     def keys(self, path=None):
-        return subprocess.run([EnvKeysTest.SH, path or self.file], capture_output=True, text=True)
+        return subprocess.run([SH, EnvKeysTest.SH, path or self.file], capture_output=True, text=True)
 
     def test_fields_reach_shell_commands(self):
         for _ in range(2):                                                          # start, then resume
@@ -929,7 +942,7 @@ class SettingsEnvTest(Base):
         env = dict(os.environ, IDP_TESTING="[object Object]", IDP_TESTING_HOST="from-the-user", GITLAB_TOKEN="as-claude-code-set-it")
 
         def run(cmd):
-            return subprocess.run(["bash", "-c", loader + "\n" + cmd], capture_output=True, text=True, env=env, cwd=self.tmp)
+            return subprocess.run([BASH, "-c", loader + "\n" + cmd], capture_output=True, text=True, env=env, cwd=self.tmp)
         r = run(show)
         self.assertEqual((r.stdout.splitlines(), r.stderr), (["itdev", "it's $HOME `id` 9", "from-the-user", "/srv/www", "22", "true", "", '["a","b"]', "192.0.2.8"], ""))
         self.assertEqual(run('echo "$AS_TEXT_API_KEY $GITLAB_TOKEN"').stdout, "Fake8Key6Value as-claude-code-set-it\n")
