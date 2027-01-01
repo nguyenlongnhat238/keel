@@ -394,7 +394,7 @@ class Store:
 
         def shown_path(p):
             try:
-                return str(p.resolve().relative_to(root.resolve()))
+                return p.resolve().relative_to(root.resolve()).as_posix()
             except ValueError:  # --out outside the project
                 return str(p)
         rows = self.rows()
@@ -879,7 +879,7 @@ class Index:
         kinds = {r[0]: r[1] for r in self.c.execute("SELECT kind, count(*) FROM docs GROUP BY kind")}
         rng = self.c.execute("SELECT min(date), max(date) FROM docs").fetchone()
         store = Store(self.root)
-        return {"db": str(self.db_path.relative_to(self.root)), "fts5": self.fts, "entries": kinds,
+        return {"db": self.db_path.relative_to(self.root).as_posix(), "fts5": self.fts, "entries": kinds,
                 "from": rng[0], "to": rng[1], "store": STORE_REL if store.c else None,
                 "stored_entries": len(store.rows())}
 
@@ -1110,7 +1110,7 @@ def _md_files(root, folder):
         names = []
         for d, dirs, files in os.walk(str(folder)):
             dirs[:] = [x for x in dirs if x not in DOC_SKIP and not x.startswith(".")]
-            names += [os.path.relpath(os.path.join(d, f), str(folder)) for f in files if f.lower().endswith((".md", ".markdown"))]
+            names += [Path(os.path.relpath(os.path.join(d, f), str(folder))).as_posix() for f in files if f.lower().endswith((".md", ".markdown"))]
     for n in names:
         parts = Path(n).parts
         if n and ".claude" not in parts and not DOC_SKIP & set(parts):
@@ -1272,7 +1272,15 @@ def store_mode(root):
         return "db"
 
 
+def utf8_streams():
+    """Input and output in UTF-8 with plain line ends; Windows would use an old code page."""
+    for s in (sys.stdin, sys.stdout, sys.stderr):
+        if hasattr(s, "reconfigure"):
+            s.reconfigure(encoding="utf-8", errors=s.errors, newline=None if s is sys.stdin else "\n")
+
+
 def main(argv=None):
+    utf8_streams()
     p = argparse.ArgumentParser(prog="keel_memdb")
     p.add_argument("--project")
     sub = p.add_subparsers(dest="cmd", required=True)

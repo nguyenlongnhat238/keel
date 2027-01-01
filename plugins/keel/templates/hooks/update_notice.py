@@ -96,7 +96,7 @@ def graphify(project):
 
 def graphify_version(exe):
     try:
-        out = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=20).stdout
+        out = subprocess.run([exe, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20).stdout
     except (OSError, subprocess.SubprocessError):
         return None
     m = re.search(r"\d+(\.\d+){1,3}", out)

@@ -108,7 +108,7 @@ def find_graphify():
 
 def graphify_version(exe):
     try:
-        return subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=20).stdout.strip()
+        return subprocess.run([exe, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return ""
 
@@ -495,7 +495,15 @@ def cmd_status(root, a):
                           "up to date" if fresh else "changed since the last build, refreshes on the next lookup"))
 
 
+def utf8_streams():
+    """Input and output in UTF-8 with plain line ends; Windows would use an old code page."""
+    for s in (sys.stdin, sys.stdout, sys.stderr):
+        if hasattr(s, "reconfigure"):
+            s.reconfigure(encoding="utf-8", errors=s.errors, newline=None if s is sys.stdin else "\n")
+
+
 def main(argv=None):
+    utf8_streams()
     ap = argparse.ArgumentParser(prog="codemap.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--project", default=None, help=argparse.SUPPRESS)
     ap.add_argument("--version", action="version", version=VERSION)

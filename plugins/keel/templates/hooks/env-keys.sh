@@ -13,8 +13,7 @@ for f in "$@"; do
   fi
   case "$f" in
     *.json)
-      py=$(command -v python3 || command -v python) || { echo "env-keys: python is needed for $f" >&2; missing=1; continue; }
-      "$py" "$(dirname "$0")/settings_env.py" keys "$f" || missing=1
+      sh "$(dirname "$0")/run.sh" "$(dirname "$0")/settings_env.py" keys "$f" || missing=1
       continue ;;
   esac
   printf '# %s\n' "$f"

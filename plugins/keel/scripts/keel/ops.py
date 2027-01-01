@@ -14,7 +14,7 @@ from . import envdocs, experts, facts, layout, legacy, tidy
 from .context import build_context, stack_permissions
 from .engine import render
 from .state import OLD_SETUP_DIR, load_answers, load_state, save_state, setup_dir, state_exists
-from .util import (BACKUP_DIR, SETUP_DIR, TEMPLATES, WORKDATA, eval_when, iso, plugin_version, read_json, read_text,
+from .util import (BACKUP_DIR, SETUP_DIR, TEMPLATES, WORKDATA, eval_when, iso, plugin_version, read_json, read_text, rel_path,
                    sha256_file, sha256_text, new_backup, ts_compact, write_json, write_text)
 
 HEADER_RE = re.compile(r"generated-by: keel")
@@ -165,17 +165,17 @@ def _carry_outputs(root, scan, ctx, outs):
             if dest == ".claude/WORKLOG.md":  # the old log *is* the history: keep it instead of the empty template
                 outs.remove(by_dest[dest])
             else:
-                ctx["legacy"]["collisions"].append({"dest": dest, "src": os.path.relpath(src, root)})
+                ctx["legacy"]["collisions"].append({"dest": dest, "src": rel_path(src, root)})
                 continue
         carried.append({"dest": dest, "mode": "once", "content": text, "section": "legacy", "phase": "legacy",
                         "keys": ["legacy.carry"], "rename_on_conflict": False, "exec": False, "carried_from":
-                        os.path.relpath(src, root), "workdata": cat == "workdata"})
+                        rel_path(src, root), "workdata": cat == "workdata"})
     return carried
 
 
 # ----------------------------------------------------------------------- generated
 def _hook_cmd(ctx, script):
-    return f'{ctx["python"]} "$CLAUDE_PROJECT_DIR/.claude/keel/hooks/{script}"'
+    return layout.hook_command(script)
 
 
 def build_settings(scan, ctx):
@@ -233,6 +233,9 @@ def build_settings(scan, ctx):
         if m:
             {"allow": allow, "ask": ask, "deny": deny}[m.group(1)].append(m.group(2))
 
+    if scan.get("windows"):  # the PowerShell tool has rules of its own
+        ask += [r.replace("Bash(", "PowerShell(", 1) for r in ask if re.match(r"Bash\((?:git|gh|glab) ", r)]
+
     def dedupe(xs):
         return list(dict.fromkeys(xs))
 
@@ -241,9 +244,9 @@ def build_settings(scan, ctx):
                 "hooks": [{"type": "command", "command": _hook_cmd(ctx, "memory_allow.py"), "timeout": 10}]}]
     hooks = {
         "PreToolUse": [
-            {"matcher": "Read|Grep|Glob|Edit|Write|MultiEdit|NotebookEdit|Bash",
+            {"matcher": "Read|Grep|Glob|Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell",
              "hooks": [{"type": "command", "command": _hook_cmd(ctx, "env_guard.py")}]},
-            {"matcher": "Bash",
+            {"matcher": "Bash|PowerShell",
              "hooks": [{"type": "command", "command": _hook_cmd(ctx, "secret_scan.py"), "timeout": 60}]},
             {"matcher": "mcp__.*__(push_files|create_or_update_files?|create_commit|commit_files|create_file|update_file|upload_file|(create|update)_gist)",
              "hooks": [{"type": "command", "command": _hook_cmd(ctx, "secret_scan.py"), "timeout": 60}]},
@@ -253,7 +256,7 @@ def build_settings(scan, ctx):
         hooks["PermissionRequest"] = copy.deepcopy(history)
     # fields of JSON values in `env` of settings.local.json: variables for commands, masked in their output
     fields = {"hooks": [{"type": "command", "command": _hook_cmd(ctx, "settings_env.py"), "timeout": 10}]}
-    hooks["PostToolUse"] = [dict({"matcher": "Bash"}, **fields)]
+    hooks["PostToolUse"] = [dict({"matcher": "Bash|PowerShell"}, **fields)]
     start = [n for n in ("session_start", "update_notice") if ctx["workflow"][n]]
     hooks["SessionStart"] = [fields] + [{"hooks": [{"type": "command", "command": _hook_cmd(ctx, f"{n}.py")}]} for n in start]
     if ctx["workflow"]["ticket_context"] or ctx["workflow"]["memdb"]:  # memdb: also recalls history by topic
@@ -352,7 +355,7 @@ def build_settings_local(scan, ctx):
 def git_path(repo_dir, rel):
     try:
         r = subprocess.run(["git", "-C", str(repo_dir), "rev-parse", "--git-path", rel], capture_output=True,
-                           text=True, timeout=10)
+                           text=True, encoding="utf-8", errors="replace", timeout=10)
         if r.returncode == 0:
             p = Path(r.stdout.strip())
             return p if p.is_absolute() else Path(repo_dir) / p
@@ -374,7 +377,7 @@ def build_ignore(root, scan, ctx):
                 lines.append("claude-docs/")
             p = git_path(root, "info/exclude")
             if p:
-                out.append((os.path.relpath(p, root), lines))
+                out.append((rel_path(p, root), lines))
         else:
             lines = [".claude/settings.local.json", ".claude/.backup/", ".claude/.cache/"]
             if ctx["workflow"]["memdb"]:
@@ -388,7 +391,7 @@ def build_ignore(root, scan, ctx):
                 continue
             p = git_path(root / r["path"], "info/exclude")
             if p:
-                out.append((os.path.relpath(p, root), ["CLAUDE.md", ".claude/"]))
+                out.append((rel_path(p, root), ["CLAUDE.md", ".claude/"]))
     return out
 
 
@@ -452,7 +455,7 @@ def json_left_out(base, existing, ours):
     out = []
 
     def scripts(entries):
-        return {s for e in entries for s in HOOK_SCRIPT.findall(json.dumps(e)) if isinstance(e, dict)}
+        return {s for e in entries for s in HOOK_SCRIPT.findall(json.dumps(e)) if isinstance(e, dict)} - {"run.sh"}  # starts all of them
 
     def walk(b, e, o, path):
         for k, v in o.items():
@@ -559,7 +562,7 @@ def three_way(current, base, new):
             p.write_text(txt, encoding="utf-8")
             paths.append(str(p))
         r = subprocess.run(["git", "merge-file", "-p", "-L", "yours", "-L", "base", "-L", "keel", *paths],
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
         if r.returncode < 0:
             return None, False
         return r.stdout, r.returncode == 0
@@ -706,9 +709,9 @@ def plan(root, scan, out_dir=None):
                     continue
                 prev = st["contributions"].get(dest, []) if isinstance(st["contributions"].get(dest), list) else []
                 before = existing
-                existing, prev = layout.relocate(existing, moved, root), layout.relocate(prev, moved, root)
                 base = st["generated"].get(dest)  # up to 0.14.0 only the contributions were recorded
-                left = json_left_out(json_from(prev) if base is None else layout.relocate(base, moved, root), existing, ours)
+                existing, prev, base = (layout.modern_hooks(layout.relocate(x, moved, root)) for x in (existing, prev, base))
+                left = json_left_out(json_from(prev) if base is None else base, existing, ours)
                 if left:
                     ch["left_out"] = left
                     ours = json_unmerge(ours, left)
@@ -862,7 +865,7 @@ def post_actions(root, scan, ctx, tidy_pv):
             hook = git_path(root / r["path"], f"hooks/{name}")
             if hook is None:
                 continue
-            rel = os.path.relpath(hook, root)
+            rel = rel_path(hook, root)
             if hook.exists():
                 text = read_text(hook) or ""
                 ours = layout.GIT_HOOK_MARK in text
@@ -983,7 +986,7 @@ def apply(root, staging, decisions):
     for sf in ("answers.json", "state.json"):
         p = setup_dir(root) / sf
         if p.is_file():
-            backup(os.path.relpath(p, root))
+            backup(rel_path(p, root))
     if moved or setup_dir(root) != root / SETUP_DIR:
         created += layout.copy_to_new_places(root, st, moved, backup)
         st["layout_moved"] = ts
@@ -1100,7 +1103,7 @@ def apply(root, staging, decisions):
     st["last_apply"] = iso()
     st["tidy"] = plan_data.get("tidy") or {}  # what `tidy` may touch: exactly what was reviewed
     save_state(root, st)
-    return {"ok": True, "backup": str(bdir.relative_to(root)), "created": created, "modified": modified,
+    return {"ok": True, "backup": rel_path(bdir, root), "created": created, "modified": modified,
             "skipped": skipped, "renamed": renamed, "removed": sorted(going), "moved": moved, "forwarders": [Path(f).name for f in layout.forwarders(moved)],
             "git_hooks_updated": git_hooks, "stale_references": mv.get("references") or [], "post_actions": plan_data.get("post_actions", [])}
 
@@ -1147,7 +1150,7 @@ def reset_plan(root, include_workdata=False):
     cdir = root / ".claude"
     if cdir.is_dir():
         for p in cdir.rglob("*"):
-            rel = os.path.relpath(p, root)
+            rel = rel_path(p, root)
             if not p.is_file() or rel.startswith((BACKUP_DIR, SETUP_DIR + "/", OLD_SETUP_DIR + "/")) or rel in st["files"]:
                 continue
             if _is_workdata(rel):
@@ -1159,7 +1162,7 @@ def reset_plan(root, include_workdata=False):
         for w in WORKDATA:
             p = root / w
             if p.is_dir():
-                delete += [os.path.relpath(x, root) for x in p.rglob("*") if x.is_file()]
+                delete += [rel_path(x, root) for x in p.rglob("*") if x.is_file()]
             elif p.is_file():
                 delete.append(w)
     else:
@@ -1167,7 +1170,7 @@ def reset_plan(root, include_workdata=False):
             if (root / w).exists() and w not in keep:
                 keep.append(w)
     delete = sorted(set(delete))
-    setup_files = [os.path.relpath(x, root) for x in setup_dir(root).rglob("*") if x.is_file()] if setup_dir(root).is_dir() else []
+    setup_files = [rel_path(x, root) for x in setup_dir(root).rglob("*") if x.is_file()] if setup_dir(root).is_dir() else []
     return {"delete": delete, "unmerge": unmerge, "keep": sorted(set(keep)), "setup_state": setup_files,
             "git_config": st.get("git_config", []), "include_workdata": include_workdata}
 
@@ -1224,7 +1227,7 @@ def reset(root, include_workdata=False, dry_run=True):
     write_json(bdir / "manifest.json", {"kind": "reset", "ts": ts, "deleted": rp["delete"],
                                         "unmerged": [u["dest"] for u in rp["unmerge"]],
                                         "include_workdata": include_workdata})
-    rp.update({"dry_run": False, "backup": str(bdir.relative_to(root)),
+    rp.update({"dry_run": False, "backup": rel_path(bdir, root),
                "restore_hint": f"/keel:setup-reset --restore {ts}"})
     return rp
 
@@ -1259,7 +1262,7 @@ def restore(root, ts, dry_run=True):
     m = read_json(bdir / "manifest.json")
     if not m:
         raise SystemExit(f"backup {ts} not found; available: {[b['ts'] for b in list_backups(root)]}")
-    files = [os.path.relpath(p, bdir / "files") for p in (bdir / "files").rglob("*") if p.is_file()] if (bdir / "files").is_dir() else []
+    files = [rel_path(p, bdir / "files") for p in (bdir / "files").rglob("*") if p.is_file()] if (bdir / "files").is_dir() else []
     to_delete = m.get("created", []) if m.get("kind") in ("apply", "tidy", "skills") else []
     new_setup = root / SETUP_DIR
     if f"{OLD_SETUP_DIR}/state.json" in files and new_setup.is_dir():
@@ -1267,7 +1270,7 @@ def restore(root, ts, dry_run=True):
         if at and ts[:1].isdigit() and ts < at and m.get("kind") != "reset":
             raise SystemExit(f"backup {ts} is from before keel moved its files to .claude/keel/ and holds only a part of them; "
                              f"restore {at} first, then this one")
-        to_delete = sorted(set(to_delete) | {Path(os.path.relpath(p, root)).as_posix() for p in new_setup.rglob("*") if p.is_file()})
+        to_delete = sorted(set(to_delete) | {rel_path(p, root) for p in new_setup.rglob("*") if p.is_file()})
     res = {"ts": ts, "kind": m.get("kind"), "restore": sorted(files), "delete_created": to_delete, "dry_run": dry_run}
     if dry_run:
         return res
@@ -1289,7 +1292,7 @@ def restore(root, ts, dry_run=True):
     _prune_empty(root / ".claude/keel", root / BACKUP_DIR)
     if (root / ".claude/keel").is_dir() and not any((root / ".claude/keel").iterdir()):
         (root / ".claude/keel").rmdir()
-    res["pre_restore_backup"] = str(pre.relative_to(root))
+    res["pre_restore_backup"] = rel_path(pre, root)
     return res
 
 
@@ -1365,7 +1368,7 @@ def _env_in_git(root, scan):
 def validate(root, scan):
     root = Path(root)
     problems, warnings = [], []
-    setup_rel = os.path.relpath(setup_dir(root), root)
+    setup_rel = rel_path(setup_dir(root), root)
     for rel in (".claude/settings.json", ".mcp.json", layout.place(root, ".claude/keel/hooks/keel-hooks.json"), ".claude/settings.local.json",
                 f"{setup_rel}/answers.json", f"{setup_rel}/state.json"):
         p = root / rel
@@ -1394,10 +1397,10 @@ def validate(root, scan):
         text = md.read_text(encoding="utf-8")
         n = text.count("\n")
         if n > 150:
-            warnings.append(f"{md.relative_to(root)}: {n} lines (> 150)")
+            warnings.append(f"{rel_path(md, root)}: {n} lines (> 150)")
         for imp in re.findall(r"(?:^|\s)@([\w./-]+\.md)\b", text):
             if not (md.parent / imp).is_file():
-                problems.append(f"{md.relative_to(root)}: @{imp} does not exist")
+                problems.append(f"{rel_path(md, root)}: @{imp} does not exist")
     if (root / layout.place(root, ".claude/keel/hooks/env_guard.py")).is_file():
         for c in envdocs.conflicts(root, scan)[:10]:
             warnings.append(f"{c['file']}:{c['line']}: tells Claude to read {c['env']}, which the env guard blocks; let a script load it instead")
@@ -1409,7 +1412,7 @@ def validate(root, scan):
     old_hooks = layout.git_hooks(st, [git_path(root / r["path"], f"hooks/{h}") for r in scan.get("repos", []) for h in layout.GIT_HOOKS])
     if setup_dir(root) == root / SETUP_DIR:
         for h in [*old_hooks["refresh"], *old_hooks["changed"]]:
-            problems.append(f"{os.path.relpath(h, root)}: looks for the secret scanner in the old folder and lets commits through; "
+            problems.append(f"{rel_path(h, root)}: looks for the secret scanner in the old folder and lets commits through; "
                             f"copy {layout.GIT_HOOK} over it")
     for r in tidy.stale_references(root, layout.old_names(root), set(), set())[:10]:
         warnings.append(f"{r['file']}:{r['line']}: names {r['path']}, which is now {layout.new_place(r['path'])}")
@@ -1426,22 +1429,22 @@ def validate(root, scan):
         for a in agents_dir.glob("*.md"):
             fm = re.match(r"^---\n(.*?)\n---\n", a.read_text(encoding="utf-8"), re.S)
             if not fm:
-                problems.append(f"{a.relative_to(root)}: missing frontmatter")
+                problems.append(f"{rel_path(a, root)}: missing frontmatter")
                 continue
             body = fm.group(1)
             for f in ("name", "description"):
                 if not re.search(rf"^{f}:\s*\S", body, re.M):
-                    problems.append(f"{a.relative_to(root)}: missing {f}")
+                    problems.append(f"{rel_path(a, root)}: missing {f}")
             m = re.search(r"^model:\s*(\S+)", body, re.M)
             if m and m.group(1) not in AGENT_MODELS and not m.group(1).startswith("claude-"):
-                warnings.append(f"{a.relative_to(root)}: unusual model '{m.group(1)}'")
+                warnings.append(f"{rel_path(a, root)}: unusual model '{m.group(1)}'")
     if scan.get("root_is_git") and shutil.which("git"):
         for probe in (".claude/settings.local.json", ".claude/.backup/x"):
             r = subprocess.run(["git", "-C", str(root), "check-ignore", "-q", probe], capture_output=True)
             if r.returncode != 0:
                 problems.append(f"{probe} is not git-ignored")
     for p in list((root / ".claude").rglob("*")) if (root / ".claude").is_dir() else []:
-        rel = os.path.relpath(p, root)
+        rel = rel_path(p, root)
         if not p.is_file() or rel.startswith((BACKUP_DIR, ".claude/.cache")) or rel.endswith("settings.local.json"):
             continue
         text = read_text(p) or ""

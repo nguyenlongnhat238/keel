@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from keel import extras, ops, questions  # noqa: E402
 from keel.scan import scan  # noqa: E402
 from keel.state import load_answers, load_state, save_answers, state_exists, was_applied  # noqa: E402
-from keel.util import emit, plugin_version  # noqa: E402
+from keel.util import emit, plugin_version, utf8_streams  # noqa: E402
 
 
 KINDS = {"answer": "answers", "choices": "answers", "note": "notes", "text": "texts", "skip": "skip"}
@@ -284,4 +284,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    utf8_streams()
     main()

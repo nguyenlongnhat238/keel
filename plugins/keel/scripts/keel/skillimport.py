@@ -13,7 +13,7 @@ import tempfile
 from pathlib import Path
 
 from .state import load_state, setup_dir
-from .util import BACKUP_DIR, iso, new_backup, read_json, read_text, sha256_file, write_json
+from .util import BACKUP_DIR, iso, new_backup, read_json, read_text, rel_path, sha256_file, write_json
 
 OTHER = {"commands": "commands", "agents": "agents", "hooks": "hooks", ".mcp.json": "MCP servers", ".lsp.json": "LSP servers"}
 SCRIPTS = (".sh", ".py", ".js", ".cjs", ".mjs", ".ts")
@@ -25,7 +25,7 @@ def _config_dir():
 
 
 def _git(*args, cwd=None):
-    r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, timeout=120)
+    r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
     if r.returncode != 0:
         raise SystemExit(f"git {args[0]} failed: {r.stderr.strip()[-300:]}")
     return r.stdout.strip()
@@ -129,7 +129,7 @@ def _imported_skills(root, state):
 def _backup(root, todo):
     """The skills as they are and keel's record of them, in the form /keel:setup-reset --restore takes back."""
     ts, created = new_backup(root), []
-    keep = [os.path.relpath(setup_dir(root) / "state.json", root)]
+    keep = [rel_path(setup_dir(root) / "state.json", root)]
     for skill, recs, files in todo:
         base = f".claude/skills/{skill}/"
         keep += [base + r for r in recs]

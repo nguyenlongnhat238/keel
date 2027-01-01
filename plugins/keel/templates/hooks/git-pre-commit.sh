@@ -5,25 +5,29 @@ hook=$(basename "$0")
 repo=$(git rev-parse --show-toplevel) || exit 1
 dir=$repo
 project=""
-while [ "$dir" != "/" ]; do
+last=""
+while [ "$dir" != "$last" ]; do # a path ends at / or, on Windows, at C:
   for d in .claude/keel/hooks .claude/hooks; do # the second one: projects set up before keel 0.13
     if [ -f "$dir/$d/secret_scan.py" ]; then project=$dir; scan=$dir/$d/secret_scan.py; break 2; fi
   done
-  dir=$(dirname "$dir")
+  last=$dir
+  case "$dir" in */*) dir=$(dirname "$dir") ;; esac
 done
 if [ -z "$project" ]; then
   echo "$hook: .claude/keel/hooks/secret_scan.py not found; skipping secret scan" >&2
   exit 0
 fi
-py=python3
-command -v python3 >/dev/null 2>&1 || py=python
+export CLAUDE_PROJECT_DIR="$project"
+run() { # with the Python that run.sh finds
+  if [ -f "$(dirname "$scan")/run.sh" ]; then sh "$(dirname "$scan")/run.sh" "$@"; else python3 "$@"; fi
+}
 if [ "$hook" = pre-push ]; then
-  CLAUDE_PROJECT_DIR="$project" "$py" "$scan" --pre-push "$1" "$2" # git writes the refs to stdin
+  run "$scan" --pre-push "$1" "$2" # git writes the refs to stdin
   status=$?
 else
   esc=$(printf '%s' "$repo" | sed 's/\\/\\\\/g; s/"/\\"/g')
   printf '{"tool_name":"Bash","tool_input":{"command":"git commit"},"cwd":"%s","session_id":"git-pre-commit"}' "$esc" \
-    | CLAUDE_PROJECT_DIR="$project" "$py" "$scan"
+    | run "$scan"
   status=$?
 fi
 if [ "$status" -ne 0 ]; then

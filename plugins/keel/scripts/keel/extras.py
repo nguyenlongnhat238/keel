@@ -9,7 +9,7 @@ from .context import build_context
 from .questions import expand, load_bank, update_phase_status
 from .scan import fill, has_code, load_stacks, pmx
 from .state import load_answers, save_answers
-from .util import read_json, write_json
+from .util import read_json, rel_path, write_json
 
 PROJECT_SPECIFIC = re.compile(r"^(repos\.|context\.|scaffold\.[^.]+\.name$|git\.identity|tickets\.details|docker\.commands|"
                               r"arch\.body|conventions\.(common)?$|conventions\.common)")
@@ -51,7 +51,7 @@ def scaffold_plan(root, scan):
         target = root / parent / name
         into_existing = target.is_dir() and any(target.iterdir())
         if into_existing and has_code(target):
-            problems.append(f"{os.path.relpath(target, root)} already has code; generator skipped")
+            problems.append(f"{rel_path(target, root)} already has code; generator skipped")
             continue
         if not st:
             problems.append(f"{s['role']}: custom stack '{s['stack']}' has no generator; scaffold it manually, "

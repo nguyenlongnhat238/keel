@@ -188,7 +188,7 @@ def graphify_update(root, version=None, dry_run=True):
         return dict(res, unchanged=True) if before == version else res
 
     def install(c):
-        r = subprocess.run(c, capture_output=True, text=True, timeout=540)
+        r = subprocess.run(c, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=540)
         return None if r.returncode == 0 else ((r.stderr or r.stdout).strip()[-400:] or f"exit {r.returncode}")
     err = install(cmd)
     if not err:
@@ -212,7 +212,7 @@ def _gitleaks(net):
     if not exe:
         return None
     try:
-        out = subprocess.run([exe, "version"], capture_output=True, text=True, timeout=20).stdout
+        out = subprocess.run([exe, "version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20).stdout
     except (OSError, subprocess.SubprocessError):
         out = ""
     m = re.search(r"\d+(\.\d+){1,3}", out)

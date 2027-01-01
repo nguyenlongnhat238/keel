@@ -33,7 +33,15 @@ def user_wants_a_question(name):
     return False
 
 
+def utf8_streams():
+    """Input and output in UTF-8 with plain line ends; Windows would use an old code page."""
+    for s in (sys.stdin, sys.stdout, sys.stderr):
+        if hasattr(s, "reconfigure"):
+            s.reconfigure(encoding="utf-8", errors=s.errors, newline=None if s is sys.stdin else "\n")
+
+
 def main():
+    utf8_streams()
     try:
         data = json.load(sys.stdin)
         name, event = data.get("tool_name"), data.get("hook_event_name")

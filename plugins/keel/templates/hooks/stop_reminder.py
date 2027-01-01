@@ -26,7 +26,7 @@ def main():
         snap_path = os.path.join(cdir, "session-%s.json" % sid)
         if os.path.exists(flag) or not os.path.exists(snap_path):
             return 0
-        with open(snap_path) as f:
+        with open(snap_path, encoding="utf-8") as f:
             old = json.load(f)
         new = lib.take_snapshot(cfg, project, "stop_reminder")
         code_changed = any(
@@ -37,7 +37,7 @@ def main():
         db_mode = bool(sr.get("history_db"))
         db_same = old.get("history_db") == new.get("history_db")
         if code_changed and worklog_same and not new_mem and (db_same or not db_mode):
-            open(flag, "w").close()
+            open(flag, "w", encoding="utf-8").close()
             msg = (lib.t(cfg, "stop_block_db") if db_mode or sr.get("mcp_save") else
                    lib.t(cfg, "stop_block", worklog=sr["worklog"], memories=sr["memories_dir"]))
             print(json.dumps({"decision": "block", "reason": msg}, ensure_ascii=False))

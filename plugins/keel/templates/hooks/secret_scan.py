@@ -189,7 +189,7 @@ def env_values(roots, cfg):
                             or re.match(r"(?i)(?:dev|test|local|default|my|some)[-_]|[a-z][a-z0-9+.-]*://|[.~]{0,2}/", v):
                         continue
                     if named or (len(v) >= 16 and re.search(r"\d", v) and re.search("[A-Za-z]", v) and "@" not in v and entropy(v) >= 3.3):
-                        where = (key, os.path.relpath(p, root))
+                        where = (key, lib.slashes(os.path.relpath(p, root)))
                         out.setdefault(v, where)
                         out.setdefault(base64.b64encode(v.encode()).decode().rstrip("="), where)
     path = os.path.join(roots[0], ".claude", "settings.local.json") if roots else ""
@@ -727,8 +727,11 @@ def before_tool(cfg, project, data):
         scan.tool_files(given)
         return scan.message("push")
     cmd = given.get("command")
-    if tool != "Bash" or not isinstance(cmd, str) or not re.search(r"\b(?:git|gh|glab)\b", cmd):
+    if tool not in ("Bash", "PowerShell") or not isinstance(cmd, str) or not re.search(r"\b(?:git|gh|glab)\b", cmd):
         return None
+    if tool == "PowerShell":
+        import env_guard
+        cmd = env_guard.like_posix(cmd)
     if data.get("session_id") == "git-pre-commit":
         scan.end = time.time() + 900
     action = scan.command(cmd, data.get("cwd") or project)

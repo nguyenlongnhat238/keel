@@ -39,7 +39,7 @@ def _git(path, *args):
     if not shutil.which("git"):
         return None
     try:
-        r = subprocess.run(["git", "-C", str(path), *args], capture_output=True, text=True, timeout=10)
+        r = subprocess.run(["git", "-C", str(path), *args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
         return r.stdout.strip() if r.returncode == 0 else None
     except (OSError, subprocess.SubprocessError):
         return None
@@ -285,8 +285,8 @@ def pre_backup(root, dry_run=True, stamp=None):
     if (root / ".git").exists():  # never let the copy be committed by accident (local-only exclude)
         ex = root / ".git" / "info" / "exclude"
         ex.parent.mkdir(parents=True, exist_ok=True)
-        cur = ex.read_text() if ex.exists() else ""
+        cur = ex.read_text(encoding="utf-8") if ex.exists() else ""
         if "/.claude.bk-*/" not in cur:
-            ex.write_text(cur + ("" if cur.endswith("\n") or not cur else "\n") + "/.claude.bk-*/\n")
+            ex.write_text(cur + ("" if cur.endswith("\n") or not cur else "\n") + "/.claude.bk-*/\n", encoding="utf-8")
             res["excluded_in"] = ".git/info/exclude"
     return res

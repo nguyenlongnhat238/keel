@@ -61,14 +61,14 @@ def recall(project, cfg, prompt, sid):
         return []
     path = os.path.join(lib.cache_dir(project), "recall-%s.json" % sid)
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             seen = set(json.load(f))
     except (OSError, ValueError):
         seen = set()
     key = {h["id"]: "%s#%s" % (h["path"], h["title"]) for h in found}  # row ids change when a file is indexed again
     new = [h for h in found if key[h["id"]] not in seen][:limit]
     if new:
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:
             json.dump(sorted(seen | {key[h["id"]] for h in new}), f)
     return [lib.t(cfg, "hr_hits")] + [show(h) for h in new] if new else []
 
@@ -83,7 +83,7 @@ def history_grep(project, ticket, cfg, limit):
             for fn in sorted(files, reverse=True):
                 p = os.path.join(dp, fn)
                 if fn.endswith(".md") and whole.search(_read(p)):
-                    out.append(f"- {os.path.relpath(p, project)}")
+                    out.append(f"- {lib.slashes(os.path.relpath(p, project))}")
     wl = os.path.join(project, tc["worklog"])
     for line in _read(wl).splitlines():
         if line.startswith("## ") and whole.search(line):
@@ -122,13 +122,13 @@ def main():
         # once per ticket per session: later prompts about the same ticket stay quiet
         seen_path = os.path.join(lib.cache_dir(project), "tickets-%s.json" % sid)
         try:
-            seen = set(json.load(open(seen_path)))
+            seen = set(json.load(open(seen_path, encoding="utf-8")))
         except (OSError, ValueError):
             seen = set()
         new = [x for x in tickets + links if x not in seen]
         if not new:
             return 0
-        with open(seen_path, "w") as f:
+        with open(seen_path, "w", encoding="utf-8") as f:
             json.dump(sorted(seen | set(new)), f)
         lines = [lib.t(cfg, "tc_head", tickets=", ".join(new))]
         hits = []

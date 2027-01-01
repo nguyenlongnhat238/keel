@@ -143,7 +143,15 @@ def mask(path, response):
     return new if new != response else None
 
 
+def utf8_streams():
+    """Input and output in UTF-8 with plain line ends; Windows would use an old code page."""
+    for s in (sys.stdin, sys.stdout, sys.stderr):
+        if hasattr(s, "reconfigure"):
+            s.reconfigure(encoding="utf-8", errors=s.errors, newline=None if s is sys.stdin else "\n")
+
+
 def main(argv):
+    utf8_streams()
     if argv[:1] == ["export"]:
         print("\n".join("export %s=%s" % (k, quote(v)) for k, v in variables(load(argv[1])).items()))
         return 0

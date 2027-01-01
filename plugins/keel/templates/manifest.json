@@ -58,6 +58,7 @@
     {"src": "hooks/env_guard.py", "dest": ".claude/keel/hooks/env_guard.py", "mode": "copy", "section": "hooks", "phase": "security", "keys": ["security.env_allowed"], "exec": true},
     {"src": "hooks/secret_scan.py", "dest": ".claude/keel/hooks/secret_scan.py", "mode": "copy", "section": "hooks", "phase": "security", "keys": [], "exec": true},
     {"src": "hooks/settings_env.py", "dest": ".claude/keel/hooks/settings_env.py", "mode": "copy", "section": "hooks", "phase": "security", "keys": [], "exec": true},
+    {"src": "hooks/run.sh", "dest": ".claude/keel/hooks/run.sh", "mode": "copy", "section": "hooks", "phase": "security", "keys": [], "exec": true},
     {"src": "hooks/env-keys.sh", "dest": ".claude/keel/hooks/env-keys.sh", "mode": "copy", "section": "hooks", "phase": "security", "keys": [], "exec": true},
     {"src": "hooks/session_start.py", "dest": ".claude/keel/hooks/session_start.py", "mode": "copy", "section": "hooks", "phase": "workflow", "keys": ["workflow.hooks"], "exec": true, "when": [["workflow.session_start", "truthy"]]},
     {"src": "hooks/update_notice.py", "dest": ".claude/keel/hooks/update_notice.py", "mode": "copy", "section": "hooks", "phase": "workflow", "keys": ["workflow.hooks"], "exec": true, "when": [["workflow.update_notice", "truthy"]]},

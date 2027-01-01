@@ -76,7 +76,7 @@ def context(cfg, project):
         out.append(lib.t(cfg, "ss_repo", name=name, branch=branch, n=n, ab=ab))
         hook = old_git_hook(project, path)
         if hook:
-            out.append(lib.t(cfg, "ss_old_hook", name=name, hook=os.path.relpath(hook, project)))
+            out.append(lib.t(cfg, "ss_old_hook", name=name, hook=lib.slashes(os.path.relpath(hook, project))))
     mdir = os.path.join(project, ss["memories_dir"])
     names = sorted(lib._memfiles(mdir), reverse=True)[:int(ss.get("max_memories", 3))]
     if names:
@@ -113,7 +113,7 @@ def main():
             except Exception:
                 pass
         snap = lib.take_snapshot(cfg, project, "session_start")
-        with open(os.path.join(lib.cache_dir(project), "session-%s.json" % sid), "w") as f:
+        with open(os.path.join(lib.cache_dir(project), "session-%s.json" % sid), "w", encoding="utf-8") as f:
             json.dump(snap, f)
     except Exception:
         pass

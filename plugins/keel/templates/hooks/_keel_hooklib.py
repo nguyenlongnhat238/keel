@@ -163,6 +163,16 @@ MESSAGES = {
 }
 
 
+def utf8_streams():
+    """Input and output in UTF-8 with plain line ends; Windows would use an old code page."""
+    for s in (sys.stdin, sys.stdout, sys.stderr):
+        if hasattr(s, "reconfigure"):
+            s.reconfigure(encoding="utf-8", errors=s.errors, newline=None if s is sys.stdin else "\n")
+
+
+utf8_streams()  # every hook imports this module first
+
+
 def deep_merge(base, over):
     out = copy.deepcopy(base)
     if not isinstance(over, dict):
@@ -198,6 +208,10 @@ def t(cfg, key, **kw):
     return MESSAGES[key][cfg.get("lang", "en")].format(**kw)
 
 
+def slashes(path):
+    return path.replace(os.sep, "/")
+
+
 def rel_to_project(path, project, cwd=None):
     """Normalized path relative to project dir (or normalized abs path if outside)."""
     if not os.path.isabs(path):
@@ -211,8 +225,8 @@ def rel_to_project(path, project, cwd=None):
 
 
 def match_glob(path, globs):
-    """True if basename or the normalized relative path matches any glob."""
-    norm = path.replace("\\", "/")
+    """True if basename or the normalized relative path matches any glob. macOS and Windows open `.env` for `.ENV` too."""
+    norm, globs = path.replace("\\", "/").lower(), [g.lower() for g in globs]
     base = norm.rsplit("/", 1)[-1]
     return any(fnmatch.fnmatchcase(base, g) or fnmatch.fnmatchcase(norm, g) for g in globs)
 

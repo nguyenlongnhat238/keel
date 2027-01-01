@@ -20,7 +20,7 @@ from pathlib import Path
 from .docsrc import HISTORY_DIRS, claude_docs, history_files
 from .legacy import BACKUP_RE, NOT_BACKUP, legacy_permissions
 from .state import setup_dir
-from .util import BACKUP_DIR, TEMPLATES, is_backup_dir, iso, new_backup, read_text, sha256_file, write_json
+from .util import BACKUP_DIR, TEMPLATES, is_backup_dir, iso, new_backup, read_text, rel_path, sha256_file, write_json
 
 SOURCE_DIR = ".claude/docs/source"
 TEXT_HISTORY = {".md", ".markdown", ".txt"}
@@ -35,7 +35,7 @@ def _memdb():
 
 
 def _rel(p, root):
-    return Path(os.path.relpath(p, root)).as_posix()
+    return rel_path(p, root)
 
 
 def parse_map(text):
@@ -67,7 +67,7 @@ def _git_tracked(root):
     if not shutil.which("git"):
         return set()
     try:
-        r = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "--", ".claude"], capture_output=True, text=True, timeout=20)
+        r = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "--", ".claude"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20)
         return set(filter(None, r.stdout.split("\0"))) if r.returncode == 0 else set()
     except (OSError, subprocess.SubprocessError):
         return set()
@@ -153,7 +153,7 @@ def _target(token, folder, root, files, dirs):
     if "/" not in t or "://" in t:
         return None
     if t.startswith("/"):
-        t = os.path.relpath(t, root) if t.startswith(str(root) + "/") else t.lstrip("/")
+        t = rel_path(t, root) if t.startswith(str(root) + "/") else t.lstrip("/")
     linked = t.startswith(("./", "../")) or Path(t).suffix.lower() in TEXT_HISTORY  # not prose such as memories/plans
     options = [(os.path.normpath(t), True), (os.path.normpath(f"{folder}/{t}"), linked), (os.path.normpath(f".claude/{t}"), False)]
     for path, in_dirs in options:

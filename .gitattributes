@@ -1,0 +1,2 @@
+# Scripts must keep LF line ends, on Windows too: a shell cannot run them with CRLF
+* text=auto eol=lf

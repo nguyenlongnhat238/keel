@@ -13,7 +13,7 @@ from pathlib import Path
 
 from . import docsrc, gitdetect, legacy
 from .state import load_answers, setup_dir
-from .util import TEMPLATES, read_json, read_text, slug_id
+from .util import TEMPLATES, read_json, read_text, rel_path, slug_id
 
 SKIP_DIRS = {"node_modules", ".git", "vendor", "dist", "build", ".venv", "venv", "__pycache__", "target",
              ".claude", ".idea", ".vscode", ".next", ".nuxt", "coverage", ".cache", ".gradle", "bin", "obj",
@@ -38,7 +38,7 @@ def _git(path, *args):
     if not shutil.which("git"):
         return None
     try:
-        r = subprocess.run(["git", "-C", str(path), *args], capture_output=True, text=True, timeout=10)
+        r = subprocess.run(["git", "-C", str(path), *args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
         return r.stdout.strip() if r.returncode == 0 else None
     except (OSError, subprocess.SubprocessError):
         return None
@@ -314,7 +314,7 @@ def stack_info(path, stacks, declared=None, code_dir=None):
         if not st or not found or st["id"] != found["id"]:
             dirs = [c["dir"] for c in candidates if st and c["stack"] == st["id"]] or ["."]
         matched = [st] if st else []
-    if code_dir and (path / code_dir).is_dir() and not os.path.relpath((path / code_dir).resolve(), path.resolve()).startswith(".."):
+    if code_dir and (path / code_dir).is_dir() and not rel_path((path / code_dir).resolve(), path.resolve()).startswith(".."):
         dirs = [Path(os.path.normpath(code_dir)).as_posix()]
     primary, lint = matched[0] if matched else None, []
     if primary and primary["language"] == "python":
@@ -345,7 +345,7 @@ def stack_info(path, stacks, declared=None, code_dir=None):
 
 
 def scan_repo(root, path, stacks, kind):
-    rel = os.path.relpath(path, root)
+    rel = rel_path(path, root)
     name = Path(path).name if rel != "." else Path(root).name
     url = _remote(path)
     host, host_kind = _host_kind(url)
@@ -414,7 +414,7 @@ def _docker(root, repo_paths):
     for base in [Path(root)] + [Path(root) / p for p in repo_paths if p != "."]:
         for g in DOCKER_GLOBS:
             for h in glob.glob(str(base / g)):
-                files.append(os.path.relpath(h, root))
+                files.append(rel_path(h, root))
     files = sorted(set(files))
     services = []
     for f in files:
@@ -439,7 +439,7 @@ def _env_files(root):
     out = []
     root = Path(root)
     for dirpath, dirnames, filenames in os.walk(root):
-        rel = os.path.relpath(dirpath, root)
+        rel = rel_path(dirpath, root)
         depth = 0 if rel == "." else rel.count(os.sep) + 1
         dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS] if depth < 4 else []
         for fn in filenames:
@@ -488,8 +488,14 @@ def _docs(root, repos):
 
 
 def python_cmd():
-    if platform.system() == "Windows" and shutil.which("py") and not shutil.which("python3"):
-        return "py -3"
+    """The command that starts Python here. On Windows `python3` can be a link to the Microsoft Store that runs nothing."""
+    if platform.system() == "Windows":
+        for c in ("python3", "python", "py -3"):
+            try:
+                if shutil.which(c.split()[0]) and subprocess.run(c.split() + ["-c", ""], capture_output=True, timeout=20).returncode == 0:
+                    return c
+            except (OSError, subprocess.SubprocessError):
+                pass
     return "python3"
 
 
@@ -521,7 +527,7 @@ def scan(root):
         stack, code_dir = said.get(f"repos.{r['id']}.stack"), said.get(f"repos.{r['id']}.code_dir")
         if stack or code_dir:
             r.update(stack_info(root / r["path"], stacks, stack, code_dir))
-    nested_info = [os.path.relpath(p, root) for p, _ in nested]
+    nested_info = [rel_path(p, root) for p, _ in nested]
     entries = [e for e in os.listdir(root) if not e.startswith(".")] if root.is_dir() else []
     has_code = any(r["stack"] for r in repos) or any(
         (root / m).exists() for m in ("package.json", "go.mod", "pyproject.toml", "pom.xml", "composer.json"))
@@ -554,4 +560,5 @@ def scan(root):
         "tools": {t: bool(shutil.which(t)) for t in TOOLS},
         "platform": platform.system(),
         "python_cmd": python_cmd(),
+        "windows": platform.system() == "Windows",
     }

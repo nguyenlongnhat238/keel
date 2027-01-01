@@ -73,6 +73,35 @@ def relocate(value, moved, root):
     return value
 
 
+HOOK_PATH = '"$CLAUDE_PROJECT_DIR/.claude/keel/hooks/%s"'
+OLD_HOOK = re.compile(r'(?:python3?|py -3) ("\$CLAUDE_PROJECT_DIR/\.claude/keel/hooks/(\w+\.py)")')
+EDITS = "Read|Grep|Glob|Edit|Write|MultiEdit|NotebookEdit|Bash"
+OLD_MATCHERS = {("env_guard.py", EDITS), ("secret_scan.py", "Bash"), ("settings_env.py", "Bash")}
+
+
+def hook_command(script):
+    """run.sh finds Python: settings.json is shared, and its name differs between machines."""
+    return f"sh {HOOK_PATH % 'run.sh'} {HOOK_PATH % script}"
+
+
+def modern_hooks(value):
+    """The same JSON value with keel's hooks as 0.17 writes them: started by run.sh, and for the PowerShell tool as well.
+    Before a merge, so that an entry the user changed (a timeout) is updated and not added a second time."""
+    if isinstance(value, list):
+        return [modern_hooks(v) for v in value]
+    if not isinstance(value, dict):
+        return value
+    out = {k: modern_hooks(v) for k, v in value.items()}
+    old = OLD_HOOK.fullmatch(out["command"]) if isinstance(out.get("command"), str) else None
+    if old:
+        out["command"] = hook_command(old.group(2))
+    scripts = [Path(h["command"].rstrip('"')).name for h in out.get("hooks") or [] if isinstance(h, dict) and isinstance(h.get("command"), str)] \
+        if isinstance(out.get("hooks"), list) else []
+    if len(scripts) == 1 and (scripts[0], out.get("matcher")) in OLD_MATCHERS:
+        out["matcher"] += "|PowerShell"
+    return out
+
+
 def _group(rel):
     """.claude/skills/tdd/x/y.md -> .claude/skills/tdd: a skill goes or stays as a whole; keel's own files one by one."""
     parts = Path(rel).parts

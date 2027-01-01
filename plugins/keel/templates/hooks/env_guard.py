@@ -24,7 +24,7 @@ PATH_TOOLS = {"Read": "file_path", "Edit": "file_path", "Write": "file_path",
 
 # An env-file-looking token in a shell command: .env, .env.local, prod.env (with optional dir prefix)
 SETTINGS_EXPORT = re.compile(r"settings_env\.py[\"']?\s+[\"']?export")  # prints values: only the line of the SessionStart hook runs it
-ENV_TOKEN = re.compile(r"(?<![\w.-])((?:[^\s'\"`;&|<>()=]*/)?(?:\.env(?:\.[\w.-]+)?|[\w.-]+\.env))(?![\w.-])")
+ENV_TOKEN = re.compile(r"(?<![\w.-])((?:[^\s'\"`;&|<>()=]*/)?(?:\.env(?:\.[\w.-]+)?|[\w.-]+\.env))(?![\w.-])", re.I)
 
 _ROOT = r'(?:"\$\{?CLAUDE_PROJECT_DIR\}?"|"\$\{?CLAUDE_PROJECT_DIR\}?|\$\{?CLAUDE_PROJECT_DIR\}?)'
 HELPER_CMD = re.compile(
@@ -49,8 +49,8 @@ def path_blocked(path, cfg, project, cwd):
     rel = lib.rel_to_project(path, project, cwd)
     if lib.is_env_file(rel, cfg):
         return True
-    extra = [os.path.normpath(p) for p in cfg.get("extra_protected_paths", [])]
-    return os.path.normpath(rel) in extra
+    extra = [os.path.normpath(p).lower() for p in cfg.get("extra_protected_paths", [])]
+    return os.path.normpath(rel).lower() in extra
 
 
 # ------------------------------------------------------------------ shell words
@@ -231,10 +231,10 @@ class Guard:
                 found = globlib.glob(path if os.path.isabs(path) else os.path.join(globlib.escape(cwd), path))
             for f in sorted(found):
                 if self.protected(f, cwd):
-                    return os.path.relpath(f, cwd or self.project), judged
+                    return lib.slashes(os.path.relpath(f, cwd or self.project)), judged
             base = pattern.rsplit("/", 1)[-1]
             if not found and base.startswith("."):  # nothing there, or a folder we cannot resolve: judge the pattern
-                if any(lib.is_env_file(x, self.cfg) and fnmatch.fnmatchcase(x, base) for x in USUAL_NAMES):
+                if any(lib.is_env_file(x, self.cfg) and fnmatch.fnmatchcase(x, base.lower()) for x in USUAL_NAMES):
                     return text, judged
         return None, judged
 
@@ -709,7 +709,7 @@ def analyse(command, guard, cwd, level):
         found, hint, words = guard.search_hit(args, here, stdin)
         judged += [(w.start, w.end) for w in words]
         if found and not search:
-            search = (os.path.relpath(found, guard.project), hint)
+            search = (lib.slashes(os.path.relpath(found, guard.project)), hint)
         for w in seg.words:
             if w in words or w in names or w.redirect.startswith("<<") or (name in NAMES_ONLY and not w.redirect):
                 continue
@@ -755,11 +755,111 @@ def bash_hit(command, guard, cwd, level=0):
         tok = m.group(1)
         if lib.match_glob(tok, env["protected_globs"]) and not lib.match_glob(tok, env["allowed_globs"]):
             return tok, None
-    flat = command.replace("./", "")
+    flat = command.replace("./", "").lower()
     for p in cfg.get("extra_protected_paths", []):
-        if os.path.normpath(p).replace("./", "") in flat:
+        if lib.slashes(os.path.normpath(p)).replace("./", "").lower() in flat:
             return p, None
     return None, search
+
+
+# ------------------------------------------------------------------ PowerShell
+PS_NAMES_ONLY = {"ls", "dir", "gci", "get-childitem", "test-path", "resolve-path", "split-path", "join-path", "get-item", "gi", "echo", "write-output",
+                 "write-host"}
+PS_LIST = {"ls", "dir", "gci", "get-childitem"}
+PS_READ = {"select-string", "sls", "get-content", "gc", "cat", "type", "findstr", "%", "foreach-object", "foreach", "import-csv", "copy-item", "cp", "copy",
+           "cpi", "move-item", "mv", "move", "mi"}
+
+
+def like_posix(command):
+    """A PowerShell command in the words of a POSIX shell, as far as the checks here need it: ` only hides characters, \\ is /."""
+    return re.sub(r"`\r?\n", " ", command).replace("`", "").replace("\\", "/")
+
+
+def ps_name(word):
+    return re.sub(r"\.exe$", "", os.path.basename(word.text).lower())
+
+
+def ps_files(args, guard, cwd):
+    """Protected files that `Get-ChildItem <args>` hands on to the next command of the pipe."""
+    only, skip, tops, rest = [], [], [], list(args)
+    recurse = False
+    while rest:
+        w = rest.pop(0).text
+        o = w.lower()
+        if not w.startswith("-"):
+            tops.append(w)
+        elif re.match(r"-(?:r|s$|depth)", o):
+            recurse = True
+            rest = rest[1:] if o.startswith("-d") else rest
+        elif re.match(r"-(?:fi[lt]|inc)", o) and o != "-file" and rest:
+            only += re.split(r"[,\s]+", rest.pop(0).text)
+        elif o.startswith("-exc") and rest:
+            skip += re.split(r"[,\s]+", rest.pop(0).text)
+    for top in tops or ["."]:
+        for folder in [top] if not re.search(r"[*?\[]", top) else [os.path.dirname(top) or "."]:
+            names = only or ([os.path.basename(top)] if folder != top else [])
+            path = expand_vars(folder, guard.project, cwd)
+            path = os.path.join(cwd or guard.project, path) if path else cwd or guard.project
+            for f in guard.env_files(path) if os.path.isdir(path) else ():
+                base = os.path.basename(f).lower()
+                if (recurse or os.path.dirname(f) == os.path.normpath(path)) and (not names or any(fnmatch.fnmatchcase(base, n.lower()) for n in names)) \
+                        and not any(fnmatch.fnmatchcase(base, n.lower()) for n in skip):
+                    return f
+    return None
+
+
+def powershell_hit(command, guard, cwd, level=0):
+    """bash_hit for the PowerShell tool of Claude Code on Windows. Same limits: variables and scripts are not followed."""
+    text = like_posix(command) if level == 0 else command
+    if level == 0 and "\n" not in text and HELPER_CMD.match(text):
+        return None, None
+    try:
+        segs, inner = split_shell(text)
+    except Exception:
+        return bash_hit(text, guard, cwd)
+    nested = [text[a:b] for a, b in inner]
+    rest, search = text, None
+    for n, seg in enumerate(segs):
+        args = [w for w in seg.args if w.text not in ("&", ".", "{", "}", "(", ")")]
+        if not args:
+            continue
+        name, here = ps_name(args[0]), cwd
+        then = []
+        for s in segs[n + 1:]:
+            if not s.piped:
+                break
+            then += [ps_name(w) for w in s.args]
+        reads_on = bool(PS_READ & set(then))
+        if name in PS_LIST and reads_on or name == "findstr" and any(w.text.lower() == "/s" for w in args):
+            words = args[1:] if name in PS_LIST else []
+            found = ps_files(words if words else [Plain("-r")] if name == "findstr" else [], guard, here)
+            if found:
+                search = search or (lib.slashes(os.path.relpath(found, guard.project)), "-Exclude '*.env*'")
+        if name in PS_READ:  # here * covers names that start with a dot, quoted or not
+            words = [w for w in args[1:] if not w.text.startswith("-")]
+            if name in ("select-string", "sls", "findstr") and not any(re.match("-pat", w.text.lower()) for w in args):
+                words = words[1:]  # the first one is what to look for
+            for w in words:
+                found = ps_files([w], guard, here) if re.search(r"[*?\[]", w.text) else None
+                if found:
+                    return lib.slashes(os.path.relpath(found, here or guard.project)), None
+        quiet = args if name in PS_NAMES_ONLY and not reads_on else []
+        if name == "git" and any(w.text == "commit" for w in args):
+            quiet = [b for a, b in zip(args, args[1:]) if re.match(r"-[aqsvne]*m$|--message$", a.text) and "$(" not in b.text]
+        for w in reversed(sorted(quiet, key=lambda w: w.start)):
+            rest = rest[:w.start] + " " * (w.end - w.start) + rest[w.end:]
+    for part in nested if level < 4 else []:
+        hit, s = powershell_hit(part, guard, cwd, level + 1)
+        if hit:
+            return hit, None
+        search = search or s
+    hit, s = bash_hit(rest, guard, cwd, 1)
+    return hit, search or s
+
+
+class Plain:
+    def __init__(self, text):
+        self.text = text
 
 
 def main():
@@ -794,11 +894,11 @@ def main():
                 block(cfg, g)
         hit = grep_tool_hit(ti, Guard(cfg, project), cwd)
         if hit:
-            block_search(cfg, os.path.relpath(hit, project), 'glob "!*.env*"')
-    elif tool == "Bash":
+            block_search(cfg, lib.slashes(os.path.relpath(hit, project)), 'glob "!*.env*"')
+    elif tool in ("Bash", "PowerShell"):
         c = ti.get("command")
         if isinstance(c, str):
-            hit, search = bash_hit(c, Guard(cfg, project), cwd)
+            hit, search = (bash_hit if tool == "Bash" else powershell_hit)(c, Guard(cfg, project), cwd)
             if hit:
                 block(cfg, hit)
             if search:

@@ -345,6 +345,26 @@ class LifecycleTest(unittest.TestCase):
                 ctl(self.root, "apply", "--staging", p["staging"], stdin="{}")
                 self.assertIn(new, json.loads((self.root / ".claude/settings.json").read_text())["permissions"]["ask"])
 
+    def test_hooks_of_0_16_get_the_launcher_and_powershell(self):
+        full_setup(self.root)
+        sp, stp = self.root / ".claude/settings.json", self.root / ".claude/keel/setup/state.json"
+        fresh = json.loads(sp.read_text())["hooks"]
+        stp.write_text(old_hooks(stp.read_text()))
+        s = json.loads(old_hooks(sp.read_text()))
+        self.assertTrue(s["hooks"]["PreToolUse"][0]["hooks"][0]["command"].startswith("python3 "))
+        s["hooks"]["PreToolUse"][0]["hooks"][0]["timeout"] = 30
+        mine = {"matcher": "Bash", "hooks": [{"type": "command", "command": "python3 mine.py"}]}
+        s["hooks"]["PreToolUse"].append(mine)
+        sp.write_text(json.dumps(s))
+        p = self.plan("launch")
+        ctl(self.root, "apply", "--staging", p["staging"], stdin="{}")
+        now = json.loads(sp.read_text())["hooks"]
+        fresh["PreToolUse"][0]["hooks"][0]["timeout"] = 30
+        self.assertIn(mine, now["PreToolUse"])
+        now["PreToolUse"].remove(mine)
+        self.assertEqual(now, fresh)
+        self.assertEqual([x["path"] for x in p["left_out"]], ["hooks.PreToolUse"])            # the entry the user tuned, as before
+
     def test_a_removed_mcp_server_stays_removed(self):
         full_setup(self.root)
         mp, stp = self.root / ".mcp.json", self.root / ".claude/keel/setup/state.json"
@@ -1966,6 +1986,11 @@ OLD_GIT_HOOK = """#!/bin/sh
 """
 
 
+def old_hooks(text):
+    """settings.json or state.json with the hooks as keel 0.16 wrote them: started by python3, and only for the Bash tool."""
+    return re.sub(r'sh \\"\$CLAUDE_PROJECT_DIR/\.claude/(?:keel/)?hooks/run\.sh\\" ', "python3 ", text).replace("Bash|PowerShell", "Bash")
+
+
 def rewind_layout(root):
     """What keel 0.12 left behind: its folders directly in .claude/, and those paths in every file it wrote."""
     c, old = root / ".claude", re.compile(r"\.claude/keel/(hooks|templates|memdb|codemap|setup)\b")
@@ -1981,13 +2006,17 @@ def rewind_layout(root):
     for p in [root / "CLAUDE.md", root / ".mcp.json", *c.rglob("*")]:
         if p.is_file() and ".backup" not in p.parts:
             t = p.read_text()
-            if old.search(t):
-                p.write_text(old.sub(r".claude/\1", t))
+            new = old.sub(r".claude/\1", old_hooks(t) if p.suffix == ".json" else t)
+            if new != t:
+                p.write_text(new)
+    for p in c.rglob("run.sh"):
+        p.unlink()
     sp = c / "setup/state.json"
     st = json.loads(sp.read_text())
     for rel, rec in st["files"].items():
         if (root / rel).is_file() and rec.get("generated_sha"):
             rec["sha256"] = rec["generated_sha"] = hashlib.sha256((root / rel).read_bytes()).hexdigest()
+    st["files"].pop(".claude/hooks/run.sh")
     st["template_version"] = "0.11.1"
     st.pop("generated", None)
     sp.write_text(json.dumps(st))
@@ -2910,7 +2939,7 @@ class FactsAndGapsTest(unittest.TestCase):
         hooks = json.loads((self.root / ".claude/settings.json").read_text())["hooks"]
         for event in ("SessionStart", "PostToolUse"):
             self.assertEqual(sum("settings_env.py" in h["command"] for g in hooks[event] for h in g["hooks"]), 1, event)
-        self.assertEqual(hooks["PostToolUse"][0]["matcher"], "Bash")
+        self.assertEqual(hooks["PostToolUse"][0]["matcher"], "Bash|PowerShell")
         (self.root / ".claude/settings.local.json").write_text('{"env": {"BOX": {"password": "%s"}}}' % "Fake9Value")
         r = subprocess.run([".claude/keel/hooks/env-keys.sh", ".claude/settings.local.json"], cwd=self.root, capture_output=True, text=True)
         self.assertIn("$BOX_PASSWORD", r.stdout)

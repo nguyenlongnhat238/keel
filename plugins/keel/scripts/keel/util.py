@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import sys
 from pathlib import Path
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[2]
@@ -62,6 +63,11 @@ def read_text(path, default=None):
         return default
 
 
+def rel_path(path, base):
+    """`path` below `base`, with / on every system: it goes into JSON, rules and messages."""
+    return Path(os.path.relpath(path, base)).as_posix()
+
+
 def write_text(path, text):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -75,7 +81,10 @@ def sha256_text(text):
 
 def sha256_file(path):
     try:
-        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+        data = Path(path).read_bytes()
+        if b"\r\n" in data and b"\0" not in data:  # git checks text files out with CRLF on Windows: not an edit
+            data = data.replace(b"\r\n", b"\n")
+        return hashlib.sha256(data).hexdigest()
     except FileNotFoundError:
         return None
 
@@ -109,6 +118,13 @@ def vtuple(v):
 def slug_id(name):
     s = re.sub(r"[^A-Za-z0-9_-]+", "_", name).strip("_")
     return s or "root"
+
+
+def utf8_streams():
+    """Input and output in UTF-8 with plain line ends; Windows would use an old code page."""
+    for s in (sys.stdin, sys.stdout, sys.stderr):
+        if hasattr(s, "reconfigure"):
+            s.reconfigure(encoding="utf-8", errors=s.errors, newline=None if s is sys.stdin else "\n")
 
 
 def emit(obj):
