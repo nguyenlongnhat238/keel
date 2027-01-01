@@ -48,7 +48,7 @@ Run it with Bash as `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setupctl.py" --root 
      - **Start over**: follow the `/keel:setup-reset` flow (dry run → confirm → `reset --yes`), then start fresh. This is the only path that asks everything again.
 6. **Fresh run**: show the scan summary (repos with stack, docker, CI, env files by name, existing Claude config) before the first question of a fresh run.
 7. **Quick or full**: when the project has code, the language phase asks `Q1q` next, alone. On **Full**, go on with section 2. On **Quick**:
-   1. `quick` returns one batch of four questions from several phases. Print its `explain` text first, then ask all four in one AskUserQuestion call.
+   1. `quick` returns one batch of four questions from several phases. Ask all four in one AskUserQuestion call.
    2. Record them with `quick --answers <<'KEEL' … KEEL`, same sections as `answer` (`@@ skip <id>` for a dismissed one). All other questions get their default. Do not run the phase loop.
    3. Read `phases/context.md`, `phases/repos.md` and `phases/architecture.md` for how drafts are written, then go to section 4. Its `gaps` step matters most here: it lists the project summary, architecture, relations and conventions, which you write from the source without asking.
    4. In the review, list the defaults in one short table: permissions, commit style, autocommit, agents, hooks. Say that `/keel:setup` → **Edit part** opens any of them, and that specialist agents and extra skills are there but were not added.

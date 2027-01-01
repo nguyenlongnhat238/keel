@@ -1532,7 +1532,7 @@ class MemoryPermissionTest(unittest.TestCase):
         self.assertEqual(entry["matcher"], self.MATCHER)
         self.assertEqual(self.entries("PermissionRequest"), [entry])                   # the only one plan mode listens to for save and update
         self.assertTrue((self.root / ".claude/keel/hooks/memory_allow.py").is_file())
-        r = subprocess.run(entry["hooks"][0]["command"], shell=True, input=json.dumps({"tool_name": self.TOOLS[0]}), text=True, capture_output=True,
+        r = subprocess.run([BASH, "-c", entry["hooks"][0]["command"]], input=json.dumps({"tool_name": self.TOOLS[0]}), text=True, capture_output=True,
                            env={**os.environ, "CLAUDE_PROJECT_DIR": str(self.root)})
         self.assertEqual(json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"], "allow")
         self.assertTrue(ctl(self.root, "validate")["ok"])
@@ -2019,7 +2019,7 @@ def rewind_layout(root):
     st = json.loads(sp.read_text())
     for rel, rec in st["files"].items():
         if (root / rel).is_file() and rec.get("generated_sha"):
-            rec["sha256"] = rec["generated_sha"] = hashlib.sha256((root / rel).read_bytes()).hexdigest()
+            rec["sha256"] = rec["generated_sha"] = sha256_file(root / rel)
     st["files"].pop(".claude/hooks/run.sh")
     st["template_version"] = "0.11.1"
     st.pop("generated", None)
@@ -2217,7 +2217,7 @@ class LayoutTest(unittest.TestCase):
         self.assertTrue(ctl(self.root, "validate")["ok"])
         # they leave by themselves: after a day, when a session starts
         left = list((self.c / "hooks").iterdir())
-        start = f'{sys.executable} "{self.c}/keel/hooks/session_start.py"'
+        start = f'"{Path(sys.executable).as_posix()}" "{self.c.as_posix()}/keel/hooks/session_start.py"'
         run(start, {})
         self.assertEqual(sorted((self.c / "hooks").iterdir()), sorted(left))
         (self.c / "hooks/mine.py").write_text("print('mine')\n")

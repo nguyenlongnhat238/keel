@@ -192,7 +192,7 @@ def graphify_update(root, version=None, dry_run=True):
         return dict(res, unchanged=True) if before == version else res
 
     def install(c):
-        r = subprocess.run(c, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=540)
+        r = subprocess.run([shutil.which(c[0]) or c[0], *c[1:]], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=540)
         return None if r.returncode == 0 else ((r.stderr or r.stdout).strip()[-400:] or f"exit {r.returncode}")
     err = install(cmd)
     if not err:

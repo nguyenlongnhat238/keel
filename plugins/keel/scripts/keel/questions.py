@@ -674,8 +674,9 @@ def quick_questions(root, scan):
             if q.get("quick") and not answers["asked"].get(q["id"]):
                 ask, default = build_ask(q, ctx_for(scan, answers, item), lang, bank)
                 if ask:
-                    found.append((q["quick"], dict({"id": q["id"], "key": q["key"], "default": default, "ask": ask},
-                                                   **({"explain": L(q["explain"], lang)} if q.get("explain") else {}))))
+                    if q.get("quick_question"):  # without the long comparison that the full setup prints first
+                        ask["question"] = L(q["quick_question"], lang)
+                    found.append((q["quick"], {"id": q["id"], "key": q["key"], "default": default, "ask": ask}))
     return {"lang": lang, "batch": [e for _, e in sorted(found, key=lambda x: x[0])]}
 
 
