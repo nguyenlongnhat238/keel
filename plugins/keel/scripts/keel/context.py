@@ -255,17 +255,7 @@ def _legacy_ctx(scan, vals):
             "sources": (scan.get("legacy") or {}).get("carry_sources", [])}
 
 
-def build_context(scan, answers):
-    vals = answers.get("values", {})
-    lang = answers.get("lang") or vals.get("lang.chat") or "vi"
-    if lang not in ("vi", "en"):
-        lang = "en"
-    repo_lang = vals.get("lang.repo", "en")
-    if repo_lang == "same":
-        repo_lang = lang
-    stacks = {s["id"]: s for s in load_stacks()}
-    flat = dict(vals)
-
+def _repos_ctx(scan, vals, lang):
     repos = []
     for r in scan.get("repos", []):
         rid = r["id"]
@@ -294,13 +284,66 @@ def build_context(scan, answers):
             "claude_md_path": "CLAUDE.md" if path == "." else f"{path}/CLAUDE.md",
             "rel_root": "." if path == "." else "/".join([".."] * (path.count("/") + 1)),
         }))
+    return repos
 
+
+def _git_ctx(scan, vals, repos):
     strategy = vals.get("git.strategy", "master_testing")
     st = STRATEGIES.get(strategy) or parse_strategy(strategy, scan.get("git_detected"))
     for r in repos:
         r["git"] = repo_strategy(vals.get(f"repos.{r['id']}.strategy"), r, st)
     own_flow = [{"path": r["path"], **r["git"], "has_base": r["git"]["base"] != r["git"]["main"]} for r in repos
                 if (r["git"]["main"], r["git"]["base"], r["git"]["merge"]) != (st["main"], st["base"], st["merge"])]
+    return {
+        "strategy": strategy,
+        "strategy_custom": None if strategy in STRATEGIES else strategy,
+        "commit_custom": None if vals.get("git.commit_style", "conventional_ticket") in
+        ("conventional_ticket", "conventional", "free") else vals.get("git.commit_style"),
+        "main": st["main"],
+        "base": st["base"],
+        "merge": st["merge"],
+        "has_base": st["base"] != st["main"],
+        "own_flow": own_flow,  # repos whose branches differ from the project's
+        "strategy_note": None if strategy in STRATEGIES or re.fullmatch(
+            rf"{BRANCH_TOKEN}( \+ {BRANCH_TOKEN}| only) \(merge: [\w -]+\)", str(strategy)) else strategy,
+        "branch_naming": vals.get("git.branch_naming", "feature/<ticket>-<slug>"),
+        "commit_style": vals.get("git.commit_style", "conventional_ticket"),
+        "autocommit": vals.get("git.autocommit") == "yes",
+        "token": vals.get("git.token", "cli_auth"),
+        "identity": vals.get("git.identity"),
+        "remote_kinds": scan.get("remote_kinds", []),
+        "has_gitlab": "gitlab" in scan.get("remote_kinds", []),
+        "has_github": "github" in scan.get("remote_kinds", []),
+    }
+
+
+def _docs_dir(scan, vals, docs_cleanup, outside):
+    docs_dir = vals.get("docs.dir") or ("claude-docs" if scan.get("root_is_git") else "docs")
+    if (docs_cleanup in ("move", "delete") and docs_dir in outside) or (
+            vals.get("docs.cleanup") in ("move", "delete") and not scan.get("docs_outside") and docs_dir == "docs"
+            and not (Path(scan.get("root", ".")) / "docs").is_dir()):
+        docs_dir = ".claude/docs"  # the root docs folder goes away; keel's own docs live with the setup
+    if docs_dir not in ("docs", "claude-docs", ".claude/docs"):
+        docs_dir = re.sub(r"[^\w./-]", "", str(docs_dir)).strip("/") or "docs"
+    return docs_dir
+
+
+def _tickets_ctx(vals):
+    platforms = vals.get("tickets.platforms") or []
+    if isinstance(platforms, str):
+        platforms = [platforms]
+    tickets_other = vals.get("tickets.other")
+    return {
+        "platforms": platforms,
+        "other": tickets_other,
+        "details": vals.get("tickets.details"),
+        "any": bool(platforms or tickets_other),
+        "mcp": vals.get("tickets.mcp") == "mcp_json",
+        "connector": vals.get("tickets.mcp") == "have_connector",  # signed in at user level: readable, nothing to add
+    }
+
+
+def _agents_ctx(vals):
     models, efforts = dict(DEFAULT_MODELS), dict(DEFAULT_EFFORTS)
     if vals.get("agents.mode") == "custom":
         for k, v in parse_kv(vals.get("agents.models")).items():
@@ -309,35 +352,52 @@ def build_context(scan, answers):
                     models[k] = part
                 elif k in efforts and part in VALID_EFFORTS:
                     efforts[k] = part
+    return {"enabled": vals.get("agents.mode", "suggested") != "none", "models": models, "efforts": efforts}
+
+
+def _workflow_ctx(vals):
     daily = vals.get("workflow.daily") or []
     hooks = vals.get("workflow.hooks") or []
-    platforms = vals.get("tickets.platforms") or []
-    if isinstance(platforms, str):
-        platforms = [platforms]
-    tickets_other = vals.get("tickets.other")
+    history = vals.get("workflow.memories", "yes") == "yes" or vals.get("workflow.plans", "yes") == "yes"
+    store = vals.get("workflow.memory_store", "sqlite")
+    return {
+        "memories": vals.get("workflow.memories", "yes") == "yes",
+        "plans": vals.get("workflow.plans", "yes") == "yes",
+        "store": store,
+        "memdb": store in ("sqlite", "db") and history,
+        "db": store == "db" and history,
+        "team": store == "db" and history and vals.get("workflow.team_db") == "postgres",
+        "start_task": "start-task" in daily,
+        "finish_task": "finish-task" in daily,
+        "sync_context": "sync-context" in daily,
+        "any_daily": bool(daily),
+        "session_start": "session_start" in hooks,
+        "stop_reminder": "stop_reminder" in hooks,
+        "ticket_context": "ticket_context" in hooks,
+        "update_notice": "update_notice" in hooks,
+    }
+
+
+def build_context(scan, answers):
+    vals = answers.get("values", {})
+    lang = answers.get("lang") or vals.get("lang.chat") or "vi"
+    if lang not in ("vi", "en"):
+        lang = "en"
+    repo_lang = vals.get("lang.repo", "en")
+    if repo_lang == "same":
+        repo_lang = lang
+    stacks = {s["id"]: s for s in load_stacks()}
+    repos = _repos_ctx(scan, vals, lang)
     no_ai = vals.get("security.ai_presence", "no") == "no"
     root_is_git = bool(scan.get("root_is_git"))
     hide_claude = root_is_git and (no_ai or vals.get("security.push_claude") == "no")
-    docs_dir = vals.get("docs.dir") or ("claude-docs" if root_is_git else "docs")
     # the digest outlives its sources: documents may have been integrated and removed since
     docs_mode = vals.get("docs.mode", "skip") if scan.get("docs_found") or vals.get("docs.digest") else "skip"
     docs_cleanup = vals.get("docs.cleanup", "keep") if docs_mode == "synthesize" and scan.get("docs_outside") else "keep"
     outside = [o["dir"] for o in (scan.get("docs") or {}).get("outside_repo_dirs", [])]
-    if (docs_cleanup in ("move", "delete") and docs_dir in outside) or (
-            vals.get("docs.cleanup") in ("move", "delete") and not scan.get("docs_outside") and docs_dir == "docs"
-            and not (Path(scan.get("root", ".")) / "docs").is_dir()):
-        docs_dir = ".claude/docs"  # the root docs folder goes away; keel's own docs live with the setup
-    if docs_dir not in ("docs", "claude-docs", ".claude/docs"):
-        docs_dir = re.sub(r"[^\w./-]", "", str(docs_dir)).strip("/") or "docs"
-    scaffold_roles = vals.get("scaffold.roles") or []
-    scaffold = []
-    if vals.get("scaffold.mode") == "scaffold":
-        for role in scaffold_roles:
-            scaffold.append(scaffold_part(stacks, vals, role, lang))
-    history = vals.get("workflow.memories", "yes") == "yes" or vals.get("workflow.plans", "yes") == "yes"
-    store = vals.get("workflow.memory_store", "sqlite")
+    scaffold = [scaffold_part(stacks, vals, role, lang) for role in vals.get("scaffold.roles") or []] if vals.get("scaffold.mode") == "scaffold" else []
     ctx = {
-        "_flat": flat,
+        "_flat": dict(vals),
         "a": unflatten(vals),
         "scan": scan,
         "keel": {"version": plugin_version()},
@@ -353,37 +413,10 @@ def build_context(scan, answers):
         "repos": repos,
         "repo_count": len(repos),
         "multi_repo": len(repos) > 1,
-        "docs_dir": docs_dir,
+        "docs_dir": _docs_dir(scan, vals, docs_cleanup, outside),
         "docs": _docs_ctx(scan, vals, docs_mode, docs_cleanup, outside),
-        "git": {
-            "strategy": strategy,
-            "strategy_custom": None if strategy in STRATEGIES else strategy,
-            "commit_custom": None if vals.get("git.commit_style", "conventional_ticket") in
-            ("conventional_ticket", "conventional", "free") else vals.get("git.commit_style"),
-            "main": st["main"],
-            "base": st["base"],
-            "merge": st["merge"],
-            "has_base": st["base"] != st["main"],
-            "own_flow": own_flow,  # repos whose branches differ from the project's
-            "strategy_note": None if strategy in STRATEGIES or re.fullmatch(
-                rf"{BRANCH_TOKEN}( \+ {BRANCH_TOKEN}| only) \(merge: [\w -]+\)", str(strategy)) else strategy,
-            "branch_naming": vals.get("git.branch_naming", "feature/<ticket>-<slug>"),
-            "commit_style": vals.get("git.commit_style", "conventional_ticket"),
-            "autocommit": vals.get("git.autocommit") == "yes",
-            "token": vals.get("git.token", "cli_auth"),
-            "identity": vals.get("git.identity"),
-            "remote_kinds": scan.get("remote_kinds", []),
-            "has_gitlab": "gitlab" in scan.get("remote_kinds", []),
-            "has_github": "github" in scan.get("remote_kinds", []),
-        },
-        "tickets": {
-            "platforms": platforms,
-            "other": tickets_other,
-            "details": vals.get("tickets.details"),
-            "any": bool(platforms or tickets_other),
-            "mcp": vals.get("tickets.mcp") == "mcp_json",
-            "connector": vals.get("tickets.mcp") == "have_connector",  # signed in at user level: readable, nothing to add
-        },
+        "git": _git_ctx(scan, vals, repos),
+        "tickets": _tickets_ctx(vals),
         "context": {
             "summary": vals.get("context.summary"),
             "links": vals.get("context.links"),
@@ -410,28 +443,9 @@ def build_context(scan, answers):
             "precommit": vals.get("security.precommit") == "yes",
             "env_files": scan.get("env_files", []),
         },
-        "agents": {
-            "enabled": vals.get("agents.mode", "suggested") != "none",
-            "models": models,
-            "efforts": efforts,
-        },
+        "agents": _agents_ctx(vals),
         "codemap": _codemap_ctx(vals, scan.get("python_cmd", "python3")),
-        "workflow": {
-            "memories": vals.get("workflow.memories", "yes") == "yes",
-            "plans": vals.get("workflow.plans", "yes") == "yes",
-            "store": store,
-            "memdb": store in ("sqlite", "db") and history,
-            "db": store == "db" and history,
-            "team": store == "db" and history and vals.get("workflow.team_db") == "postgres",
-            "start_task": "start-task" in daily,
-            "finish_task": "finish-task" in daily,
-            "sync_context": "sync-context" in daily,
-            "any_daily": bool(daily),
-            "session_start": "session_start" in hooks,
-            "stop_reminder": "stop_reminder" in hooks,
-            "ticket_context": "ticket_context" in hooks,
-            "update_notice": "update_notice" in hooks,
-        },
+        "workflow": _workflow_ctx(vals),
         "conventions": {
             "common": vals.get("conventions.common"),
             "any": any(r["conventions"] for r in repos) or bool(vals.get("conventions.common")),

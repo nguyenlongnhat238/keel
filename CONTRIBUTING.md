@@ -23,13 +23,14 @@ The skills (`plugins/keel/skills/`) talk to the user. A helper without dependenc
 ```
 plugins/keel/
 ├── skills/            setup, setup-status, setup-reset, update, and a drafting guide per phase
-├── scripts/           setupctl.py and the keel/ package
+├── scripts/           setupctl.py and the keel/ package: scan → questions → context → generate → planning (with merge) → applying;
+│                      undo and health for reset, restore and checks
 ├── questions/         bank.json: every question in English and Vietnamese, with conditions and defaults
 ├── templates/         what is written into projects: core/{en,vi}, agents, hooks, memdb, stacks/*.json, manifest.json
 └── CHANGELOG.md       what /keel:update and the notice show
 tests/                 setup, hooks, platforms, stacks, releases
 tools/                 test.py, release.py, vendor.py
-evals/                 does keel help? Cases for `claude plugin eval`
+evals/                 does keel help? The same tasks with and without it
 ```
 
 ## Rules

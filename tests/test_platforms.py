@@ -105,6 +105,26 @@ class LauncherTest(Base):
         self.assertEqual(r.returncode, 2, r.stderr)
 
 
+class GitBashTest(unittest.TestCase):
+    def test_a_windows_project_without_git_bash_is_told(self):
+        from unittest import mock
+        from keel import health
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(rmtree, tmp, True)
+        (tmp / ".claude").mkdir()
+        (tmp / ".claude/settings.json").write_text('{"hooks": {"PreToolUse": []}}', encoding="utf-8")
+        git = tmp / "Git/cmd/git.exe"
+        git.parent.mkdir(parents=True)
+        git.write_text("")
+        scan = {"windows": True, "repos": []}
+        with mock.patch.object(health.shutil, "which", lambda n: str(git)), mock.patch.dict(os.environ, {"CLAUDE_CODE_GIT_BASH_PATH": ""}):
+            self.assertTrue([p for p in health.validate(tmp, scan)["problems"] if "Git for Windows" in p])
+            self.assertFalse([p for p in health.validate(tmp, {"repos": []})["problems"] if "Git for Windows" in p])
+            (tmp / "Git/bin").mkdir()
+            (tmp / "Git/bin/bash.exe").write_text("")
+            self.assertFalse([p for p in health.validate(tmp, scan)["problems"] if "Git for Windows" in p])
+
+
 class PathTest(unittest.TestCase):
     def test_no_backslash_from_normpath(self):
         """os.path.normpath writes \\ on Windows; what goes into plans and messages uses util.norm_path."""

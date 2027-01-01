@@ -4,7 +4,6 @@
 `gaps` tells Claude which sections are still empty or incomplete although the source may hold the answer.
 Read-only. From env samples only key names are read, and only from sample files, never from a real .env.
 """
-import json
 import os
 import re
 from pathlib import Path

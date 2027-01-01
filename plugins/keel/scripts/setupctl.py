@@ -78,7 +78,7 @@ def _decisions(data):
     return out
 
 
-def main(argv=None):
+def _parser():
     p = argparse.ArgumentParser(prog="setupctl")
     p.add_argument("--root", default=os.getcwd())
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -147,144 +147,228 @@ def main(argv=None):
     sp = sub.add_parser("load-preset")
     sp.add_argument("path")
     sp.add_argument("--mode", choices=["preset", "from"], default="preset")
-    a = p.parse_args(argv)
-    root = os.path.abspath(a.root)
+    return p
 
-    if a.cmd == "version":
-        return emit({"keel": plugin_version()})
-    if a.cmd == "preinstall-check":
-        return emit(extras.preinstall_check())
-    if a.cmd == "updates":
-        from keel import updates
-        return emit(updates.check(root))
-    if a.cmd == "graphify-update":
-        from keel import updates
-        return emit(updates.graphify_update(root, a.version, dry_run=not a.yes))
-    if a.cmd == "skill-update":
-        from keel import skillimport
+
+def cmd_version(root, a):
+    return {"keel": plugin_version()}
+
+
+def cmd_preinstall_check(root, a):
+    return extras.preinstall_check()
+
+
+def cmd_updates(root, a):
+    from keel import updates
+    return updates.check(root)
+
+
+def cmd_graphify_update(root, a):
+    from keel import updates
+    return updates.graphify_update(root, a.version, dry_run=not a.yes)
+
+
+def cmd_skill_update(root, a):
+    from keel import skillimport
+    from keel.state import save_state
+    st = load_state(root)
+    res = skillimport.update(root, st, a.name, dry_run=not a.yes)
+    if a.yes:
+        save_state(root, st)
+    return res
+
+
+def cmd_scan(root, a, sc):
+    out = dict(sc)
+    out["setup_exists"] = state_exists(root)
+    out["legacy"] = {k: v for k, v in sc["legacy"].items() if k != "sources"}  # details: `legacy`
+    out["docs"] = {k: v for k, v in sc["docs"].items() if k != "items"}  # details: `docs`
+    from keel import legacy as lg
+    out["pre_backup"] = lg.pre_backup_info(root, was_applied(root))
+    return out
+
+
+def cmd_pre_backup(root, a, sc):
+    from keel import legacy as lg
+    if not lg.pre_backup_info(root, was_applied(root))["suggested"]:
+        return {"skipped": "no existing .claude/ that keel did not create"}
+    return lg.pre_backup(root, dry_run=not a.yes)
+
+
+def cmd_docs(root, a, sc):
+    return {"items": sc["docs"]["items"], "outside_repo_dirs": sc["docs"]["outside_repo_dirs"],
+            "sensitive": sc["docs"]["sensitive"],
+            "note": "Read text/PDF with Read; office files with doc-text. Never copy personal data, prices or "
+                    "bank details from sensitive docs into .claude unless the user asks."}
+
+
+def cmd_doc_text(root, a, sc):
+    from keel import docsrc
+    path = a.path if os.path.isabs(a.path) else os.path.join(root, a.path)
+    return docsrc.extract_text(path, a.max)
+
+
+def cmd_docs_cleanup(root, a, sc):
+    from keel import docsrc
+    allowed = {o["dir"] for o in sc["docs"]["outside_repo_dirs"]}
+    bad = [d for d in a.dir if d not in allowed]
+    if bad:
+        raise SystemExit(f"refused: {bad} is not a docs folder outside every repository")
+    st = load_state(root)
+    res = docsrc.cleanup(root, a.mode, a.dir, st, dry_run=not a.yes)
+    if a.yes:
         from keel.state import save_state
-        st = load_state(root)
-        res = skillimport.update(root, st, a.name, dry_run=not a.yes)
-        if a.yes:
-            save_state(root, st)
-        return emit(res)
-    sc = scan(root)
-    if a.cmd == "scan":
-        out = dict(sc)
-        out["setup_exists"] = state_exists(root)
-        out["legacy"] = {k: v for k, v in sc["legacy"].items() if k != "sources"}  # details: `legacy`
-        out["docs"] = {k: v for k, v in sc["docs"].items() if k != "items"}  # details: `docs`
-        from keel import legacy as lg
-        out["pre_backup"] = lg.pre_backup_info(root, was_applied(root))
-        return emit(out)
-    if a.cmd == "pre-backup":
-        from keel import legacy as lg
-        if not lg.pre_backup_info(root, was_applied(root))["suggested"]:
-            return emit({"skipped": "no existing .claude/ that keel did not create"})
-        return emit(lg.pre_backup(root, dry_run=not a.yes))
-    if a.cmd == "docs":
-        return emit({"items": sc["docs"]["items"], "outside_repo_dirs": sc["docs"]["outside_repo_dirs"],
-                     "sensitive": sc["docs"]["sensitive"],
-                     "note": "Read text/PDF with Read; office files with doc-text. Never copy personal data, prices or "
-                             "bank details from sensitive docs into .claude unless the user asks."})
-    if a.cmd == "doc-text":
-        from keel import docsrc
-        path = a.path if os.path.isabs(a.path) else os.path.join(root, a.path)
-        return emit(docsrc.extract_text(path, a.max))
-    if a.cmd == "docs-cleanup":
-        from keel import docsrc
-        allowed = {o["dir"] for o in sc["docs"]["outside_repo_dirs"]}
-        bad = [d for d in a.dir if d not in allowed]
-        if bad:
-            raise SystemExit(f"refused: {bad} is not a docs folder outside every repository")
-        st = load_state(root)
-        res = docsrc.cleanup(root, a.mode, a.dir, st, dry_run=not a.yes)
-        if a.yes:
-            from keel.state import save_state
-            save_state(root, st)
-        return emit(res)
-    if a.cmd == "tidy":
-        from keel import tidy
-        from keel.state import save_state
-        st = load_state(root)
-        res = tidy.run(root, st, "yes" if a.yes else "auto" if a.auto else "dry")
-        if (a.yes or a.auto) and not res.get("nothing_to_do"):
-            save_state(root, st)
-        return emit(res)
-    if a.cmd == "skill-import":
-        from keel import skillimport
-        from keel.state import save_state
-        st = load_state(root)
-        res = skillimport.run(root, st, a.name, a.only, dry_run=not a.yes)
-        if a.yes:
-            save_state(root, st)
-        return emit(res)
-    if a.cmd == "gaps":
-        from keel import facts
-        return emit(facts.gaps(root, sc))
-    if a.cmd == "legacy":
-        from keel import legacy as lg
-        outs, ctx = ops.generate(root, sc)
-        return emit({
-            "sources": sc["legacy"]["sources"],
-            "history": lg.history(root, sc["repos"]),
-            "mode": ctx["legacy"]["mode"],
-            "carry": ctx["legacy"]["carry"],
-            "will_carry": [{"dest": o["dest"], "from": o["carried_from"]} for o in outs if o.get("carried_from")],
-            "collisions": ctx["legacy"].get("collisions", []),
-            "note": "Never Read settings.local.json or .env files listed here; names only.",
-        })
-    if a.cmd == "status":
-        return emit(ops.status(root, sc))
-    if a.cmd == "validate":
-        return emit(ops.validate(root, sc))
-    if a.cmd == "phases":
-        st = load_state(root)
-        return emit([{"id": pid, "status": st["phases"].get(pid, {}).get("status", "pending")}
-                     for pid in questions.phase_ids()])
-    if a.cmd == "next-phase":
-        return emit({"phase": questions.next_phase(root, sc, a.include_deferred)})
-    if a.cmd == "whats-new":
-        st = load_state(root)
-        return emit({"from": st.get("template_version"), "to": plugin_version(), "new_questions": questions.whats_new(root, sc)})
-    if a.cmd == "questions":
-        return emit(questions.next_batch(root, sc, a.phase))
-    if a.cmd == "answer":
-        return emit(questions.record_answers(root, sc, a.phase, _stdin(_answers)))
-    if a.cmd == "quick":
-        return emit(questions.quick_answers(root, sc, _stdin(_answers)) if a.answers else questions.quick_questions(root, sc))
-    if a.cmd == "set-lang":
-        ans = load_answers(root)
-        ans["lang"] = a.lang
-        ans["values"]["lang.chat"] = a.lang
-        save_answers(root, ans)
-        return emit({"lang": a.lang})
-    if a.cmd == "phase-reset":
-        return emit({pid: questions.reset_phase(root, sc, pid, a.only_deferred) for pid in a.phase})
-    if a.cmd == "autofill":
-        return emit({"filled": questions.autofill(root, sc, a.phase or None),
-                     "defaults_used": load_answers(root)["defaults_used"]})
-    if a.cmd == "plan":
-        res = ops.plan(root, sc, a.out)
-        # keep stdout compact: full detail is in staging/changes.json
-        for c in res["changes"]:
-            c.pop("contributions", None)
-        return emit(res)
-    if a.cmd == "apply":
-        return emit(ops.apply(root, a.staging, _stdin(_decisions)))
-    if a.cmd == "reset":
-        return emit(ops.reset(root, a.include_workdata, dry_run=not a.yes))
-    if a.cmd == "backups":
-        return emit(ops.list_backups(root))
-    if a.cmd == "restore":
-        return emit(ops.restore(root, a.ts, dry_run=not a.yes))
-    if a.cmd == "scaffold-plan":
-        return emit(extras.scaffold_plan(root, sc))
-    if a.cmd == "export-preset":
-        return emit(extras.export_preset(root, a.path))
-    if a.cmd == "load-preset":
-        return emit(extras.load_preset(root, sc, a.path, a.mode))
-    return None
+        save_state(root, st)
+    return res
+
+
+def cmd_tidy(root, a, sc):
+    from keel import tidy
+    from keel.state import save_state
+    st = load_state(root)
+    res = tidy.run(root, st, "yes" if a.yes else "auto" if a.auto else "dry")
+    if (a.yes or a.auto) and not res.get("nothing_to_do"):
+        save_state(root, st)
+    return res
+
+
+def cmd_skill_import(root, a, sc):
+    from keel import skillimport
+    from keel.state import save_state
+    st = load_state(root)
+    res = skillimport.run(root, st, a.name, a.only, dry_run=not a.yes)
+    if a.yes:
+        save_state(root, st)
+    return res
+
+
+def cmd_gaps(root, a, sc):
+    from keel import facts
+    return facts.gaps(root, sc)
+
+
+def cmd_legacy(root, a, sc):
+    from keel import legacy as lg
+    outs, ctx = ops.generate(root, sc)
+    return {
+        "sources": sc["legacy"]["sources"],
+        "history": lg.history(root, sc["repos"]),
+        "mode": ctx["legacy"]["mode"],
+        "carry": ctx["legacy"]["carry"],
+        "will_carry": [{"dest": o["dest"], "from": o["carried_from"]} for o in outs if o.get("carried_from")],
+        "collisions": ctx["legacy"].get("collisions", []),
+        "note": "Never Read settings.local.json or .env files listed here; names only.",
+    }
+
+
+def cmd_status(root, a, sc):
+    return ops.status(root, sc)
+
+
+def cmd_validate(root, a, sc):
+    return ops.validate(root, sc)
+
+
+def cmd_phases(root, a, sc):
+    st = load_state(root)
+    return [{"id": pid, "status": st["phases"].get(pid, {}).get("status", "pending")}
+            for pid in questions.phase_ids()]
+
+
+def cmd_next_phase(root, a, sc):
+    return {"phase": questions.next_phase(root, sc, a.include_deferred)}
+
+
+def cmd_whats_new(root, a, sc):
+    st = load_state(root)
+    return {"from": st.get("template_version"), "to": plugin_version(), "new_questions": questions.whats_new(root, sc)}
+
+
+def cmd_questions(root, a, sc):
+    return questions.next_batch(root, sc, a.phase)
+
+
+def cmd_answer(root, a, sc):
+    return questions.record_answers(root, sc, a.phase, _stdin(_answers))
+
+
+def cmd_quick(root, a, sc):
+    return questions.quick_answers(root, sc, _stdin(_answers)) if a.answers else questions.quick_questions(root, sc)
+
+
+def cmd_set_lang(root, a, sc):
+    ans = load_answers(root)
+    ans["lang"] = a.lang
+    ans["values"]["lang.chat"] = a.lang
+    save_answers(root, ans)
+    return {"lang": a.lang}
+
+
+def cmd_phase_reset(root, a, sc):
+    return {pid: questions.reset_phase(root, sc, pid, a.only_deferred) for pid in a.phase}
+
+
+def cmd_autofill(root, a, sc):
+    return {"filled": questions.autofill(root, sc, a.phase or None),
+            "defaults_used": load_answers(root)["defaults_used"]}
+
+
+def cmd_plan(root, a, sc):
+    res = ops.plan(root, sc, a.out)
+    # keep stdout compact: full detail is in staging/changes.json
+    for c in res["changes"]:
+        c.pop("contributions", None)
+    return res
+
+
+def cmd_apply(root, a, sc):
+    return ops.apply(root, a.staging, _stdin(_decisions))
+
+
+def cmd_reset(root, a, sc):
+    return ops.reset(root, a.include_workdata, dry_run=not a.yes)
+
+
+def cmd_backups(root, a, sc):
+    return ops.list_backups(root)
+
+
+def cmd_restore(root, a, sc):
+    return ops.restore(root, a.ts, dry_run=not a.yes)
+
+
+def cmd_scaffold_plan(root, a, sc):
+    return extras.scaffold_plan(root, sc)
+
+
+def cmd_export_preset(root, a, sc):
+    return extras.export_preset(root, a.path)
+
+
+def cmd_load_preset(root, a, sc):
+    return extras.load_preset(root, sc, a.path, a.mode)
+
+
+# these do without a scan of the project
+NO_SCAN = {
+    "version": cmd_version, "preinstall-check": cmd_preinstall_check, "updates": cmd_updates,
+    "graphify-update": cmd_graphify_update, "skill-update": cmd_skill_update,
+}
+COMMANDS = {
+    "scan": cmd_scan, "pre-backup": cmd_pre_backup, "docs": cmd_docs, "doc-text": cmd_doc_text, "docs-cleanup": cmd_docs_cleanup,
+    "tidy": cmd_tidy, "skill-import": cmd_skill_import, "gaps": cmd_gaps, "legacy": cmd_legacy, "status": cmd_status,
+    "validate": cmd_validate, "phases": cmd_phases, "next-phase": cmd_next_phase, "whats-new": cmd_whats_new,
+    "questions": cmd_questions, "answer": cmd_answer, "quick": cmd_quick, "set-lang": cmd_set_lang,
+    "phase-reset": cmd_phase_reset, "autofill": cmd_autofill, "plan": cmd_plan, "apply": cmd_apply, "reset": cmd_reset,
+    "backups": cmd_backups, "restore": cmd_restore, "scaffold-plan": cmd_scaffold_plan, "export-preset": cmd_export_preset,
+    "load-preset": cmd_load_preset,
+}
+
+
+def main(argv=None):
+    a = _parser().parse_args(argv)
+    root = os.path.abspath(a.root)
+    return emit(NO_SCAN[a.cmd](root, a) if a.cmd in NO_SCAN else COMMANDS[a.cmd](root, a, scan(root)))
 
 
 if __name__ == "__main__":
