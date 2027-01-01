@@ -1191,6 +1191,7 @@ def static_ui(root, out):
 def ui(root, words="", port=0, open_browser=True, idle=900):
     """Local web page over the history. Loopback only, secret path, read-only; stops by itself when no page is open."""
     import secrets
+    import socketserver
     import threading
     import time
     import urllib.parse
@@ -1241,8 +1242,15 @@ def ui(root, words="", port=0, open_browser=True, idle=900):
             self.end_headers()
             self.wfile.write(body)
 
-    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    srv.daemon_threads = True
+    class Server(ThreadingHTTPServer):
+        daemon_threads = True
+
+        def server_bind(self):  # without the name lookup of HTTPServer, which takes many seconds on some Macs
+            socketserver.TCPServer.server_bind(self)
+            self.server_name, self.server_port = self.server_address[:2]
+
+    srv = Server(("127.0.0.1", port), Handler)
+    last[0] = time.time()
 
     def watch():
         while time.time() - last[0] < idle:

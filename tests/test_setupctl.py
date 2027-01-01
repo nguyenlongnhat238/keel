@@ -3310,6 +3310,15 @@ class ViewerTest(unittest.TestCase):
             p.stdout.close()
 
 
+    def test_start_does_not_wait_for_a_name_lookup(self):
+        code = ("import socket, sys, time, runpy\n"
+                "socket.getfqdn = lambda *a: time.sleep(20)\n"
+                f"sys.argv = ['x', '--project', {str(self.root)!r}, 'ui', '--no-open', '--idle', '1']\n"
+                f"runpy.run_path({str(MEMDB)!r}, run_name='__main__')\n")
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=15)
+        self.assertIn("http://127.0.0.1:", r.stdout)
+
+
 class SecretSetupTest(unittest.TestCase):
     """What setup does so that secrets stay out of the repositories."""
 
