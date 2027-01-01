@@ -54,7 +54,11 @@ def _keel(root, net):
     item["status"] = _status(net.ver, have, item["latest"])
     if item["status"] == "update":
         item["highlights"] = _try(lambda: net.changelog(net.get(net.RAW + "CHANGELOG.md"), net.ver(have)))
-        if mine:
+        if mine.get("scope") == "synced":
+            item["note"] = ("this keel comes from the plugin directory: Claude Code downloads the new version by itself when it starts. "
+                            "The directory can be some days behind")
+            item["then"] = "start Claude Code again, /reload-plugins if it asks for it, then /keel:setup in each project"
+        elif mine:
             market = mine["id"].split("@", 1)[1]
             item["commands"] = [f"claude plugin marketplace update {market}", f"claude plugin update {mine['id']} --scope {mine['scope']}"]
             item["then"] = "/reload-plugins, then /keel:setup in each project"

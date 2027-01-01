@@ -6,6 +6,7 @@ background once a day: one GET for keel's public version file on GitHub. Nothing
 Turn it off with "update_notice": {"enabled": false} in keel-hooks.json; DISABLE_UPDATES and
 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC stop the network part as well.
 """
+import glob
 import json
 import os
 import re
@@ -16,8 +17,8 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _keel_hooklib as lib  # noqa: E402
 
-RAW = "https://raw.githubusercontent.com/nguyenlongnhat238/keel/main/plugins/keel/"
-DAY = 24 * 3600
+RAW = "https://raw.githubusercontent.com/nguyenlongnhat238/keel/stable/plugins/keel/"
+DAY = 24 * 3600  # `stable` above is the last release: work on main is not announced
 VERSION_RE = re.compile(r"^\d+(\.\d+){1,3}$")
 NO_NETWORK = ("DISABLE_UPDATES", "DISABLE_AUTOUPDATER", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC")
 
@@ -61,6 +62,19 @@ def installed_keel(project):
             here = e.get("scope") in ("user", "managed") or os.path.realpath(e.get("projectPath") or "/") == os.path.realpath(project)
             if here and ver(e.get("version")) > ver(best.get("version")):
                 best = {"version": e["version"], "id": pid, "scope": e.get("scope") or "user"}
+    return best or synced_keel()
+
+
+def synced_keel():
+    """keel from Anthropic's plugin directory: Claude Code copies it from the claude.ai account and keeps no install record.
+    An own installation comes first, as it does in Claude Code."""
+    top, best = os.path.join(os.path.expanduser("~"), ".claude", "plugins", "synced"), {}
+    for root in {top, os.path.join(config_dir(), "plugins", "synced")}:
+        for depth in ("*", "*/*", "*/*/*"):
+            for p in glob.glob(os.path.join(glob.escape(root), depth, ".claude-plugin", "plugin.json")):
+                m = read_json(p)
+                if m.get("name") == "keel" and ver(m.get("version")) > ver(best.get("version")):
+                    best = {"version": m["version"], "id": "keel@synced", "scope": "synced"}
     return best
 
 

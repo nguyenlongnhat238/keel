@@ -1037,6 +1037,18 @@ class UpdateNoticeTest(Base):
         self.assertEqual(list(out), ["systemMessage"])                      # for the user; Claude's context stays as it is
         return out["systemMessage"]
 
+    def test_keel_from_the_plugin_directory(self):
+        self.plugin(None)
+        self.found(keel="0.14.0")
+        self.assertEqual(self.start(), "")                                   # a teammate without the plugin
+        write(os.path.join(self.cfg, "plugins/synced/some-id/.claude-plugin/plugin.json"), json.dumps({"name": "other", "version": "0.1.0"}))
+        write(os.path.join(self.cfg, "plugins/synced/a/keel/.claude-plugin/plugin.json"), json.dumps({"name": "keel", "version": "0.12.0"}))
+        self.found(keel="0.14.0")
+        self.assertIn("you have 0.12.0", self.start())
+        self.plugin("0.14.0")                                                # the own installation is the one that runs
+        self.found(keel="0.14.0")
+        self.assertEqual(self.start(), "")
+
     def test_new_keel_once_a_day(self):
         self.assertEqual(self.start(), "")
         self.found(keel="0.14.0", title="shiny \x1b[31mthings\nand more")

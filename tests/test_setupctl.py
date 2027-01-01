@@ -3522,6 +3522,15 @@ printf %s "${{3##*==}}" > {self.bin}/version
         self.assertIn("newer than the version keel is tested with", it["graphify"]["note"])
         self.assertEqual(json.loads((self.root / ".claude/.cache/keel/updates.json").read_text())["keel"], "0.14.0")   # the notice knows it too
 
+    def test_keel_from_the_plugin_directory_has_nothing_to_run(self):
+        (self.tmp / "cfg/plugins/installed_plugins.json").write_text("{}")
+        p = self.tmp / "cfg/plugins/synced/keel/.claude-plugin/plugin.json"
+        p.parent.mkdir(parents=True)
+        p.write_text(json.dumps({"name": "keel", "version": "0.13.0"}))
+        keel = {i["id"]: i for i in self.u.check(self.root)["items"]}["keel"]
+        self.assertEqual((keel["status"], keel["installed"], "commands" in keel), ("update", "0.13.0", False))
+        self.assertIn("plugin directory", keel["note"])
+
     def test_a_source_that_does_not_answer(self):
         self.graphify()
         self.pages.pop("CHANGELOG.md")

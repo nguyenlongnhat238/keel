@@ -19,7 +19,7 @@ Argument: `$ARGUMENTS`. `check` = steps 1 and 2 only. `all` or a name = that cho
 4. Update what was chosen, in this order, and report each result as it is:
    - **graphify**: `CTL graphify-update --version <version> --yes`. It installs into the user's own tool folder, builds a sample graph and asks it for known calls. `ok: false` → give `problem` and say which version was `restored`. Afterwards run `build` of `.claude/keel/codemap/codemap.py` to refresh this project's map.
    - **skills**: first `CTL skill-update <name>` and show which files change; read changed `scripts` before going on. Then the same with `--yes`. Skills reported as "edited here, kept" stay as they are: list them with `changed_upstream`. Undo: `/keel:setup-reset --restore <timestamp>` (from `backup`).
-   - **keel** last: run its `commands` one by one with Bash. Then tell the user to type `/reload-plugins` (or restart), and after that `/keel:setup` in each project: it asks only new questions and shows the changed files. This session keeps the old keel until then, so do not run setup yourself now.
+   - **keel** last: run its `commands` one by one with Bash. Then tell the user to type `/reload-plugins` (or restart), and after that `/keel:setup` in each project: it asks only new questions and shows the changed files. This session keeps the old keel until then, so do not run setup yourself now. Without `commands` (keel from the plugin directory, or from a folder) there is nothing to run: pass on `note` and `then`.
    - **project** (keel is newer than this project's files): nothing to install; `/keel:setup` does it.
 5. End with: what was updated from → to, what was left and why, and the next command to type.
 
