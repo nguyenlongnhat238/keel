@@ -1,0 +1,27 @@
+name: Support for a stack
+description: A language or framework keel does not know yet
+title: "Stack: "
+labels: [stack]
+body:
+  - type: input
+    id: name
+    attributes:
+      label: Name and official documentation
+    validations:
+      required: true
+  - type: textarea
+    id: detect
+    attributes:
+      label: How can it be recognised?
+      description: Files, or packages in package.json.
+  - type: textarea
+    id: commands
+    attributes:
+      label: Usual commands
+      description: install, dev, build, test, lint, format
+  - type: checkboxes
+    id: pr
+    attributes:
+      label: Will you add it?
+      options:
+        - label: Yes. It is one JSON file, see CONTRIBUTING.md.
