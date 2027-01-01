@@ -11,7 +11,7 @@
 
 Open Claude Code in your project folder (one repository, several side by side, or an empty folder) and type `/keel:setup`. keel reads the code and the documents, asks a few questions, shows every file it wants to write, and writes them once you agree.
 
-<p align="center"><img src="docs/images/setup.gif" width="820" alt="A quick setup in Claude Code: five short answers, then Claude shows what it will write and asks before writing"></p>
+<p align="center"><img src="docs/images/setup.gif" width="820" alt="A quick setup in Claude Code: a few short answers, then Claude shows what it will write and asks before writing"></p>
 
 <p align="center"><sub>A real session on a sample project, waiting times cut.</sub></p>
 
@@ -19,7 +19,7 @@ Open Claude Code in your project folder (one repository, several side by side, o
 
 **Secrets stay where they are.** Claude cannot read the values in your `.env` files the usual ways, and a commit or push that contains a secret is stopped before it leaves your machine. The check also knows the values of your own `.env` files, whatever name they have in the code. Push, merge requests and `sudo` always ask. → [Security](docs/security.md)
 
-**Claude remembers the project.** Decisions, plans, finished work and the backlog are kept and found again by themselves: mention a ticket or an old topic, and Claude sees what was done. You browse the same history with `/view-history`. → [Work history](docs/history.md)
+**Claude remembers the project.** Decisions, plans, finished work and the backlog are kept and found again by themselves: mention a ticket or an old topic, and Claude sees what was done. You browse the same history with `/view-history`, and can share it with your team. → [Work history](docs/history.md)
 
 **Several repositories are one project.** Each repository keeps its own commands, conventions and branches, and Claude knows how they belong together. Cheap models explore, strong ones plan. → [Agents, tickets and skills](docs/agents-and-skills.md)
 
@@ -62,7 +62,7 @@ In a project that is set up: `/start-task`, `/finish-task`, `/sync-context` and 
 ## What it does not do
 
 - It is **not a sandbox**. The hooks stop common ways to read `.env` values or commit secrets. Scripts, encoded commands or `--no-verify` can get past them. [What still gets through](docs/security.md)
-- It sends nothing about you or your project, and has no telemetry. What it downloads, and when, is in the [plugin's README](plugins/keel/README.md#what-it-runs-reads-and-writes).
+- It has no telemetry and sends nothing about you or your project, unless you share the history with your team; then it goes to your own database. What it downloads, and when, is in the [plugin's README](plugins/keel/README.md#what-it-runs-reads-and-writes).
 - It writes only inside the project folder, never into your user settings.
 
 ## More
