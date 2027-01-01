@@ -2,6 +2,16 @@
 
 `/keel:update` shows the sections newer than the installed version, and the notice at the start of a session shows the title of the newest one. Keep both short.
 
+## 0.17.0: quick setup, Windows, and a history your team can share
+- A first setup of a project with code now offers *Quick*: six short questions in all. The rest comes from the source and safe defaults, and you can open every part later.
+- keel runs on Windows without WSL (experimental, needs Git for Windows) and is tested on Linux, macOS and Windows with every change.
+- New question when your history is a database: share it with your team through your own PostgreSQL. Off unless you choose it; earlier entries stay private until you share them.
+- Fixed: keel did not start on Python 3.8 to 3.11 since 0.14.0.
+- Fixed: `/view-history` could take half a minute to start on a Mac.
+- Fixed: two backups made in the same moment could replace each other.
+- The update notice now reads released versions only, and keel installed from Claude's plugin directory is recognised.
+- New README and a `docs/` folder. To help, see CONTRIBUTING.md.
+
 ## 0.16.0: JSON values in the env of settings.local.json
 - `"IDP_TESTING": {"host": "…", "password": "…"}` now works: commands get `$IDP_TESTING_HOST`, `$IDP_TESTING_PASSWORD` and so on. Start a new session after adding the first one.
 - `.claude/keel/hooks/env-keys.sh .claude/settings.local.json` lists the names, never the values.
