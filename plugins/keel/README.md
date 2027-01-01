@@ -36,4 +36,4 @@ The hooks block common ways of reading `.env` values and committing secrets. The
 
 ## License
 
-MIT. Bundled skills keep their own licenses: [mattpocock/skills](https://github.com/mattpocock/skills) (MIT), [obra/superpowers](https://github.com/obra/superpowers) (MIT) and Anthropic's [frontend-design](https://github.com/anthropics/claude-plugins-official) (Apache-2.0).
+MIT. Bundled skills keep their own licenses: [mattpocock/skills](https://github.com/mattpocock/skills) (MIT), [obra/superpowers](https://github.com/obra/superpowers) (MIT), [Motion](https://github.com/motiondivision/ai-kit) (MIT) and Anthropic's [frontend-design](https://github.com/anthropics/claude-plugins-official) (Apache-2.0).
