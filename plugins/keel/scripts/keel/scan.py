@@ -1,5 +1,6 @@
 """Read-only project scan: repos, stacks, docker, CI, remotes, env files, existing Claude config."""
 import configparser
+import functools
 import glob
 import json
 import os
@@ -27,11 +28,10 @@ TOOLS = ["git", "gh", "glab", "gitleaks", "docker", "node", "npx", "pnpm", "yarn
          "java", "dotnet", "composer", "flutter", "python3", "py"]
 
 
+@functools.lru_cache(maxsize=None)
 def load_stacks():
-    stacks = []
-    for f in sorted((TEMPLATES / "stacks").glob("*.json")):
-        stacks.append(read_json(f))
-    return stacks
+    """The stack files, read once. They are shared: do not change them."""
+    return tuple(read_json(f) for f in sorted((TEMPLATES / "stacks").glob("*.json")))
 
 
 def _git(path, *args):

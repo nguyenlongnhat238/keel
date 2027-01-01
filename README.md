@@ -230,8 +230,8 @@ plugins/keel/
 ├── scripts/           setupctl.py + keel/ package
 ├── questions/         bank.json
 ├── templates/         core/{en,vi}, agents, daily-skills, hooks, stacks/*.json, manifest.json
-├── tests/             unittest suites (setup lifecycle + hooks)
 └── CHANGELOG.md       what /keel:update and the notice show
+tests/                 unittest suites (setup lifecycle + hooks)
 tools/vendor.py        maintainers: compare and refresh the bundled skills
 ```
 
@@ -241,7 +241,7 @@ Stack detection covers Django, FastAPI, Flask, NestJS, Express, Next.js, React a
 
 ```bash
 claude --plugin-dir plugins/keel                       # load for one session
-python3 -m unittest discover -s plugins/keel/tests -v
+python3 tools/test.py                                  # all tests, in parallel
 claude plugin validate plugins/keel
 python3 tools/vendor.py check                          # do the bundled skills have a newer upstream?
 ```

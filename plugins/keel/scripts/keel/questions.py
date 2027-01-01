@@ -1,5 +1,6 @@
 """Question bank: expansion, readiness, AskUserQuestion payloads, answer mapping, phase status."""
 import copy
+import functools
 import re
 
 from .experts import options as agent_options
@@ -19,7 +20,9 @@ class SafeDict(dict):
         return "{" + key + "}"
 
 
+@functools.lru_cache(maxsize=None)
 def load_bank():
+    """The question bank, read once. It is shared: do not change it."""
     return read_json(QUESTIONS / "bank.json")
 
 

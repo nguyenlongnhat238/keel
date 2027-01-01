@@ -1,6 +1,8 @@
-"""End-to-end tests for setupctl (run: python3 -m unittest discover -s plugins/keel/tests -v)."""
+"""End-to-end tests for setupctl (run: python3 tools/test.py)."""
+import contextlib
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import re
@@ -12,11 +14,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-SETUPCTL = HERE.parent / "scripts" / "setupctl.py"
-sys.path.insert(0, str(HERE.parent / "scripts"))
+PLUGIN = Path(__file__).resolve().parents[1] / "plugins" / "keel"
+SETUPCTL = PLUGIN / "scripts" / "setupctl.py"
+sys.path.insert(0, str(PLUGIN / "scripts"))
 
+import setupctl  # noqa: E402
 from keel.engine import render  # noqa: E402
+from keel.questions import load_bank  # noqa: E402
+from keel.scan import load_stacks  # noqa: E402
 
 GIT = ["git", "-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "init.defaultBranch=master"]
 
@@ -26,11 +31,23 @@ def sh(*args, cwd=None):
 
 
 def ctl(root, *args, stdin=None):
-    r = subprocess.run([sys.executable, str(SETUPCTL), "--root", str(root), *args], input=stdin,
-                       capture_output=True, text=True)
-    if r.returncode != 0:
-        raise AssertionError(f"setupctl {args} failed: {r.stderr}\n{r.stdout}")
-    return json.loads(r.stdout)
+    """setupctl in this process: a new Python for each of some 350 calls is most of what the suite would wait for.
+    `run_ctl` starts the real command; tests about exit codes, stdin and the environment use that."""
+    out, err, old = io.StringIO(), io.StringIO(), sys.stdin
+    sys.stdin = io.StringIO(stdin or "")
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            setupctl.main(["--root", str(root), *args])
+    except SystemExit as e:
+        if e.code not in (0, None):
+            raise AssertionError(f"setupctl {args} failed: {e.code}\n{err.getvalue()}\n{out.getvalue()}")
+    finally:
+        sys.stdin = old
+    return json.loads(out.getvalue())
+
+
+def run_ctl(root, *args, **kw):
+    return subprocess.run([sys.executable, str(SETUPCTL), "--root", str(root), *args], capture_output=True, text=True, **kw)
 
 
 def make_multi(root):
@@ -66,6 +83,14 @@ def full_setup(root):
     return plan, res
 
 
+SHARED = hashlib.sha256(repr((load_bank.__wrapped__(), load_stacks.__wrapped__())).encode()).hexdigest()
+
+
+def tearDownModule():
+    """The question bank and the stack files are read once and shared, so nothing may have changed them."""
+    assert hashlib.sha256(repr((load_bank(), load_stacks())).encode()).hexdigest() == SHARED, "shared data was changed"
+
+
 class EngineTest(unittest.TestCase):
     def test_blocks(self):
         tpl = "A\n{{#if x}}\nX={{x}}\n{{else}}\nnone\n{{/if}}\n{{#each xs as i}}\n- {{i.n}}{{#if @last}}.{{/if}}\n{{/each}}\n"
@@ -99,7 +124,7 @@ class PlainInputTest(unittest.TestCase):
         shutil.rmtree(self.tmp)
 
     def refused(self, root, *args, stdin):
-        r = subprocess.run([sys.executable, str(SETUPCTL), "--root", str(root), *args], input=stdin, capture_output=True, text=True)
+        r = run_ctl(root, *args, input=stdin)
         self.assertNotEqual(r.returncode, 0, r.stdout)
         return r.stderr
 
@@ -1216,7 +1241,7 @@ class LegacyTest(unittest.TestCase):
         self.assertEqual(len(labels), 2)
 
 
-MEMDB = Path(__file__).resolve().parents[1] / "templates/memdb/keel_memdb.py"
+MEMDB = PLUGIN / "templates/memdb/keel_memdb.py"
 
 
 class MemDbTest(unittest.TestCase):
@@ -1452,7 +1477,7 @@ class MemDbTest(unittest.TestCase):
         self.assertFalse(json.loads((out2 / "files/.claude/keel/hooks/keel-hooks.json").read_text())["history_recall"]["enabled"])
 
 
-HOOKS = Path(__file__).resolve().parents[1] / "templates/hooks"
+HOOKS = PLUGIN / "templates/hooks"
 
 
 
@@ -2064,7 +2089,8 @@ class LayoutTest(unittest.TestCase):
 
         ctl(self.root, "restore", res["backup"].rsplit("/", 1)[1], "--yes")
         now = {k: v for k, v in self.files().items() if ".cache" not in k and ".pyc" not in k}
-        self.assertEqual(now, {k: v for k, v in before.items() if ".cache" not in k and ".pyc" not in k})
+        before = {k: v for k, v in before.items() if ".cache" not in k and ".pyc" not in k}
+        self.assertEqual([k for k in {**now, **before} if now.get(k) != before.get(k)], [])
         self.assertFalse((self.c / "keel").exists())
         self.assertIsNone(ctl(self.root, "next-phase")["phase"])
 
@@ -2109,7 +2135,7 @@ class LayoutTest(unittest.TestCase):
         repo = self.root / "backend"
         hook = repo / ".git/hooks/pre-commit"
         hook.parent.mkdir(exist_ok=True)
-        shutil.copy(HERE.parent / "templates/hooks/git-pre-commit.sh", hook)
+        shutil.copy(PLUGIN / "templates/hooks/git-pre-commit.sh", hook)
         hook.chmod(0o755)
         (repo / "k.txt").write_text("AKIA" + "ABCDEFGHIJKLMNOP\n")
         sh("git", "add", "k.txt", cwd=repo)
@@ -2410,7 +2436,7 @@ class DocsVendorBackupTest(unittest.TestCase):
         self.assertEqual([k["path"] for k in plan["retired"]["kept"]], [".claude/skills/grill-with-docs"])       # changed by the user
 
     def test_bundled_skills_only_send_to_skills_that_are_there(self):
-        vendor = HERE.parent / "templates/vendor"
+        vendor = PLUGIN / "templates/vendor"
         metas = {p.parent.name: json.loads(p.read_text()) for p in vendor.glob("*/VENDOR.json")}
         for pack, meta in metas.items():
             listed = {s for g in meta["groups"].values() for s in g}
@@ -2501,7 +2527,7 @@ class DocsVendorBackupTest(unittest.TestCase):
         self.assertFalse((f / "skills/systematic-debugging").exists())
         self.assertIn("obra/superpowers", notice)
         self.assertNotIn("superpowers@", (f / "settings.json").read_text())
-        for md in (HERE.parent / "templates/vendor/superpowers").rglob("*.md"):
+        for md in (PLUGIN / "templates/vendor/superpowers").rglob("*.md"):
             self.assertNotIn("superpowers:", md.read_text(), md)
 
 
@@ -2971,7 +2997,7 @@ class CodeMapTest(unittest.TestCase):
         (self.root / ".claude/keel/codemap").mkdir()
         (self.root / ".claude/keel/hooks/keel-hooks.json").write_text('{"repos": ["be", "fe"]}')
         self.script = self.root / ".claude/keel/codemap/codemap.py"
-        shutil.copy(HERE.parent / "templates/codemap/codemap.py", self.script)
+        shutil.copy(PLUGIN / "templates/codemap/codemap.py", self.script)
         for d in (be, fe):
             d.mkdir()
             sh(*GIT, "init", "-q", cwd=d)
@@ -3312,7 +3338,7 @@ class UpdatesTest(unittest.TestCase):
         self.root = self.tmp / "p"
         (self.root / ".claude/keel/codemap").mkdir(parents=True)
         (self.root / ".claude/keel/setup").mkdir()
-        shutil.copy(HERE.parent / "templates/codemap/codemap.py", self.root / ".claude/keel/codemap/codemap.py")
+        shutil.copy(PLUGIN / "templates/codemap/codemap.py", self.root / ".claude/keel/codemap/codemap.py")
         (self.root / ".claude/keel/setup/state.json").write_text('{"template_version": "0.12.0", "phases": {}, "files": {}}')
         (self.tmp / "cfg/plugins").mkdir(parents=True)
         self.installed("0.13.0")
