@@ -82,6 +82,11 @@ def project_root():
     return Path(__file__).resolve().parents[3]  # <root>/.claude/keel/memdb/keel_memdb.py
 
 
+def content_sha(raw):
+    """The same for a file git checked out with CRLF on Windows."""
+    return hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest()
+
+
 def redact(text):
     for r in SECRET_RES:
         text = r.sub("[REDACTED]", text)
@@ -292,7 +297,7 @@ class Store:
         """Import one history file (bytes). All or nothing; entries already stored are not added twice."""
         import time
         entries, added, redacted = file_entries(kind, Path(source).name, raw.decode("utf-8")), 0, False
-        sha, now = hashlib.sha256(raw).hexdigest(), time.time()
+        sha, now = content_sha(raw), time.time()
         if sha in self.imported_shas():  # imported before; its entries may have been updated since
             return {"entries": len(entries), "added": 0, "redacted": False}
         for e in entries:
@@ -668,7 +673,7 @@ class Index:
         store = Store(self.root)
         imported = store.imported_shas()
         if imported:  # a file whose exact content is already in the store must not show up twice
-            wanted = {p: k for p, k in wanted.items() if hashlib.sha256(p.read_bytes()).hexdigest() not in imported}
+            wanted = {p: k for p, k in wanted.items() if content_sha(p.read_bytes()) not in imported}
         for r in store.rows():  # db mode: stored entries are indexed like files, as db:<id>
             rel = f"db:{r['id']}"
             seen.add(rel)
@@ -1164,7 +1169,7 @@ def documents(root):
         except OSError:
             continue
         total += len(raw)
-        body = redact(raw.decode("utf-8", "replace"))
+        body = redact(raw.decode("utf-8", "replace").replace("\r\n", "\n"))
         out.append({"path": p.relative_to(root).as_posix(), "group": group, "title": _doc_heading(body) or p.stem, "body": body,
                     "updated": st.st_mtime, "cut": st.st_size > len(raw)})
     return out

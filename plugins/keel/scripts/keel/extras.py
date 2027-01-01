@@ -9,7 +9,7 @@ from .context import build_context
 from .questions import expand, load_bank, update_phase_status
 from .scan import fill, has_code, load_stacks, pmx
 from .state import load_answers, save_answers
-from .util import read_json, rel_path, write_json
+from .util import norm_path, read_json, rel_path, write_json
 
 PROJECT_SPECIFIC = re.compile(r"^(repos\.|context\.|scaffold\.[^.]+\.name$|git\.identity|tickets\.details|docker\.commands|"
                               r"arch\.body|conventions\.(common)?$|conventions\.common)")
@@ -68,7 +68,7 @@ def scaffold_plan(root, scan):
             vars_.update(x.get("vars", {}))
         vars_.setdefault("fw_spec", "")
         base = f"{parent}/.keel-scaffold" if into_existing else parent  # generators need a new folder
-        part = os.path.normpath(f"{base}/{name}")
+        part = norm_path(f"{base}/{name}")
         gen = sc.get("generators", {}).get(pm) or sc.get("generator")
         missing = [b for b in sc.get("requires", []) if not shutil.which(b)]
         if pm and pm != "pip" and not shutil.which(pm) and pm not in missing:
@@ -77,7 +77,7 @@ def scaffold_plan(root, scan):
             missing.append("python3-venv (ensurepip)")
         if into_existing:
             gen = "mkdir -p .keel-scaffold && cd .keel-scaffold && " + gen
-        steps.append({"cwd": os.path.normpath(parent), "cmd": _render(gen, vars_), "requires_missing": missing,
+        steps.append({"cwd": norm_path(parent), "cmd": _render(gen, vars_), "requires_missing": missing,
                       "role": s["role"], "stack": st["id"], "why": f"{st['name']} generator"})
         if sc.get("runtime_cmd") and s.get("runtime"):
             steps.append({"cwd": part, "cmd": _render(sc["runtime_cmd"], vars_), "role": s["role"], "why": "pin runtime"})
@@ -114,10 +114,10 @@ def scaffold_plan(root, scan):
             steps.append({"cwd": part, "cmd": "mkdir -p " + " ".join(shlex.quote(d) for d in dirs), "role": s["role"],
                           "why": f"structure: {s.get('structure')}"})
         if into_existing:
-            steps.append({"cwd": os.path.normpath(parent),
+            steps.append({"cwd": norm_path(parent),
                           "cmd": f"cp -Rn .keel-scaffold/{name}/. {shlex.quote(name)}/ && rm -rf .keel-scaffold",
                           "role": s["role"], "why": f"merge into the existing {name}/ without overwriting its files"})
-        final = os.path.normpath(f"{parent}/{name}")
+        final = norm_path(f"{parent}/{name}")
         cmds = {k: fill(v, pm) for k, v in (st.get("commands") or {}).items() if v}
         starter.append({"part": name, "path": final, "role": s["role"], "stack": st["name"], "language": st["language"],
                         "runtime": s.get("runtime"), "version": s.get("version_label"), "structure": s.get("structure"),

@@ -68,6 +68,11 @@ def rel_path(path, base):
     return Path(os.path.relpath(path, base)).as_posix()
 
 
+def norm_path(path):
+    """Without `.` and `..`, and with / on every system."""
+    return Path(os.path.normpath(path)).as_posix()
+
+
 def write_text(path, text):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -79,12 +84,15 @@ def sha256_text(text):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def sha256_bytes(data):
+    if b"\r\n" in data and b"\0" not in data:  # git checks text files out with CRLF on Windows: not an edit
+        data = data.replace(b"\r\n", b"\n")
+    return hashlib.sha256(data).hexdigest()
+
+
 def sha256_file(path):
     try:
-        data = Path(path).read_bytes()
-        if b"\r\n" in data and b"\0" not in data:  # git checks text files out with CRLF on Windows: not an edit
-            data = data.replace(b"\r\n", b"\n")
-        return hashlib.sha256(data).hexdigest()
+        return sha256_bytes(Path(path).read_bytes())
     except FileNotFoundError:
         return None
 

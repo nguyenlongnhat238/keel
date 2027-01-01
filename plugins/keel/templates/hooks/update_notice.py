@@ -104,7 +104,7 @@ def graphify(project):
     except OSError:
         return None, None
     import shutil
-    exe = shutil.which("graphify") or os.path.expanduser("~/.local/bin/graphify")
+    exe = shutil.which("graphify") or os.path.expanduser("~/.local/bin/graphify" + (".exe" if os.name == "nt" else ""))
     return (m.group(1) if m else None), (exe if os.access(exe, os.X_OK) else None)
 
 

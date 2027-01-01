@@ -34,6 +34,7 @@ def found(suite):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("words", nargs="*")
+    p.add_argument("--shard", default="1/1", metavar="N/M", help="only the N-th of M parts, to spread the tests over machines")
     p.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 2)
     a = p.parse_args()
     sys.dont_write_bytecode = True
@@ -47,6 +48,9 @@ def main():
     for i in ids:
         groups.setdefault(i.rsplit(".", 1)[0], []).append(i)
     jobs = sorted((g[k:k + PART] for g in groups.values() for k in range(0, len(g), PART)), key=len, reverse=True)
+    n, m = map(int, a.shard.split("/"))
+    jobs = jobs[n - 1::m]
+    ids = [i for part in jobs for i in part]
     shm = Path("/dev/shm")  # in memory: the tests write thousands of small files
     tmp = tempfile.mkdtemp(prefix="keel-tests-", dir=str(shm) if shm.is_dir() and os.access(str(shm), os.W_OK) else None)
     tmp = os.path.realpath(tmp)

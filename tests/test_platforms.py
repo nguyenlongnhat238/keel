@@ -10,9 +10,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from test_hooks import HOOKS, SH, Base, git, init_repo, run_hook, write
+from helpers import SH, rmtree
+from test_hooks import HOOKS, Base, git, init_repo, run_hook, write
 
 PLUGIN = Path(HOOKS).parents[1]
+sys.path.insert(0, str(PLUGIN / "scripts"))
 
 
 class CaseInsensitiveNamesTest(Base):
@@ -103,6 +105,19 @@ class LauncherTest(Base):
         self.assertEqual(r.returncode, 2, r.stderr)
 
 
+class PathTest(unittest.TestCase):
+    def test_no_backslash_from_normpath(self):
+        """os.path.normpath writes \\ on Windows; what goes into plans and messages uses util.norm_path."""
+        found = [f"{p.name}:{n}" for p in (PLUGIN / "scripts").rglob("*.py") for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
+                 if "os.path.normpath" in line and "def norm_path" not in line and "as_posix" not in line]
+        self.assertEqual(found, [])
+
+    def test_line_ends_of_windows_change_no_hash(self):
+        from keel.util import sha256_bytes
+        self.assertEqual(sha256_bytes(b"a\r\nb\r\n"), sha256_bytes(b"a\nb\n"))
+        self.assertNotEqual(sha256_bytes(b"\0a\r\n"), sha256_bytes(b"\0a\n"))     # a picture is not text
+
+
 class EncodingTest(unittest.TestCase):
     """Windows reads and writes files and pipes in an old code page unless told otherwise."""
 
@@ -131,7 +146,7 @@ class EncodingTest(unittest.TestCase):
 
     def test_input_and_output_do_not_depend_on_the_locale(self):
         tmp = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, tmp, True)
+        self.addCleanup(rmtree, tmp, True)
         env = dict(os.environ, PYTHONIOENCODING="ascii", PYTHONUTF8="0", CLAUDE_PROJECT_DIR=tmp)
         r = subprocess.run([sys.executable, str(PLUGIN / "scripts/setupctl.py"), "--root", tmp, "answer", "--phase", "language"], env=env,
                            input="@@ answer Q1\nTiếng Việt\n".encode(), stdout=subprocess.PIPE, stderr=subprocess.PIPE)

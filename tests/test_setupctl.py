@@ -19,10 +19,11 @@ SETUPCTL = PLUGIN / "scripts" / "setupctl.py"
 sys.path.insert(0, str(PLUGIN / "scripts"))
 
 import setupctl  # noqa: E402
-from test_hooks import SH  # noqa: E402
+from helpers import BASH, SH, SYSTEM_PATH, program, rmtree  # noqa: E402
 from keel.engine import render  # noqa: E402
 from keel.questions import load_bank  # noqa: E402
 from keel.scan import load_stacks  # noqa: E402
+from keel.util import sha256_file  # noqa: E402
 
 GIT = ["git", "-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "init.defaultBranch=master"]
 
@@ -122,7 +123,7 @@ class PlainInputTest(unittest.TestCase):
         make_multi(self.root)
 
     def tearDown(self):
-        shutil.rmtree(self.tmp)
+        rmtree(self.tmp)
 
     def refused(self, root, *args, stdin):
         r = run_ctl(root, *args, input=stdin)
@@ -180,7 +181,7 @@ class ScanQuestionsTest(unittest.TestCase):
         make_multi(self.root)
 
     def tearDown(self):
-        shutil.rmtree(self.tmp)
+        rmtree(self.tmp)
 
     def test_scan(self):
         s = ctl(self.root, "scan")
@@ -240,7 +241,7 @@ class LifecycleTest(unittest.TestCase):
         make_multi(self.root)
 
     def tearDown(self):
-        shutil.rmtree(self.tmp)
+        rmtree(self.tmp)
 
     def plan(self, name):
         return ctl(self.root, "plan", "--out", str(self.tmp / name))
@@ -312,7 +313,7 @@ class LifecycleTest(unittest.TestCase):
     def test_an_upgrade_does_not_bring_back_what_the_user_removed(self):
         for legacy in (True, False):
             with self.subTest(legacy=legacy):
-                shutil.rmtree(self.root)
+                rmtree(self.root)
                 self.root.mkdir()
                 make_multi(self.root)
                 full_setup(self.root)
@@ -529,7 +530,7 @@ class TicketMcpTest(unittest.TestCase):
         ctl(self.root, "autofill")
 
     def tearDown(self):
-        shutil.rmtree(self.tmp)
+        rmtree(self.tmp)
 
     def setup_with(self, **values):
         """Set answers, then plan and apply. Returns (servers or None, start-task text)."""
@@ -586,7 +587,7 @@ class AnswerAgainTest(unittest.TestCase):
         self.answer("language", "@@ answer Q1\nEnglish\n")
 
     def tearDown(self):
-        shutil.rmtree(self.tmp)
+        rmtree(self.tmp)
 
     def answer(self, phase, text):
         r = ctl(self.root, "answer", "--phase", phase, stdin=text)
@@ -675,7 +676,7 @@ class BaseBranchTest(unittest.TestCase):
         self.root.mkdir()
 
     def tearDown(self):
-        shutil.rmtree(self.tmp)
+        rmtree(self.tmp)
 
     def clone(self, name, *branches, remote="origin"):
         src, dst = self.tmp / f"{name}-src", self.root / name
@@ -763,7 +764,7 @@ class CodeInSubfolderTest(unittest.TestCase):
         self.root = self.tmp / "ws"
 
     def tearDown(self):
-        shutil.rmtree(self.tmp)
+        rmtree(self.tmp)
 
     def repo(self, name, **files):
         return self.repo_files(name, {k.replace("__", "/"): v for k, v in files.items()})
@@ -910,7 +911,7 @@ class EnvInDocsTest(unittest.TestCase):
         make_multi(self.root)
 
     def tearDown(self):
-        shutil.rmtree(self.tmp)
+        rmtree(self.tmp)
 
     def test_warned_in_plan_and_validate(self):
         files = {".claude/skills/deploy/SKILL.md": "---\nname: deploy\ndescription: d\n---\nRun `. .env` first.\n\n```bash\n$ set -a; source ./api/.env.local\n```\n",
@@ -935,7 +936,7 @@ class RepoCommandsTest(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp())
 
     def tearDown(self):
-        shutil.rmtree(self.tmp)
+        rmtree(self.tmp)
 
     def site(self, name, **scripts):
         root = self.tmp / name
@@ -994,7 +995,7 @@ class RootRepoTest(unittest.TestCase):
         (self.root / "go.mod").write_text("module example.com/x\n")
 
     def tearDown(self):
-        shutil.rmtree(self.tmp)
+        rmtree(self.tmp)
 
     def test_hidden_via_info_exclude(self):
         full_setup(self.root)
@@ -1029,7 +1030,7 @@ class EmptyAndScaffoldTest(unittest.TestCase):
         self.root.mkdir()
 
     def tearDown(self):
-        shutil.rmtree(self.tmp)
+        rmtree(self.tmp)
 
     def test_empty_defers_repo_phase(self):
         full_setup(self.root)
@@ -1161,7 +1162,7 @@ class GitDetectTest(unittest.TestCase):
             sh("git", "branch", b, cwd=api)
 
     def tearDown(self):
-        shutil.rmtree(self.tmp)
+        rmtree(self.tmp)
 
     def _git_batch(self):
         ctl(self.root, "answer", "--phase", "language", stdin='{"answers":{"Q1":"Tiếng Việt"}}')
@@ -1217,7 +1218,7 @@ class LegacyTest(unittest.TestCase):
         (bk / "settings.local.json").write_text('{"env":{"TOKEN":"SECRETVALUE999"}}')
 
     def tearDown(self):
-        shutil.rmtree(self.tmp)
+        rmtree(self.tmp)
 
     def test_detect_question_and_carry(self):
         sc = ctl(self.root, "scan")
@@ -1256,7 +1257,7 @@ class LegacyTest(unittest.TestCase):
         self.assertEqual(cur, [])
 
     def test_no_legacy_defaults_to_fresh(self):
-        shutil.rmtree(self.root / ".claude.bk")
+        rmtree(self.root / ".claude.bk")
         ctl(self.root, "answer", "--phase", "language", stdin='{"answers":{"Q1":"English"}}')
         q = ctl(self.root, "questions", "--phase", "legacy")["batch"]
         labels = [o["label"] for o in q[0]["ask"]["options"]]
@@ -1280,7 +1281,7 @@ class MemDbTest(unittest.TestCase):
                                                       "\n## 2026-12-02 09:00, LMS-52, export\n- token=abcdef123456\n")
 
     def tearDown(self):
-        shutil.rmtree(self.tmp)
+        rmtree(self.tmp)
 
     def cli(self, *args):
         r = subprocess.run([sys.executable, str(MEMDB), "--project", str(self.root), *args],
@@ -1512,7 +1513,7 @@ class MemoryPermissionTest(unittest.TestCase):
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.tmp)
+        self.addCleanup(rmtree, self.tmp)
         self.root = self.tmp / "p"
         make_multi(self.root)
 
@@ -1609,7 +1610,7 @@ class BacklogTest(unittest.TestCase):
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.tmp)
+        self.addCleanup(rmtree, self.tmp)
         self.c = self.tmp / ".claude"
         self.c.mkdir()
         sys.path.insert(0, str(MEMDB.parent))
@@ -1769,7 +1770,7 @@ class HistorySearchTest(unittest.TestCase):
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.tmp)
+        self.addCleanup(rmtree, self.tmp)
         self.c = self.tmp / ".claude"
         self.c.mkdir()
         sys.path.insert(0, str(MEMDB.parent))
@@ -1900,7 +1901,7 @@ class TicketContextTest(unittest.TestCase):
         self.cfg.write_text(json.dumps({"lang": "en", "ticket_context": {"prefixes": ["LMS"]}}))
 
     def tearDown(self):
-        shutil.rmtree(self.tmp)
+        rmtree(self.tmp)
 
     def run_hook(self, prompt, sid="s1"):
         r = subprocess.run([sys.executable, str(self.root / ".claude/keel/hooks/ticket_context.py")],
@@ -1949,7 +1950,7 @@ class TicketContextTest(unittest.TestCase):
         self.assertIsNone(self.run_hook("quiz timer timezone", sid="s6"))          # files only: off
 
     def test_grep_fallback_without_memdb(self):
-        shutil.rmtree(self.root / ".claude/keel/memdb")
+        rmtree(self.root / ".claude/keel/memdb")
         ctx = self.run_hook("LMS-41")
         self.assertIn("WORKLOG.md: 2026-11-02 10:00, LMS-41, quiz timer", ctx)
 
@@ -2030,7 +2031,7 @@ class QuickSetupTest(unittest.TestCase):
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.addCleanup(rmtree, self.tmp, True)
         self.root = self.tmp / "proj"
         self.root.mkdir()
 
@@ -2107,7 +2108,7 @@ class LayoutTest(unittest.TestCase):
         self.c = self.root / ".claude"
 
     def tearDown(self):
-        shutil.rmtree(self.tmp)
+        rmtree(self.tmp)
 
     def folders(self):
         return {p.name for p in self.c.iterdir() if p.is_dir()} - {".backup", ".cache"}
@@ -2205,7 +2206,7 @@ class LayoutTest(unittest.TestCase):
         self.apply(self.plan("s1"))
 
         def run(command, tool_input, tool="Bash"):
-            return subprocess.run(command, shell=True, input=json.dumps({"tool_name": tool, "tool_input": tool_input, "cwd": str(self.root), "prompt": "x"}),
+            return subprocess.run([BASH, "-c", command], input=json.dumps({"tool_name": tool, "tool_input": tool_input, "cwd": str(self.root), "prompt": "x"}),
                                   text=True, capture_output=True, cwd=self.root, env={**os.environ, "CLAUDE_PROJECT_DIR": str(self.root), "DISABLE_UPDATES": "1"})
         for command in commands:
             self.assertIn(".claude/hooks/", command)
@@ -2314,7 +2315,7 @@ class LanguageFirstTest(unittest.TestCase):
         self.root.mkdir()
 
     def tearDown(self):
-        shutil.rmtree(self.tmp)
+        rmtree(self.tmp)
 
     def first(self, lang_env):
         env = dict(os.environ, LANG=lang_env, LC_ALL="", LC_MESSAGES="")
@@ -2358,7 +2359,7 @@ class DocsVendorBackupTest(unittest.TestCase):
         (r / ".claude/settings.local.json").write_text('{"env":{"T":"SECRET42"}}')
 
     def tearDown(self):
-        shutil.rmtree(self.tmp)
+        rmtree(self.tmp)
 
     def test_pre_backup(self):
         info = ctl(self.root, "scan")["pre_backup"]
@@ -2415,7 +2416,7 @@ class DocsVendorBackupTest(unittest.TestCase):
         self.assertIn("skipped", ctl(self.root, "pre-backup", "--yes"))
 
     def test_no_pre_backup_when_only_answers_exist(self):
-        shutil.rmtree(self.root / ".claude")
+        rmtree(self.root / ".claude")
         ctl(self.root, "answer", "--phase", "language", stdin="@@ answer Q1\nEnglish\n")
         self.assertTrue((self.root / ".claude/keel/setup/answers.json").is_file())
         self.assertFalse(ctl(self.root, "scan")["pre_backup"]["suggested"])
@@ -2530,7 +2531,7 @@ class DocsVendorBackupTest(unittest.TestCase):
         for name in ("grill-me", "grill-with-docs"):
             (sk / name).mkdir()
             (sk / name / "SKILL.md").write_text(f"---\nname: {name}\n---\nCall the Skill tool.\n")
-            sha = hashlib.sha256((sk / name / "SKILL.md").read_bytes()).hexdigest()
+            sha = sha256_file(sk / name / "SKILL.md")
             st["files"][f".claude/skills/{name}/SKILL.md"] = {"mode": "copy", "section": "vendor", "phase": "agents", "sha256": sha, "generated_sha": sha}
         sp.write_text(json.dumps(st))
         (sk / "grill-with-docs/SKILL.md").write_text("mine now\n")
@@ -2668,7 +2669,7 @@ class TidyTest(unittest.TestCase):
             p.write_text(t)
 
     def tearDown(self):
-        shutil.rmtree(self.tmp)
+        rmtree(self.tmp)
 
     def left(self):
         return {f for f in self.files if (self.root / ".claude" / f).is_file()}
@@ -2869,7 +2870,7 @@ class FactsAndGapsTest(unittest.TestCase):
         (self.root / "docker-compose.yml").write_text('services:\n  db:\n    image: postgres:16\n    ports:\n      - "5432:5432"\n    volumes:\n      - a:/b\n')
 
     def tearDown(self):
-        shutil.rmtree(self.tmp)
+        rmtree(self.tmp)
 
     def test_facts_are_rendered_and_gaps_reported(self):
         plan, _ = full_setup(self.root)
@@ -3015,7 +3016,7 @@ class FactsAndGapsTest(unittest.TestCase):
             self.assertEqual(sum("settings_env.py" in h["command"] for g in hooks[event] for h in g["hooks"]), 1, event)
         self.assertEqual(hooks["PostToolUse"][0]["matcher"], "Bash|PowerShell")
         (self.root / ".claude/settings.local.json").write_text('{"env": {"BOX": {"password": "%s"}}}' % "Fake9Value")
-        r = subprocess.run([".claude/keel/hooks/env-keys.sh", ".claude/settings.local.json"], cwd=self.root, capture_output=True, text=True)
+        r = subprocess.run([SH, ".claude/keel/hooks/env-keys.sh", ".claude/settings.local.json"], cwd=self.root, capture_output=True, text=True)
         self.assertIn("$BOX_PASSWORD", r.stdout)
 
     def test_update_asks_only_what_is_new(self):
@@ -3117,16 +3118,14 @@ class CodeMapTest(unittest.TestCase):
         self.be = be
 
     def tearDown(self):
-        shutil.rmtree(self.tmp)
+        rmtree(self.tmp)
 
     def install(self):
-        g = self.bin / "graphify"
-        g.write_text(FAKE_GRAPHIFY % sys.executable)
-        g.chmod(0o755)
+        program(self.bin, "graphify", FAKE_GRAPHIFY % sys.executable)
         (self.bin / "version").write_text("0.9.1")
 
     def run_map(self, *args, code=0):
-        env = dict(os.environ, HOME=str(self.tmp), PATH=f"{self.bin}{os.pathsep}/usr/bin{os.pathsep}/bin")
+        env = dict(os.environ, HOME=str(self.tmp), PATH=f"{self.bin}{os.pathsep}{SYSTEM_PATH}")
         r = subprocess.run([sys.executable, str(self.script), *args], capture_output=True, text=True, env=env)
         self.assertEqual(r.returncode, code, r.stderr + r.stdout)
         return r.stdout
@@ -3230,7 +3229,7 @@ class ViewerTest(unittest.TestCase):
         (self.root / ".claude/memories/a.md").write_text("# A\n</script><script>alert(1)</script>\n")
 
     def tearDown(self):
-        shutil.rmtree(self.tmp)
+        rmtree(self.tmp)
 
     def test_static_page_embeds_data_safely(self):
         out = self.tmp / "h.html"
@@ -3329,7 +3328,7 @@ class SecretSetupTest(unittest.TestCase):
         make_multi(self.root)
 
     def tearDown(self):
-        shutil.rmtree(self.tmp)
+        rmtree(self.tmp)
 
     def test_both_git_hooks_and_the_mcp_matcher(self):
         ctl(self.root, "answer", "--phase", "security", stdin="@@ answer Q34\nYes\n")
@@ -3382,7 +3381,7 @@ class SkillImportTest(unittest.TestCase):
         self.env = dict(os.environ, CLAUDE_CONFIG_DIR=str(self.tmp / "cfg"))
 
     def tearDown(self):
-        shutil.rmtree(self.tmp)
+        rmtree(self.tmp)
 
     def run_import(self, *args):
         return subprocess.run([sys.executable, str(SETUPCTL), "--root", str(self.root), "skill-import", *args], capture_output=True, text=True, env=self.env)
@@ -3446,7 +3445,7 @@ class UpdatesTest(unittest.TestCase):
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.tmp)
+        self.addCleanup(rmtree, self.tmp)
         self.root = self.tmp / "p"
         (self.root / ".claude/keel/codemap").mkdir(parents=True)
         (self.root / ".claude/keel/setup").mkdir()
@@ -3466,7 +3465,7 @@ class UpdatesTest(unittest.TestCase):
         self.addCleanup(setattr, updates, "_module", orig)
         self.bin = self.tmp / "tools/graphifyy/bin"
         self.bin.mkdir(parents=True)
-        os.environ.update(CLAUDE_CONFIG_DIR=str(self.tmp / "cfg"), HOME=str(self.tmp), PATH=f"{self.bin}:/usr/bin:/bin")
+        os.environ.update(CLAUDE_CONFIG_DIR=str(self.tmp / "cfg"), HOME=str(self.tmp), PATH=f"{self.bin}{os.pathsep}{SYSTEM_PATH}")
 
         def module(rel, name):
             mod = orig(rel, name)
@@ -3487,8 +3486,7 @@ class UpdatesTest(unittest.TestCase):
     def graphify(self, version="0.9.100", broken_from=None):
         """A graphify whose version `uv tool install` changes; from `broken_from` on it finds no calls."""
         (self.bin / "version").write_text(version)
-        g = self.bin / "graphify"
-        g.write_text(f"""#!{sys.executable}
+        program(self.bin, "graphify", f"""#!{sys.executable}
 import json, os, sys
 v = open({str(self.bin / "version")!r}).read()
 if "--version" in sys.argv:
@@ -3500,14 +3498,11 @@ calls = [] if v == {broken_from!r} else [("p", "h"), ("h", "l"), ("a", "h"), ("d
 links = [dict(source="V", target="p", relation="method")] + [dict(source=a, target=b, relation="calls") for a, b in calls]
 json.dump(dict(nodes=nodes, links=links), open(os.path.join(os.environ["GRAPHIFY_OUT"], "graph.json"), "w"))
 """)
-        g.chmod(0o755)
-        uv = self.bin / "uv"
-        uv.write_text(f"""#!/bin/sh
-echo "$@" >> {self.tmp}/uv.log
+        program(self.bin, "uv", f"""#!/bin/sh
+echo "$@" >> {self.tmp.as_posix()}/uv.log
 case "$3" in *9.9.9) echo "no such version" >&2; exit 1;; esac
-printf %s "${{3##*==}}" > {self.bin}/version
+printf %s "${{3##*==}}" > {self.bin.as_posix()}/version
 """)
-        uv.chmod(0o755)
 
     def test_report(self):
         self.graphify()

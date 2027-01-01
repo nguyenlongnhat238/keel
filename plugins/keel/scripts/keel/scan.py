@@ -13,7 +13,7 @@ from pathlib import Path
 
 from . import docsrc, gitdetect, legacy
 from .state import load_answers, setup_dir
-from .util import TEMPLATES, read_json, read_text, rel_path, slug_id
+from .util import TEMPLATES, norm_path, read_json, read_text, rel_path, slug_id
 
 SKIP_DIRS = {"node_modules", ".git", "vendor", "dist", "build", ".venv", "venv", "__pycache__", "target",
              ".claude", ".idea", ".vscode", ".next", ".nuxt", "coverage", ".cache", ".gradle", "bin", "obj",
@@ -315,7 +315,7 @@ def stack_info(path, stacks, declared=None, code_dir=None):
             dirs = [c["dir"] for c in candidates if st and c["stack"] == st["id"]] or ["."]
         matched = [st] if st else []
     if code_dir and (path / code_dir).is_dir() and not rel_path((path / code_dir).resolve(), path.resolve()).startswith(".."):
-        dirs = [Path(os.path.normpath(code_dir)).as_posix()]
+        dirs = [norm_path(code_dir)]
     primary, lint = matched[0] if matched else None, []
     if primary and primary["language"] == "python":
         pm, cmds = python_commands(path, dirs[0], primary)
@@ -444,7 +444,7 @@ def _env_files(root):
         dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS] if depth < 4 else []
         for fn in filenames:
             if fn == ".env" or fn.startswith(".env.") or fn.endswith(".env"):
-                out.append(os.path.normpath(os.path.join(rel, fn)))
+                out.append(norm_path(os.path.join(rel, fn)))
     return sorted(out)
 
 

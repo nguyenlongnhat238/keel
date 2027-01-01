@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from helpers import rmtree
 from test_hooks import git, init_repo, write
 
 SCRIPT = Path(__file__).resolve().parents[1] / "tools/release.py"
@@ -13,7 +14,7 @@ SCRIPT = Path(__file__).resolve().parents[1] / "tools/release.py"
 class ReleaseTest(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.root, True)
+        self.addCleanup(rmtree, self.root, True)
         spec = importlib.util.spec_from_file_location("keel_release", SCRIPT)
         self.r = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.r)

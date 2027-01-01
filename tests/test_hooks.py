@@ -8,23 +8,14 @@ import sys
 import tempfile
 import unittest
 
+from helpers import BASH, SH, SYSTEM_PATH, program, rmtree
+
 HOOKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "plugins", "keel", "templates", "hooks")
 HOOKS = os.path.normpath(HOOKS)
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
            "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_GLOBAL": os.devnull,
            "GIT_CONFIG_SYSTEM": os.devnull,  # and not the ignore file of this machine (~/.config/git/ignore) either
            "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.excludesFile", "GIT_CONFIG_VALUE_0": os.devnull}
-def git_bash(name):
-    """sh or bash. On Windows the ones that come with git: the first `bash` on PATH can be the start of WSL."""
-    if os.name == "nt":
-        top = os.path.dirname(os.path.dirname(shutil.which("git")))
-        for d in (top, os.path.dirname(top)):
-            if os.path.isfile(os.path.join(d, "bin", name + ".exe")):
-                return os.path.join(d, "bin", name + ".exe")
-    return shutil.which(name)
-
-
-SH, BASH = git_bash("sh"), git_bash("bash")
 FAKE_AWS = "AKIA" + "ABCDEFGHIJKLMNOP"
 
 
@@ -61,7 +52,7 @@ def write(path, text):
 class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.addCleanup(rmtree, self.tmp, True)
 
 
 class EnvGuardTest(Base):
@@ -299,7 +290,7 @@ class SecretBase(Base):
         d = os.path.join(self.tmp, "..", "bin-" + os.path.basename(self.tmp))
         d = os.path.normpath(d)
         os.makedirs(d, exist_ok=True)
-        self.addCleanup(shutil.rmtree, d, True)
+        self.addCleanup(rmtree, d, True)
         link = os.path.join(d, "git")
         if not os.path.exists(link):
             os.symlink(shutil.which("git"), link)
@@ -378,7 +369,7 @@ class SecretScanTest(SecretBase):
 
     def test_git_failure_fails_closed(self):
         notrepo = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, notrepo, True)
+        self.addCleanup(rmtree, notrepo, True)
         r = self.scan("git commit -m x", cwd=notrepo)
         self.assertEqual(r.returncode, 2)
         self.assertIn("secret scan failed", r.stderr)
@@ -410,7 +401,7 @@ class SecretLeakTest(SecretBase):
 
     def remote(self, name="origin"):
         bare = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, bare, True)
+        self.addCleanup(rmtree, bare, True)
         git(bare, "init", "-q", "--bare")
         git(self.tmp, "remote", "add", name, bare)
         git(self.tmp, "push", "-q", "-u", name, "HEAD")
@@ -452,7 +443,7 @@ class SecretLeakTest(SecretBase):
 
     def test_first_commit_of_a_new_repository(self):
         d = os.path.join(tempfile.mkdtemp(), "new")
-        self.addCleanup(shutil.rmtree, os.path.dirname(d), True)
+        self.addCleanup(rmtree, os.path.dirname(d), True)
         write(os.path.join(d, ".env"), "A=1\n")
         self.blocked("git init && git add . && git commit -m init", ".env", cwd=d)
         self.assertEqual(os.listdir(d), [".env"])
@@ -489,6 +480,8 @@ class SecretLeakTest(SecretBase):
     def test_names(self):
         for n in ("thư mục/.env", 'a "b"/.env.local', "prod.env", ".env-prod", ".env_staging", "env.production", "server.p12", "release.jks", ".netrc",
                   "infra/terraform.tfstate", "config/master.key", ".git-credentials", ".claude/settings.local.json", "gcp/credentials.json"):
+            if os.name == "nt" and '"' in n:
+                continue  # not a name there
             self.stage(self.tmp, n, "x\n")
             self.blocked("git commit -m x", n)
             git(self.tmp, "rm", "-q", "--cached", n)
@@ -1029,7 +1022,7 @@ class UpdateNoticeTest(Base):
 
     def start(self, source="startup", **env):
         r = run_hook("update_notice.py", {"source": source}, self.p, env_extra=dict(
-            {"CLAUDE_CONFIG_DIR": self.cfg, "DISABLE_UPDATES": "1", "HOME": self.tmp, "PATH": self.tmp + "/bin:/usr/bin:/bin"}, **env))
+            {"CLAUDE_CONFIG_DIR": self.cfg, "DISABLE_UPDATES": "1", "HOME": self.tmp, "PATH": self.tmp + "/bin" + os.pathsep + SYSTEM_PATH}, **env))
         self.assertEqual((r.returncode, r.stderr), (0, ""))
         if not r.stdout:
             return ""
@@ -1082,11 +1075,9 @@ class UpdateNoticeTest(Base):
     def test_old_graphify_and_language(self):
         write(os.path.join(self.p, ".claude/keel/codemap/codemap.py"), 'TESTED_GRAPHIFY = "0.9.138"\n')
         write(os.path.join(self.p, ".claude/keel/hooks/keel-hooks.json"), '{"lang": "vi"}')
-        exe = os.path.join(self.tmp, "bin/graphify")
-        write(exe, "#!/bin/sh\necho graphify 0.9.100\n")
-        os.chmod(exe, 0o755)
+        program(self.tmp + "/bin", "graphify", "#!/bin/sh\necho graphify 0.9.100\n")
         self.assertIn("graphify 0.9.100 cũ hơn bản mà keel đã kiểm thử (0.9.138)", self.start())
-        write(exe, "#!/bin/sh\necho graphify 0.10.0\n")
+        program(self.tmp + "/bin", "graphify", "#!/bin/sh\necho graphify 0.10.0\n")
         self.found()
         self.assertEqual(self.start(), "")
 

@@ -8,7 +8,6 @@ Rules that keep this safe:
 - without asking (`--auto`), files are removed only if a byte-identical copy is in a pre-setup backup folder
   (.claude.bk-*) and git does not track them. Importing never needs a question: it deletes nothing.
 """
-import hashlib
 import importlib.util
 import json
 import os
@@ -20,7 +19,7 @@ from pathlib import Path
 from .docsrc import HISTORY_DIRS, claude_docs, history_files
 from .legacy import BACKUP_RE, NOT_BACKUP, legacy_permissions
 from .state import setup_dir
-from .util import BACKUP_DIR, TEMPLATES, is_backup_dir, iso, new_backup, read_text, rel_path, sha256_file, write_json
+from .util import BACKUP_DIR, TEMPLATES, is_backup_dir, iso, new_backup, norm_path, read_text, rel_path, sha256_file, write_json
 
 SOURCE_DIR = ".claude/docs/source"
 TEXT_HISTORY = {".md", ".markdown", ".txt"}
@@ -155,7 +154,7 @@ def _target(token, folder, root, files, dirs):
     if t.startswith("/"):
         t = rel_path(t, root) if t.startswith(str(root) + "/") else t.lstrip("/")
     linked = t.startswith(("./", "../")) or Path(t).suffix.lower() in TEXT_HISTORY  # not prose such as memories/plans
-    options = [(os.path.normpath(t), True), (os.path.normpath(f"{folder}/{t}"), linked), (os.path.normpath(f".claude/{t}"), False)]
+    options = [(norm_path(t), True), (norm_path(f"{folder}/{t}"), linked), (norm_path(f".claude/{t}"), False)]
     for path, in_dirs in options:
         if path in files:
             return path

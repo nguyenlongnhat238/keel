@@ -268,7 +268,7 @@ class Scan:
         """A file that must not go in whatever it contains."""
         env, base = lib.is_env_file(path, self.cfg), path.rsplit("/", 1)[-1]
         if env or lib.match_glob(path, SECRET_FILES) and not lib.match_glob(base.lower(), NOT_SECRET_FILES) \
-                or any(("/" + path).endswith("/" + os.path.normpath(p)) for p in self.cfg.get("extra_protected_paths", [])):
+                or any(("/" + path).endswith("/" + lib.slashes(os.path.normpath(p))) for p in self.cfg.get("extra_protected_paths", [])):
             self.report(path, 0, "env-file" if env else "secret-file", "", "", commit)
 
     def text(self, path, line, text, commit="", keys_only=False):

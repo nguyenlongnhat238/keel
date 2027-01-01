@@ -3,7 +3,6 @@
 Skills only. Hooks, MCP/LSP servers and commands work only as a plugin, so they are reported, never copied.
 Existing skills are never overwritten. The plugin's licence travels with every copied skill.
 """
-import hashlib
 import json
 import os
 import re
@@ -13,7 +12,7 @@ import tempfile
 from pathlib import Path
 
 from .state import load_state, setup_dir
-from .util import BACKUP_DIR, iso, new_backup, read_json, read_text, rel_path, sha256_file, write_json
+from .util import BACKUP_DIR, iso, new_backup, read_json, read_text, rel_path, sha256_bytes, sha256_file, write_json
 
 OTHER = {"commands": "commands", "agents": "agents", "hooks": "hooks", ".mcp.json": "MCP servers", ".lsp.json": "LSP servers"}
 SCRIPTS = (".sh", ".py", ".js", ".cjs", ".mjs", ".ts")
@@ -164,7 +163,7 @@ def update(root, state, name, dry_run=True):
                 item["status"] = "gone from the plugin, kept"
                 continue
             files = _render(dirs[skill], plugin, origin, sha, lic)
-            now = {rel: hashlib.sha256(data).hexdigest() for rel, (data, _) in files.items()}
+            now = {rel: sha256_bytes(data) for rel, (data, _) in files.items()}
             changed = [r for r in sorted(set(now) | set(recs)) if r != "SOURCE.txt" and now.get(r) != (recs.get(r) or {}).get("sha256")]
             edited = [r for r, rec in sorted(recs.items()) if sha256_file(dest / r) != rec.get("sha256")]
             edited += [r for r in sorted(now) if r not in recs and (dest / r).exists()]
